@@ -394,3 +394,59 @@ def test_conversation_image_route_sets_render_timeout(tmp_path):
 def test_image_timeline_recorded_portrait_uses_long_terminal_timeout():
     template = Path(__file__).parents[1] / "kit/templates/cron/timeline.md.tmpl"
     assert "timeout=300" in template.read_text()
+
+
+
+def test_conversation_image_route_sets_render_timeout(tmp_path):
+    template = Path(__file__).parents[1] / "contrib/conversation-images/SKILL.md.tmpl"
+    assert "timeout=300" in template.read_text()
+
+
+def test_image_timeline_recorded_portrait_uses_long_terminal_timeout():
+    template = Path(__file__).parents[1] / "kit/templates/cron/timeline.md.tmpl"
+    assert "timeout=300" in template.read_text()
+
+
+def test_anime_category_and_keyword_routing_select_anime_preset(tmp_path):
+    c = cc.Companion(
+        agent="Nova",
+        human="Alex",
+        hermes_root=tmp_path / "home",
+        vault=tmp_path / "vault",
+    )
+    c.home.mkdir(parents=True)
+    anime_preset = {
+        **copy.deepcopy(PRESET),
+        "id": "moss-miaomiao",
+        "category": "anime",
+        "parts": {"quality": "@sl0p, @m1d, masterpiece, best quality", "wardrobe": "canned"},
+    }
+    recipe = {
+        "routes": {"portrait": "studio", "anime": "moss-miaomiao"},
+        "presets": [copy.deepcopy(PRESET), anime_preset],
+    }
+    recorded = {key: "recorded " + key for key in media.PARTS}
+    with (
+        patch.object(media, "effective", return_value=recipe),
+        patch.object(portrait, "identity_block", return_value=IDENTITY),
+        patch.object(portrait, "recorded_parts", return_value=recorded),
+    ):
+        *_, compiled_explicit = scene.prepare(
+            c, {**VALID_STRUCTURED_REQUEST, "category": "anime"}
+        )
+        assert compiled_explicit["preset"]["id"] == "moss-miaomiao"
+        assert compiled_explicit["prompt"].startswith(
+            "@sl0p, @m1d, masterpiece, best quality"
+        )
+        anime_req = {
+            **VALID_STRUCTURED_REQUEST,
+            "camera": "medium shot, crisp anime illustration, vibrant cel shading",
+        }
+        *_, compiled_inferred = scene.prepare(c, anime_req)
+        assert compiled_inferred["preset"]["id"] == "moss-miaomiao"
+        assert compiled_inferred["prompt"].startswith(
+            "@sl0p, @m1d, masterpiece, best quality"
+        )
+        *_, compiled_default = scene.prepare(c, dict(VALID_STRUCTURED_REQUEST))
+        assert compiled_default["preset"]["id"] == "studio"
+        assert "canned" not in compiled_default["prompt"]

@@ -289,7 +289,7 @@ class UndressedPhotoTests(unittest.TestCase):
     def test_miaomiao_workflow_uses_auraflow_not_sd3_shift(self):
         wf_path = pathlib.Path(__file__).resolve().parents[1] / "contrib/conversation-images/miaomiao_harem_moss_workflow.json"
         preset = json.loads(wf_path.read_text())
-        self.assertEqual(preset["cfg"], 3.0)
+        self.assertEqual(preset["cfg"], 4.0)
         wf = preset["workflow"]
         classes = {n["class_type"] for n in wf.values()}
         self.assertNotIn("ModelSamplingSD3", classes)
@@ -300,17 +300,27 @@ class UndressedPhotoTests(unittest.TestCase):
         self.assertEqual(wf["slg"]["inputs"]["model"], ["11", 0])
         self.assertEqual(wf["11"]["class_type"], "AUSBOSS_NODES_LoraLoader")
         self.assertEqual(wf["11"]["inputs"]["model"], ["10", 0])
-        self.assertEqual(wf["39_29"]["inputs"]["cfg"], 3.0)
+        self.assertEqual(wf["39_29"]["inputs"]["cfg"], 4.0)
+        self.assertEqual(wf["10"]["inputs"]["unet_name"], "Moss/OneObsession_MOSS_SFT_v1-INT8.safetensors")
+        self.assertEqual(wf["39_29"]["inputs"]["steps"], 40)
+        self.assertEqual(wf["39_29"]["inputs"]["sampler_name"], "euler")
+        self.assertEqual(wf["39_29"]["inputs"]["scheduler"], "simple")
         loras = json.loads(wf["11"]["inputs"]["loras"])
-        self.assertEqual(len(loras), 1)
-        self.assertEqual(loras[0]["name"], "Moss/SKP_mossv2.safetensors")
-        self.assertEqual(loras[0]["strength"], 1.0)
-        self.assertTrue(loras[0]["enabled"])
+        self.assertEqual([item["name"] for item in loras], [
+            "Moss/SKP_mossv2.safetensors", "Moss/SKP_MOS_Dv1.safetensors",
+            "Moss/BunnySlop_MOSS.safetensors", "Moss/BunnyMid_MOSS.safetensors",
+        ])
+        self.assertEqual([item["strength"] for item in loras], [0.25, 0.25, 0.65, 0.75])
+        self.assertEqual([item["triggers"] for item in loras], ["", "", "@sl0p", "@m1d"])
+        self.assertTrue(all(item["enabled"] for item in loras))
+        self.assertIn("2D anime illustration", preset["parts"]["quality"])
+        self.assertIn("photorealistic", preset["negative"])
+        self.assertIn("2D anime illustration", wf["41_17"]["inputs"]["text"])
+        self.assertIn("2D anime illustration", wf["41_19"]["inputs"]["text"])
         compiled = media.compile(self.c, draft=preset)
         compiled_loras = json.loads(compiled["workflow"]["11"]["inputs"]["loras"])
-        self.assertEqual(compiled_loras[0]["name"], "Moss/SKP_mossv2.safetensors")
-        self.assertEqual(compiled_loras[0]["strength"], 1.0)
-        self.assertTrue(compiled_loras[0]["enabled"])
+        self.assertEqual(len(compiled_loras), 4)
+        self.assertTrue(all(item["enabled"] for item in compiled_loras))
 
 if __name__ == "__main__":
     unittest.main()
