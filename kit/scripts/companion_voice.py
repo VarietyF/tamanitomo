@@ -179,6 +179,8 @@ def hermes_tts(c, text, output_path):
         capture_output=True,
         text=True,
         timeout=660,
+        encoding="utf-8",
+        errors="replace",
     )
     reply = next(
         (
@@ -311,7 +313,9 @@ def main():
     cl.add_argument("--audio", required=True)
     cl.add_argument("--transcript", required=True)
     cl.add_argument("--i-have-permission", action="store_true", dest="confirmed")
-    st = s.add_parser("transcribe", help="transcribe an audio file using configured STT")
+    st = s.add_parser(
+        "transcribe", help="transcribe an audio file using configured STT"
+    )
     st.add_argument("--audio", type=pathlib.Path, required=True)
     a = p.parse_args()
     c = cc.load(a.home)

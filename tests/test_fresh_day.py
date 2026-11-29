@@ -1,5 +1,6 @@
 """A new day starts fresh: last night's reading of the human does not outlive it,
-a good morning is part of a close relationship, and teeth do not block getting dressed."""
+a good morning is part of a close relationship, and teeth do not block getting dressed.
+"""
 
 import datetime as dt
 import json
@@ -53,7 +54,8 @@ def last_heard(at):
 
 def declare(c, start, until):
     sleep.path(c).write_text(
-        json.dumps({"from": start.isoformat(), "until": until.isoformat()})
+        json.dumps({"from": start.isoformat(), "until": until.isoformat()}),
+        encoding="utf-8",
     )
 
 
@@ -87,7 +89,8 @@ def test_the_morning_job_hears_about_its_good_morning_at_a_close_stage(companion
 
 def dressing(companion, elapsed_minutes, teeth_at=None):
     (companion.life / "routine.json").write_text(
-        json.dumps({"kind": "imagined_routine", "lifestyle": {"enabled": True}})
+        json.dumps({"kind": "imagined_routine", "lifestyle": {"enabled": True}}),
+        encoding="utf-8",
     )
     start = MORNING
     previous = {
@@ -124,3 +127,32 @@ def test_getting_dressed_brushes_her_teeth_when_there_was_time(companion):
     assert done["teeth_at"] == (MORNING + dt.timedelta(minutes=10)).isoformat()
     with pytest.raises(ValueError, match="brush teeth today"):
         dressing(companion, elapsed_minutes=1)
+
+
+def test_a_good_morning_is_not_a_form(tmp_path):
+    import companion_config as cc
+    import companion_outbox as outbox
+    import companion_preread as preread
+
+    c = cc.Companion(
+        agent="Nova",
+        human="Robin",
+        hermes_root=tmp_path / "h",
+        vault=tmp_path / "v",
+        timezone="UTC",
+        soul_in_vault=False,
+    )
+    c.life.mkdir(parents=True)
+    day = dt.datetime(2026, 10, 20, 8, 30, tzinfo=dt.timezone.utc)
+    entry = outbox.queue(
+        c,
+        {"body": "Morning! The frost got to the tomatoes."},
+        day - dt.timedelta(days=1),
+    )["entry"]
+    outbox.mark(c, entry["id"], "sent", now=day - dt.timedelta(days=1))
+    line = preread.morning_line(c, day)
+    assert 'Your last one began: "Morning! The frost got to the tomatoes."' in line
+    assert "One way in today" in line
+    ways = {preread.morning_line(c, day + dt.timedelta(days=n)) for n in range(1, 8)}
+    assert len(ways) > 1
+    assert "how you slept" not in line

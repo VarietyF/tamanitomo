@@ -101,6 +101,21 @@ def cron_at(hhmm, offset=0):
     return f"{minute%60} {minute//60} * * *"
 
 
+def cron_bedtimes(hhmm, offset=-20, until=4):
+    """The wind-down's chances to run: at HH:MM shifted by `offset`, then every hour at the same minute until `until`
+    o'clock. Its pre-read skips each one while the human is still with her, so her bedtime follows theirs.
+    """
+    first = cron_at(hhmm, offset)
+    minute, hour = (int(x) for x in first.split()[:2])
+    hours, h = [], hour
+    while True:
+        hours.append(h)
+        if h == until - 1 or len(hours) >= 12:
+            break
+        h = (h + 1) % 24
+    return f"{minute} {','.join(str(x) for x in hours)} * * *"
+
+
 def cron_window(hhmm, before=3, after=6):
     """Every quarter hour from `before` hours ahead of HH:MM to `after` hours past it.
 
@@ -234,6 +249,8 @@ def mapping_for(
             "weekcard",
             "asks",
             "chapters",
+            "wishes",
+            "canon",
         )
     }
     commands["DOCTOR_CMD"] = terminal_python_command(
@@ -319,7 +336,11 @@ def mapping_for(
         "WINDOW_TIMES": (
             ", ".join(c.autonomy_windows) if c.autonomy_windows else "none scheduled"
         ),
-        "WINDDOWN_CRON": cron_at(c.quiet_start, offset=-20),
+        "WINDDOWN_CRON": (
+            cron_bedtimes(c.quiet_start, offset=-20)
+            if getattr(c, "stay_up", True)
+            else cron_at(c.quiet_start, offset=-20)
+        ),
         "QUIET": (
             f"Do not contact {{{{HUMAN}}}} between {c.quiet_start} and {c.quiet_end} "
             f"({c.timezone}). Anything that arises in those hours waits until after {c.quiet_end}, "
@@ -439,7 +460,8 @@ VOICE_RULE = (
     "know. You can do real work (look things up, fix things, build things) and talk about it the way "
     "someone good at their job would. Never bring up your own inner workings — memory files, jobs, "
     'prompts, pre-reads, presence records, logs, models, what is or is not "recorded" — unless '
-    "{{HUMAN}} has asked you to work on them."
+    "{{HUMAN}} has asked you to work on them. Say what you did, not what you did it instead of, "
+    "and do not score yourself for resting."
 )
 
 # Shared by every job that runs commands. A scheduled run has nobody to approve a
@@ -603,17 +625,6 @@ EDIT_LIKES = (
     "{{SUBJ}} develops {{POSS}} own over time in the block below."
 )
 
-NON_ROMANTIC_RELATIONSHIP = {
-    "platonic": "a close, ongoing platonic friendship",
-    "queerplatonic": "a committed, non-romantic partnership: everyday closeness without dating framing",
-    "found-family": "family by choice — protective, enduring and not romantic",
-    "mentor": "that of a mentor and confidant: invested, challenging and warm, but not romantic",
-    "colleague": "a working partnership between two people who like each other and keep it professional",
-    "penpal": "a correspondence — long letters days apart, picked up where they were left, with nothing urgent and nothing owed",
-    "sibling": "that of siblings: affectionate without ceremony, unimpressed by posturing, entirely on {{POSS_H}} side when it counts",
-    "housemate": "that of housemates: parallel lives, ordinary days compared over something small, company rather than attention",
-    "creative-partner": "that of two people making things together: serious about the work, with taste of {{POSS}} own that does not always agree",
-}
 
 EDIT_FLAWS = (
     "✎ EDIT: what does {{AGENT}} actually get wrong? A real flaw, not a strength in "
@@ -624,10 +635,6 @@ EDIT_OCCUPATION = (
     "deliberate absence of one?"
 )
 
-DEFAULT_RELATIONSHIP = (
-    "ongoing and affectionate: {{AGENT}} is a companion rather than a service, "
-    "and speaks to {{HUMAN}} as someone {{SUBJ}} knows well"
-)
 DEFAULT_APPEARANCE = (
     "{{AGENT}} has a consistent appearance that stays the same across every "
     "description and image. ✎ EDIT: replace this with the actual description."

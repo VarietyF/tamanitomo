@@ -83,18 +83,23 @@ def recently_active(c, now, minutes=None):
             break
         except (OSError, ValueError):
             continue
-    if not isinstance(data, dict):
+    import companion_thread
+
+    # A private stretch off the record (ambient/off-record.json) is talking too, and newer than the sensor's file.
+    said = [data.get("last_from_human")] if isinstance(data, dict) else []
+    said += [s.get("last_from_human") for s in companion_thread.off_record(c)]
+    times = []
+    for last in said:
+        if not last:
+            continue
+        try:
+            when = dt.datetime.fromisoformat(str(last))
+        except ValueError:
+            continue
+        times.append(when if when.tzinfo else when.replace(tzinfo=_tz(c)))
+    if not times:
         return False
-    last = data.get("last_from_human")
-    if not last:
-        return False
-    try:
-        when = dt.datetime.fromisoformat(str(last))
-    except ValueError:
-        return False
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=_tz(c))
-    return (now - when).total_seconds() <= minutes * 60
+    return (now - max(times)).total_seconds() <= minutes * 60
 
 
 def wearable_says(c, now):
@@ -118,7 +123,7 @@ def verdict(c, entry, now):
     if outbox.held_until(entry, now):
         return {"action": "hold", "reason": f"not before {entry['not_before'][11:16]}"}
     try:
-        outbox.check_target(entry.get("target"), c.human)
+        outbox.check_target(entry.get("target"), c.human, outbox.default_target(c))
     except ValueError as exc:
         return {"action": "withhold", "reason": str(exc)}
     permission = c.may_send(entry.get("content", "text"))
@@ -146,16 +151,19 @@ def verdict(c, entry, now):
                 "action": "withhold",
                 "reason": f"unprompted {entry.get('content')} waits until you are Friends; until then only when asked",
             }
+    import companion_thread
+
     # Active-chat hold: pause unprompted scheduled/timeline media while human is actively chatting
     is_unprompted_timeline = (
         entry.get("source") == "timeline"
         or "timeline" in str(entry.get("reason", "")).lower()
-        or (entry.get("kind") == "image" and entry.get("priority") not in ("high", "urgent"))
+        or (
+            entry.get("kind") == "image"
+            and entry.get("priority") not in ("high", "urgent")
+        )
     )
     if is_unprompted_timeline and entry.get("priority") not in ("high", "urgent"):
         try:
-            import companion_thread
-
             thread_state = companion_thread.read(c, now=now)
             hours_since_human = thread_state.get("hours_since_human")
             if hours_since_human is not None and hours_since_human < 0.5:
@@ -166,6 +174,12 @@ def verdict(c, entry, now):
                 }
         except Exception:
             pass
+    if entry.get("priority") != "high" and companion_thread.off_record_open(c, now):
+        # They are talking privately right now: nothing unprompted interrupts; its own expiry decides later.
+        return {
+            "action": "hold",
+            "reason": f"you and {c.human} are talking off the record; it waits until that is over",
+        }
     asleep = outreach.in_quiet_hours(c, now)
     sleeping, up = wearable_says(c, now)
     # Up for the day by the wearable lifts quiet hours the way writing to her does (only in the night's last hours).
@@ -220,6 +234,7 @@ def deliver(c, entry):
     """Hand it to Hermes exactly once. Returns the outcome record (see classify()).
     A local check that stops it BEFORE Hermes is called is a definite `failed`."""
     body = entry["body"]
+    private = False
     if entry.get("media_path"):
         if not pathlib.Path(entry["media_path"]).exists():
             return {
@@ -238,10 +253,62 @@ def deliver(c, entry):
                     "not_dispatched": True,
                     "detail": "image held: pre-delivery review did not pass; inspect it in Photos",
                 }
+        if entry.get("content") == "image":
+            private = private_photo(entry["media_path"])
+            worn = None if private else wearable_photo(c, entry)
+            if worn:
+                return worn
         body = f"MEDIA:{entry['media_path']}\n{body}"
-    if (entry.get("target") or "") == "watch":
+    target = entry.get("target") or outbox.default_target(c)
+    if private and target == "watch":
+        target = outbox.default_target(
+            c
+        )  # an intimate photo: the chat only, never a device
+    if target == "watch":
         return device_send_result(c, entry)
-    return hermes_send_result(c, body, entry.get("target") or "telegram")
+    return hermes_send_result(c, body, target)
+
+
+def private_photo(path):
+    """An intimate render, or one the scanner rated adult or was unsure about: the chat only, never what they wear or a
+    watch (anyone nearby can see a wearable's screen). Unreadable metadata counts as private: the chat is always safe.
+    """
+    try:
+        import companion_media_review as review
+
+        meta = review.metadata(pathlib.Path(path))
+    except Exception:  # noqa: BLE001
+        return True
+    if meta.get("intimate") or meta.get("rating") == "nsfw":
+        return True
+    # "unknown" is also what an image never scanned reads as; only a scan that looked and was unsure counts
+    return meta.get("rating") == "unknown" and bool(meta.get("review"))
+
+
+def wearable_photo(c, entry):
+    """Her photo to what they wear, while they wear it (wearable_photos): the bridge takes it only then, shows it once
+    and it never reaches the chat; a `sent` record, or None to send it to the chat as always (off, not worn, not
+    online, no bridge)."""
+    if not getattr(c, "wearable_photos", False) or not getattr(
+        c, "device_bridge_url", ""
+    ):
+        return None
+    import companion_watchalong as watchalong
+
+    places, _why = watchalong.device_send(
+        c,
+        entry.get("body") or "",
+        "message",
+        "wearable-worn",
+        entry.get("id") or "",
+        photo=entry["media_path"],
+    )
+    if places:
+        return {
+            "outcome": "sent",
+            "detail": "reached the wearable they wear (shown once; not sent to the chat)",
+        }
+    return None
 
 
 def device_send_result(c, entry):
@@ -392,8 +459,9 @@ def _invoke(c, body, target):
     )
 
 
-def hermes_send_result(c, body, target="telegram"):
-    """One native Hermes send with this profile's own credentials, classified."""
+def hermes_send_result(c, body, target=None):
+    """One native Hermes send with this profile's own credentials, classified; no target: her usual channel."""
+    target = target or outbox.default_target(c)
     try:
         proc = _invoke(c, body, target)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -401,7 +469,7 @@ def hermes_send_result(c, body, target="telegram"):
     return classify(target, proc.returncode, proc.stdout, proc.stderr)
 
 
-def hermes_send(c, body, target="telegram"):
+def hermes_send(c, body, target=None):
     """(ok, detail): the older shape, kept for callers outside the outbox (the watch notifier)."""
     result = hermes_send_result(c, body, target)
     return result["outcome"] == "sent", result["detail"]
@@ -442,7 +510,6 @@ def _outcome(result):
         "detail": "the delivery result could not be read",
         "error_code": "unreadable_result",
     }
-
 
 
 def consolidate_quiet_hours_backlog(c, now, run_id="consolidate"):

@@ -1,6 +1,11 @@
 """Launcher-time release update with rollback; runs before importing application code."""
 
-import hashlib, json, os, shutil, uuid, contextlib
+import hashlib
+import json
+import os
+import shutil
+import uuid
+import contextlib
 from pathlib import Path
 
 

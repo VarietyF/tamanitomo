@@ -58,12 +58,12 @@ class SameFactTests(unittest.TestCase):
 
     def test_a_detail_only_one_side_capitalises_is_not_a_different_name(self):
         first = self.fact(
-            "Robin is handling a computer-rollout task involving transporting and setting "
-            "up a projector, screen, and extension cord, and showing Priya how to use them."
+            "Robin is handling a street-fair task involving hauling and setting "
+            "up a canopy, grill, and folding table, and showing Theo how to work them."
         )
         again = self.fact(
-            "Robin is handling a finite IT-support task for Priya: bringing an extension "
-            "cord, projector, and screen, setting them up, and showing her how to use them."
+            "Robin is handling a one-off BBQ task for Theo: bringing a folding "
+            "table, canopy, and grill, setting them up, and showing him how to work them."
         )
         self.assertFalse(again["written"])
         self.assertEqual(again["similar_to"][0]["id"], first["entry"]["id"])
@@ -87,7 +87,7 @@ class SameFactTests(unittest.TestCase):
 
     def test_opposites_changed_numbers_qualifiers_and_swapped_names_stay_separate(self):
         pairs = (
-            ("Robin likes Fire Emblem.", "Robin dislikes Fire Emblem."),
+            ("Robin likes Rocket League.", "Robin dislikes Rocket League."),
             (
                 "Robin has two cats named after rivers.",
                 "Robin has three cats named after rivers.",
@@ -114,14 +114,18 @@ class SameFactTests(unittest.TestCase):
         self.assertFalse(own["written"])
         self.assertIn("about Nova", own["reason"])
         note = self.fact(
-            "Robin's pulse error comes from companion_presence.py:101 rejecting the outfit."
+            "Robin's sync error comes from companion_vault.py:240 rejecting a lock file."
         )
         self.assertFalse(note["written"])
         self.assertIn("technical note", note["reason"])
         self.assertTrue(
-            self.fact("Robin told Nova he loves her.", agent="Nova")["written"]
+            self.fact("Robin told Nova he planted tulips.", agent="Nova")["written"]
         )
-        self.assertFalse((self.root / "facts.jsonl").read_text().count("Nova finished"))
+        self.assertFalse(
+            (self.root / "facts.jsonl")
+            .read_text(encoding="utf-8")
+            .count("Nova finished")
+        )
 
     def test_a_batch_says_why_a_fact_was_not_written(self):
         c = cc.Companion(
@@ -160,7 +164,7 @@ class SameFactTests(unittest.TestCase):
             {
                 "kind": "fact",
                 "category": "work",
-                "statement": "Robin is setting up a projector for Priya today.",
+                "statement": "Robin is setting up a canopy for Theo today.",
                 "evidence": EVIDENCE,
             },
         ]
@@ -197,7 +201,7 @@ class ShortLivedTests(unittest.TestCase):
 
     def test_one_days_news_leaves_the_profile_after_the_next_day(self):
         out = self.fact(
-            "Robin is setting up a projector and screen for Priya at work today."
+            "Robin is setting up a canopy and grill for Theo at the fair today."
         )
         self.assertTrue(out["written"])
         self.assertEqual(out["expires_at"], "2026-10-08T23:59:59-04:00")
@@ -270,13 +274,13 @@ class TidyTests(unittest.TestCase):
 
     def ledger(self):
         self.legacy(
-            "Robin has an older 4 GB GTX 1050 Ti available to install in his office tower.",
+            "Robin has an older 21 speed Trek 7300 FX available to store in his garden shed.",
             "2026-09-20T10:00:00-04:00",
             "fact-gpu-1",
             "logistics",
         )
         self.legacy(
-            "Robin has an older 4 GB GTX 1050 Ti available for the office tower.",
+            "Robin has an older 21 speed Trek 7300 FX available for the garden shed.",
             "2026-09-21T10:00:00-04:00",
             "fact-gpu-2",
             "logistics",
@@ -295,10 +299,10 @@ class TidyTests(unittest.TestCase):
             evidence="2026-09-14T14:09:30-04:00: I ended up eating some for lunch today.",
         )
         self.legacy(
-            'Robin said: "I make 48k, and that is after a $3k raise yesterday."',
+            'Robin said: "I run 12k, and that is after a 2k warmup yesterday."',
             "2026-09-17T22:35:00-04:00",
-            "fact-pay",
-            evidence="2026-09-17T22:34:00-04:00: I make 48k, and that is after a $3k raise yesterday.",
+            "fact-run",
+            evidence="2026-09-17T22:34:00-04:00: I run 12k, and that is after a 2k warmup yesterday.",
         )
         self.legacy(
             "Robin is at the 7 a.m. harvest-festival breakfast today.",
@@ -335,8 +339,8 @@ class TidyTests(unittest.TestCase):
         )
         self.assertEqual([i["id"] for i in by["expire"]], ["fact-gala"])
         rewrites = {i["id"]: i for i in by["rewrite"]}
-        self.assertEqual(set(rewrites), {"fact-lunch-1", "fact-pay"})
-        self.assertTrue(rewrites["fact-pay"]["mentions_a_day"])
+        self.assertEqual(set(rewrites), {"fact-lunch-1", "fact-run"})
+        self.assertTrue(rewrites["fact-run"]["mentions_a_day"])
         self.assertEqual(
             [set(i["ids"]) for i in by["review"]], [{"fact-wife", "fact-wife-2"}]
         )
@@ -346,8 +350,8 @@ class TidyTests(unittest.TestCase):
         self.ledger()
         plan = self.plan()
         for item in plan["items"]:
-            if item.get("id") == "fact-pay":
-                item["new_statement"] = "Robin makes 48k after a $3k raise."
+            if item.get("id") == "fact-run":
+                item["new_statement"] = "Robin runs 12k after a 2k warmup."
             if item.get("id") == "fact-lunch-1":
                 item["action"] = "retire"
         out = slf.tidy_apply(self.root, plan, self.NOW, human="Robin")
@@ -359,22 +363,22 @@ class TidyTests(unittest.TestCase):
             [
                 "Mara is Robin's wife.",
                 "Mara is Robin's wife; they married on June 12, 2015.",
-                "Robin has an older 4 GB GTX 1050 Ti available to install in his office tower.",
-                "Robin makes 48k after a $3k raise.",
+                "Robin has an older 21 speed Trek 7300 FX available to store in his garden shed.",
+                "Robin runs 12k after a 2k warmup.",
             ],
         )
         self.assertEqual(
             active["fact-gpu-1"]["more_evidence"],
             [
-                "2026-09-21T10:00:00-04:00: Robin has an older 4 GB GTX 1050 Ti available for the office tower."
+                "2026-09-21T10:00:00-04:00: Robin has an older 21 speed Trek 7300 FX available for the garden shed."
             ],
         )
-        pay = next(
-            f for f in active.values() if f["statement"].startswith("Robin makes")
+        run = next(
+            f for f in active.values() if f["statement"].startswith("Robin runs")
         )
-        self.assertEqual(pay["supersedes"], "fact-pay")
-        self.assertEqual(pay["statement_origin"], "model_paraphrase")
-        self.assertIn("I make 48k", pay["evidence"])
+        self.assertEqual(run["supersedes"], "fact-run")
+        self.assertEqual(run["statement_origin"], "model_paraphrase")
+        self.assertIn("I run 12k", run["evidence"])
         history = slf._read(self.root / "facts.jsonl")
         self.assertTrue(any(r.get("id") == "fact-gala" for r in history))
 
@@ -395,8 +399,8 @@ class TidyTests(unittest.TestCase):
     def test_the_companions_own_name_is_not_a_doubt(self):
         self.ledger()
         plan = self.plan()
-        item = next(i for i in plan["items"] if i.get("id") == "fact-pay")
-        item["new_statement"] = "Robin told Nova he makes 48k after a $3k raise."
+        item = next(i for i in plan["items"] if i.get("id") == "fact-run")
+        item["new_statement"] = "Robin told Nova he runs 12k after a 2k warmup."
         doubted = slf.tidy_apply(self.root, {"items": [item]}, self.NOW, "Robin")
         self.assertIn("Nova", doubted["skipped"][0]["why"])
         named = slf.tidy_apply(self.root, {"items": [item]}, self.NOW, "Robin", "Nova")
@@ -405,8 +409,8 @@ class TidyTests(unittest.TestCase):
     def test_a_doubtful_rewrite_waits_until_a_person_marks_it_reviewed(self):
         self.ledger()
         plan = self.plan()
-        item = next(i for i in plan["items"] if i.get("id") == "fact-pay")
-        item["new_statement"] = "Robin makes 52k after a $3k raise."
+        item = next(i for i in plan["items"] if i.get("id") == "fact-run")
+        item["new_statement"] = "Robin runs 15k after a 2k warmup."
         plan = {"items": [item]}
         out = slf.tidy_apply(self.root, plan, self.NOW, human="Robin")
         self.assertEqual(out["applied"], 0)

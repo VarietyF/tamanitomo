@@ -77,21 +77,21 @@ def test_the_pre_read_holds_only_the_new_conversation_and_open_threads(companion
     checkin.fingerprint(companion, NOON - dt.timedelta(hours=18))
     checkin.clear(companion, NOON - dt.timedelta(hours=18))
 
-    say(companion, 2, "user", "My sister Bee is visiting on Friday", minutes(1))
+    say(companion, 2, "user", "My sister Uma is visiting on Friday", minutes(1))
     say(companion, 3, "assistant", "Oh, I'd love to hear how that goes.", minutes(2))
     say(companion, 4, "user", "run the pulse checklist", minutes(3), session="job")
     loops.add(
         companion,
-        {"id": "bee-visit", "title": "Bee's visit", "gentle_use": "ask after Friday"},
+        {"id": "uma-visit", "title": "Uma's visit", "gentle_use": "ask after Friday"},
         minutes(0),
     )
     checkin.flag(companion, minutes(2), platform="telegram")
     text = checkin.preread(companion, minutes(30))
-    assert "My sister Bee is visiting on Friday" in text
+    assert "My sister Uma is visiting on Friday" in text
     assert "I'd love to hear" in text
     assert "Old news" not in text
     assert "pulse checklist" not in text  # scheduled runs are never the conversation
-    assert "bee-visit: Bee's visit" in text
+    assert "uma-visit: Uma's visit" in text
     assert "closet" not in text.lower() and "laundry" not in text.lower()
 
 
@@ -111,13 +111,15 @@ def test_repair_rewrites_the_kit_shims_of_an_existing_job_and_nothing_else(compa
     from kit.cli import scaffold
 
     root = pathlib.Path(__file__).resolve().parents[1]
-    specs = json.loads((root / "kit/templates/cron/manifest.json").read_text())["jobs"]
+    specs = json.loads(
+        (root / "kit/templates/cron/manifest.json").read_text(encoding="utf-8")
+    )["jobs"]
     spec = next(s for s in specs if s["key"] == "checkin")
     scripts = companion.home / "scripts"
     scripts.mkdir()
     old = "runpy.run_module('companion_preread',run_name=\"__main__\")\n"
-    (scripts / "companion-checkin-preread.py").write_text(old)
-    (scripts / "mine.py").write_text("print('mine')\n")
+    (scripts / "companion-checkin-preread.py").write_text(old, encoding="utf-8")
+    (scripts / "mine.py").write_text("print('mine')\n", encoding="utf-8")
     job = {
         "script": "companion-checkin-preread.py",
         "monitor_script": "companion-checkin-fingerprint.py",
@@ -126,6 +128,8 @@ def test_repair_rewrites_the_kit_shims_of_an_existing_job_and_nothing_else(compa
         "companion-checkin-preread.py",
         "companion-checkin-fingerprint.py",
     ]
-    assert "companion_checkin" in (scripts / "companion-checkin-preread.py").read_text()
+    assert "companion_checkin" in (scripts / "companion-checkin-preread.py").read_text(
+        encoding="utf-8"
+    )
     assert scaffold.refresh_shims(companion, spec, {"script": "mine.py"}) == []
-    assert (scripts / "mine.py").read_text() == "print('mine')\n"
+    assert (scripts / "mine.py").read_text(encoding="utf-8") == "print('mine')\n"

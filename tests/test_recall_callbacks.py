@@ -307,12 +307,12 @@ class RecallCallbacksTests(unittest.TestCase):
         # candidate window, so the old message holding all the words was never even read.
         for number in range(250):
             self.say(f"maybe later, item {number}", days=1 + number / 1000)
-        self.say("That is the dream, but maybe it will rain", days=200)
-        result = self.search("dream maybe rain")
+        self.say("Kettle works, but maybe the burner is off", days=200)
+        result = self.search("kettle maybe burner")
         self.assertEqual(
-            result["results"][0]["excerpt"], "That is the dream, but maybe it will rain"
+            result["results"][0]["excerpt"], "Kettle works, but maybe the burner is off"
         )
-        self.assertEqual(result["results"][0]["matched"], ["dream", "maybe", "rain"])
+        self.assertEqual(result["results"][0]["matched"], ["burner", "kettle", "maybe"])
 
     def test_two_of_three_words_still_beat_one_common_word(self):
         for number in range(250):
@@ -332,12 +332,27 @@ class RecallCallbacksTests(unittest.TestCase):
         self.assertEqual(result["results"], [])
 
     def test_oversized_fact_ledger_does_not_start_automatic_retrieval(self):
+        """3.64.0: an oversized ledger is still never read on an automatic turn; the small index every ledger write
+        keeps answers instead, and only without it does the old bound switch the callback off.
+        """
         memory.record_fact(
             self.c.human_dir,
             "Robin likes interview practice.",
             "I like interview practice.",
             NOW,
         )
+        with (
+            patch.object(recall, "CALLBACK_FACT_BYTES", 1),
+            patch.object(memory, "facts") as facts,
+        ):
+            result = self.search(implicit=True)
+        facts.assert_not_called()  # the ledger is not read
+        self.assertTrue(
+            any("interview practice" in r.get("excerpt", "") for r in result["results"])
+        )
+        (
+            self.c.human_dir / memory.ACTIVE_INDEX
+        ).unlink()  # no index: the bound applies as before
         with (
             patch.object(recall, "CALLBACK_FACT_BYTES", 1),
             patch.object(memory, "facts") as facts,

@@ -88,7 +88,7 @@ _recent_rows: dict = {}
 # conversation; those join when the app knows them as the human's
 # (_owner_conversations). Without them the last message, the gap and her missing the
 # human ignored a whole evening's talk in a game.
-THREAD_SOURCES = ("telegram", "cli", "desktop", "tui", "discord")
+THREAD_SOURCES = ("telegram", "matrix", "cli", "desktop", "tui", "discord")
 _owner_cache: dict = {}
 
 
@@ -194,16 +194,70 @@ def _store_scope(c):
     return (resolved, f"{scope} AND {sources}", (*params, *extra)), None
 
 
-def _message_query(con, scope, columns="m.role,m.content,m.timestamp"):
+# Hermes's own notices, stored as conversation rows but written by neither of them: the
+# closing line of a turn that failed (agent/turn_failure_copy.py), and the display-only
+# kinds Hermes stamps on its notes (a background process finishing, a model switch).
+# Read as hers, a failure notice went into her side of the thread, the reply rhythm and
+# the tail she picks the conversation up from; a process notice read as the human
+# writing. Exact strings only, so nothing either of them wrote is touched.
+HERMES_FAILURES = (
+    "This turn did not complete. Some actions may already have run; verify their "
+    "effects before resending.",
+    "Your request was not processed. Send it again if you still want me to carry it out.",
+    "An automated delivery was interrupted and was not run again. Some actions may "
+    "already have run; verify their effects.",
+)
+NOTICE_KINDS = (
+    "failed_turn",
+    "internal_notification",
+    "model_switch",
+    "process_complete",
+    "async_delegation_complete",
+)
+# How long a reply that did not get through is worth mentioning.
+FAILED_REPLY_HOURS = 24
+
+
+def _quoted_sql(values):
+    return ",".join("'" + str(v).replace("'", "''") + "'" for v in values)
+
+
+def _failure_sql(present):
+    """SQL true for a row that is one of Hermes's failure notices."""
+    text = (
+        "trim(coalesce(m.content,''),' '||char(9)||char(10)||char(13)) IN ("
+        + _quoted_sql(HERMES_FAILURES)
+        + ")"
+    )
+    if "display_kind" in present:
+        return f"(coalesce(m.display_kind,'')='failed_turn' OR {text})"
+    return f"({text})"
+
+
+def _message_query(
+    con, scope, columns="m.role,m.content,m.timestamp", notices="exclude"
+):
+    """The conversation's rows. `notices="only"` selects Hermes's failure notices
+    instead of leaving them out."""
     present = {row[1] for row in con.execute("PRAGMA table_info(messages)")}
     visible = (
         "AND (m.active=1 OR m.compacted=1)"
         if {"active", "compacted"} <= present
         else ""
     )
+    kinds = (
+        f"AND coalesce(m.display_kind,'') NOT IN ({_quoted_sql(NOTICE_KINDS)})"
+        if "display_kind" in present and notices == "exclude"
+        else ""
+    )
+    failures = (
+        f"AND m.role='assistant' AND {_failure_sql(present)}"
+        if notices == "only"
+        else f"AND NOT {_failure_sql(present)}"
+    )
     return f"""
         SELECT {columns} FROM messages m JOIN sessions s ON s.id=m.session_id
-        WHERE m.role IN ('user','assistant') AND {scope} {visible}
+        WHERE m.role IN ('user','assistant') AND {scope} {visible} {kinds} {failures}
           AND coalesce(m._compressed_summary,0)=0 AND coalesce(m.content,'')<>''"""
 
 
@@ -222,7 +276,14 @@ def _query_rows(con, scope, params):
             params,
         )
     )
-    return rows, human_rows, agent_rows
+    failed_rows = list(
+        con.execute(
+            _message_query(con, scope, notices="only")
+            + " ORDER BY m.timestamp DESC LIMIT 1",
+            params,
+        )
+    )
+    return rows, human_rows, agent_rows, failed_rows
 
 
 _activity_cache: dict = {}
@@ -432,6 +493,49 @@ def last_question(text):
     return text[start : end + 1].strip()[:160]
 
 
+def off_record(c):
+    """Stretches of the conversation held outside the session store.
+
+    A local plugin that answers part of a conversation privately (never through Hermes) writes
+    `ambient/off-record.json`: when each of them last wrote, how many messages, and at most the one line she kept,
+    never the words. Read here so the silence she senses is the real one (outreach, the sleep window, staying up).
+    """
+    try:
+        data = json.loads(
+            (c.soul_dir / "ambient" / "off-record.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return []
+    rows = data.get("stretches") if isinstance(data, dict) else None
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+
+def off_record_open(c, now, within_hours=2):
+    """The off-the-record stretch still going on now (no end yet, someone wrote in the last two hours), or None."""
+    soon = now + dt.timedelta(minutes=1)
+    for stretch in reversed(off_record(c)):
+        if stretch.get("end"):
+            continue
+        times = [
+            _when(c, stretch.get(k))
+            for k in ("last_from_human", "last_from_agent", "start")
+        ]
+        times = [x for x in times if x and x <= soon]
+        if times and (now - max(times)).total_seconds() <= within_hours * 3600:
+            return stretch
+    return None
+
+
+def _when(c, value):
+    if not value:
+        return None
+    try:
+        when = dt.datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=_tz(c))
+
+
 def read(c, now=None, tail=4):
     """Last message each way, the gap, and a short tail. Never any other agent's."""
     now = now or dt.datetime.now(_tz(c))
@@ -448,14 +552,14 @@ def read(c, now=None, tail=4):
         key = (str(resolved), scope, params)
         cached = _recent_rows.get(key)
         if cached and cached[0] == version:
-            rows, human_rows, agent_rows = cached[1]
+            rows, human_rows, agent_rows, failed_rows = cached[1]
         else:
             con = sqlite3.connect(resolved.as_uri() + "?mode=ro", uri=True, timeout=1)
             con.execute("PRAGMA query_only=ON")
-            rows, human_rows, agent_rows = _query_rows(con, scope, params)
+            rows, human_rows, agent_rows, failed_rows = _query_rows(con, scope, params)
             if len(_recent_rows) > 32:
                 _recent_rows.clear()
-            _recent_rows[key] = (version, (rows, human_rows, agent_rows))
+            _recent_rows[key] = (version, (rows, human_rows, agent_rows, failed_rows))
     except (sqlite3.Error, OSError) as exc:
         return {**out, "reason": f"session database unreadable: {exc}"}
     finally:
@@ -477,6 +581,29 @@ def read(c, now=None, tail=4):
     human = human_stamps[0] if human_stamps else None
     previous_human = human_stamps[1] if len(human_stamps) > 1 else None
     agent = next((stamp(t) for _, _, t in agent_rows), None)
+    # Her newest reply that Hermes replaced with a failure notice, while nothing of
+    # hers has reached the conversation since: he saw an error, not her answer.
+    failed = next((stamp(t) for _, _, t in failed_rows), None)
+    if failed and (
+        (agent and agent >= failed)
+        or not dt.timedelta(0) <= now - failed <= dt.timedelta(hours=FAILED_REPLY_HOURS)
+    ):
+        failed = None
+    # Off the record counts as talking: a later message there is the last one.
+    soon = now + dt.timedelta(minutes=1)
+    private = None
+    for stretch in off_record(c):
+        said = _when(c, stretch.get("last_from_human"))
+        if said and said <= soon and (human is None or said > human):
+            previous_human, human = human, said
+        wrote = _when(c, stretch.get("last_from_agent"))
+        if wrote and wrote <= soon and (agent is None or wrote > agent):
+            agent = wrote
+        began, ended = _when(c, stretch.get("start")), _when(c, stretch.get("end"))
+        if began and began <= soon and (private is None or began > private[0]):
+            private = (began, ended)
+    if private and private[1] and (now - private[1]).total_seconds() > 86400:
+        private = None  # yesterday's is history, not the thread
     latest = max([x for x in (human, agent) if x], default=None)
     hours = (now - latest).total_seconds() / 3600 if latest else None
     label, guidance = register(hours if hours is not None else 0)
@@ -495,6 +622,7 @@ def read(c, now=None, tail=4):
         "last_from_human": human.isoformat() if human else None,
         "previous_from_human": previous_human.isoformat() if previous_human else None,
         "last_from_agent": agent.isoformat() if agent else None,
+        "last_reply_failed": failed.isoformat() if failed else None,
         "hours_since_either": round(hours, 1) if hours is not None else None,
         "hours_since_human": (
             round((now - human).total_seconds() / 3600, 1) if human else None
@@ -502,7 +630,32 @@ def read(c, now=None, tail=4):
         "register": label,
         "guidance": guidance,
         "tail": tail_rows,
+        "off_record": (
+            {
+                "start": private[0].isoformat(timespec="minutes"),
+                "end": private[1].isoformat(timespec="minutes") if private[1] else None,
+            }
+            if private
+            else None
+        ),
     }
+
+
+def failed_reply_line(c, data):
+    """One line when her last reply did not get through, or ""."""
+    when = (data or {}).get("last_reply_failed") if data else None
+    if not when:
+        return ""
+    try:
+        at = dt.datetime.fromisoformat(when).astimezone(_tz(c))
+    except (TypeError, ValueError):
+        return ""
+    subj = c.h_subj() if hasattr(c, "h_subj") else "they"
+    return (
+        f"[Your last reply to {c.human} did not get through: at {at:%H:%M} {subj} saw an "
+        "error from the app instead of your words. When you next write, say what you "
+        "meant, in your own words.]"
+    )
 
 
 def render(c, data):
@@ -523,7 +676,18 @@ def render(c, data):
         lines.append(
             f"You last wrote at {data['last_from_agent'][:16].replace('T',' ')}."
         )
+    private = data.get("off_record")
+    if private:
+        began = private["start"][11:16]
+        lines.append(
+            f"Off the record, you and {c.human} were together {began}–{private['end'][11:16]}."
+            if private.get("end")
+            else f"You and {c.human} have been together off the record since {began}."
+        )
     lines.append(f"Register: {data['register']} — {data['guidance']}")
+    failed = failed_reply_line(c, data)
+    if failed:
+        lines.append(failed)
     if data.get("tail"):
         lines.append("")
         lines.append("The last few turns:")

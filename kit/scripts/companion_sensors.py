@@ -407,7 +407,7 @@ def thread(c, now):
 # this table without importing the sensors and a test can stand one in.
 # ---- durations, counted rather than remembered ---------------------------
 def durations(c, now):
-    """ "Married 13 years" — computed from the date, never stored as a number.
+    """ "Friends for 9 years" — computed from the date, never stored as a number.
 
     A number written down once is a number that is quietly wrong a year later,
     and being wrong about how long someone has been married is a particular kind
@@ -532,6 +532,26 @@ def _spotify_get(url: str, token: str):
         return None
 
 
+# A track played longer ago than this is not "recently" any more: it is not said.
+PLAYED_WITHIN_HOURS = 24
+
+
+def _played_when(c, value, now):
+    """'earlier today, around 09:40' or 'yesterday, around 21:15' for when a track
+    was played, or "" when it is older than PLAYED_WITHIN_HOURS or unknown."""
+    try:
+        at = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return ""
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=dt.timezone.utc)
+    if not dt.timedelta(0) <= now - at <= dt.timedelta(hours=PLAYED_WITHIN_HOURS):
+        return ""
+    local, today = at.astimezone(now.tzinfo), now.date()
+    day = "earlier today" if local.date() == today else "yesterday"
+    return f"{day}, around {local:%H:%M}"
+
+
 def music(c, now):
     """What the human is listening to on Spotify. Nothing, if Spotify cannot say."""
     st = _spotify_state(c)
@@ -566,10 +586,11 @@ def music(c, now):
                     }
                 rec = _spotify_get(f"{api}/me/player/recently-played?limit=1", token)
                 items = (rec or {}).get("items", [])
-                if items:
+                when = _played_when(c, items[0].get("played_at"), now) if items else ""
+                if items and when:
                     it = items[0].get("track", {})
                     artists = ", ".join(a["name"] for a in it.get("artists", []))
-                    text = f'- {c.human} was recently listening to “{it.get("name")}” by {artists} on Spotify.'
+                    text = f'- {c.human} was listening to “{it.get("name")}” by {artists} on Spotify {when}.'
                     try:
                         legacy = c.soul_dir / "context-music.md"
                         atomic_write(legacy, text + "\n")
@@ -609,6 +630,20 @@ def sleep(c, now):
     import companion_body
 
     return companion_body.render(c, now)
+
+
+def activity(c, now):
+    """Their day in motion, from a wearable's ambient/steps.json: steps so far against their usual by now."""
+    import companion_activity
+
+    return companion_activity.render(c, now)
+
+
+def surroundings(c, now):
+    """The sound around them, from a wearable's ambient/around.json: quiet, lively, a loud place, since when."""
+    import companion_surroundings
+
+    return companion_surroundings.render(c, now)
 
 
 def onthisday(c, now):
@@ -734,7 +769,7 @@ REGISTRY = {
     "durations": {
         "fn": "durations",
         "needs": "dated lines in dates.md",
-        "blurb": 'How long things have been true — "married 13 years" — counted from the date rather than '
+        "blurb": 'How long things have been true — "friends for 9 years" — counted from the date rather than '
         "remembered as a number that goes quietly wrong.",
     },
     "together": {
@@ -783,6 +818,21 @@ REGISTRY = {
         "blurb": "Their sleep, from a watch or wearable that knows: her messages wait while they sleep (a lie-in or "
         "a nap too), her good morning can go when they are really up, and she knows when they woke and how long "
         "they slept. States and times only; silent when no device has said anything in the last half hour.",
+    },
+    "activity": {
+        "fn": "activity",
+        "needs": "a watch or wearable that writes ambient/steps.json",
+        "blurb": "Their day in motion, from a watch or wearable that counts steps: she knows how much they have been "
+        "on their feet today and, once the device knows their usual, whether it is a busy day or a quiet one. For "
+        "noticing the way a partner would, never a goal or a lecture, and never a reason to message. Counts only; "
+        "silent without a fresh count from today.",
+    },
+    "surroundings": {
+        "fn": "surroundings",
+        "needs": "a wearable that writes ambient/around.json",
+        "blurb": "The sound around them, from a wearable's microphone level only (no audio is kept or sent): quiet, some "
+        "sound, lively (voices, music, a film) or a loud steady place, and since when. Hers to wonder about or ask, "
+        "never to assume what it is, and never a reason to message.",
     },
     "viewing": {
         "fn": "viewing",

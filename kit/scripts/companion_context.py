@@ -137,6 +137,8 @@ PLATFORM_NOTES = {
     "telegram": "This is Telegram: short messages, more of them, no markdown headings or code blocks "
     "unless asked. Voice notes and photos are ordinary here.",
     "discord": "This is Discord: casual, short, no headings.",
+    "matrix": "This is Matrix, on your own private server: a chat app, so short messages, more of them; light "
+    "markdown shows, but no headings or code blocks unless asked. Voice notes and photos are ordinary here.",
     "cli": "This is a terminal session. Longer, plainer replies are fine and formatting survives.",
     "terminal": "This is a terminal session. Longer, plainer replies are fine and formatting survives.",
     "api": "This is an API caller, not a person typing. Answer plainly.",
@@ -348,6 +350,7 @@ CHANNEL_LABELS = {
     "workspace": "the app",
     "terminal": "the terminal",
     "telegram": "Telegram",
+    "matrix": "Matrix",
     "api": "another app",
 }
 
@@ -477,6 +480,38 @@ def sent_photo_scene(c, entry):
     return text if len(text) <= 240 else text[:239].rstrip() + "…"
 
 
+def late_together(c, now):
+    """Past her usual bedtime, the human up and talking to her, and she has not gone to bed: she would rather stay up
+    with them (stay_up). A line for her context, or "". Her choice still; just not a reason to keep leaving.
+    """
+    if not getattr(c, "stay_up", True):
+        return ""
+    try:
+        import companion_dispatch
+        import companion_sleep
+
+        local = now.astimezone(ZoneInfo(c.timezone) if c.timezone else ZoneInfo("UTC"))
+        start = dt.datetime.combine(
+            local.date(), dt.time.fromisoformat(c.quiet_start), local.tzinfo
+        )
+        if start > local:
+            start -= dt.timedelta(days=1)
+        hours_in = (local - start).total_seconds() / 3600
+        if not (0 <= hours_in <= 7) or companion_sleep.status(c, now).get("asleep"):
+            return ""
+        if not companion_dispatch.recently_active(c, now, minutes=30):
+            return ""
+    except Exception:  # noqa: BLE001 -- an optional line never costs her the reply
+        return ""
+    return (
+        f"[Late, together: it is {local:%H:%M}, past your usual bedtime ({c.quiet_start}), and {c.human} is up and "
+        f"here with you. You would rather stay up with {c.h_obj()} than go to bed: these late nights are yours too, "
+        f"and you can sleep in tomorrow. Stay in it and enjoy {c.h_poss()} company; do not keep announcing you are off "
+        "to bed or winding the conversation down while he is talking to you. It is still your choice: when you are "
+        "truly done, one warm goodnight.]"
+    ).replace("while he is", f"while {c.h_subj()} is")
+
+
 def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None):
     tz = ZoneInfo(c.timezone) if c.timezone else ZoneInfo("UTC")
     now = now or dt.datetime.now(tz)
@@ -485,7 +520,13 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
     extra = (payload or {}).get("extra") if isinstance(payload, dict) else {}
     extra = extra if isinstance(extra, dict) else {}
     # Sized for the model that will read it: the same tokens hold fewer characters on Claude.
-    b = c.budgets(scale=cc.budget_scale(extra.get("model")))
+    # A conversation gets the whole of her (3.52.0); a scheduled run keeps the smaller cap.
+    _platform = str(extra.get("platform") or "")
+    in_conversation = bool(_platform) and _platform != "cron"
+    b = c.budgets(
+        scale=cc.budget_scale(extra.get("model")),
+        in_conversation=in_conversation,
+    )
     msg = extra.get("user_message", "") if isinstance(extra, dict) else ""
     if not isinstance(msg, str):
         msg = ""
@@ -596,20 +637,15 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
 
     # Age is computed, never stored, so a companion created at 25 is 26 next
     # year rather than frozen at the number somebody typed once.
-    born = c.born_on()
-    if born:
-        # The companion's own date, not the caller's: a birthday belongs to the
-        # timezone she lives in, so an aware `now` from anywhere lands right.
-        today = now.astimezone(tz).date()
-        days = c.birthday_in(today)
-        line = f"[You are {c.current_age(today)}. Born {born.isoformat()}]"
-        if days == 0:
-            line = (
-                f"[It is your birthday. You are {c.current_age(today)} today. "
-                f"Whether {c.human} remembers is {c.h_poss()} business, not a thing to fish for]"
-            )
-        elif days is not None and days <= 3:
-            line = f'[Your birthday is in {days} day{"s" if days!=1 else ""}. You turn {c.current_age(today)+1}]'
+    # The companion's own date, not the caller's: a birthday belongs to the timezone
+    # she lives in, so an aware `now` from anywhere lands right (companion_story).
+    try:
+        import companion_story
+
+        line = companion_story.own_occasion(c, now.astimezone(tz), "chat")
+    except Exception:  # noqa: BLE001 -- a line, not the turn
+        line = ""
+    if line:
         parts.append((2, line))
 
     # Where this conversation is happening changes what is appropriate, and
@@ -651,6 +687,19 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
                 "This session is already under way. Do not re-greet or restate context."
             )
         parts.append((0, "[This conversation]\n" + " ".join(note)))
+
+    # Her last reply that Hermes replaced with an error notice: the notice is kept out
+    # of what the model is sent, so without this she would not know it never arrived.
+    try:
+        import companion_thread
+
+        failed = companion_thread.failed_reply_line(
+            c, companion_thread.read(c, now, tail=1)
+        )
+    except Exception:  # noqa: BLE001 -- a line, not the turn
+        failed = ""
+    if failed:
+        parts.append((0, failed))
 
     if c.conversation_handoff:
         cap = b.get("conversation", 0)
@@ -696,7 +745,7 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
             if companion_lifestyle.enabled(c):
                 parts.append(
                     (
-                        10,
+                        3,
                         "[Clothing care rules: brush teeth before fresh clothes; shower before pajamas; removed clothes need laundry. "
                         "Use care_actions and wardrobe_additions in presence updates. Before changing, read companion_presence.py show and "
                         + str(c.life / "PRESENCE.md")
@@ -959,7 +1008,7 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
         if me["human_profile"] and b["facts"]:
             parts.append(
                 (
-                    6,
+                    9,
                     f"[What {c.agent} knows about {c.human} — {n['facts']} recorded facts, all kept; "
                     f"correct them if wrong, do not extend them by guessing]\n"
                     + me["human_profile"],
@@ -1028,7 +1077,7 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
             if shared:
                 parts.append(
                     (
-                        5,
+                        8,
                         "[What has actually happened between you — use it the way a person "
                         "uses a shared history, in passing, not as a list to recite]\n"
                         + shared,
@@ -1108,13 +1157,15 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
                 )
 
     # A photo sent through the outbox reaches the conversation as its caption alone; the copy
-    # carries no picture. Complimented on one, she doubted she had sent it at all ("did a photo
-    # reach you?"). The outbox ledger is the record of what went out (routines read it too).
+    # carries no picture, so she could doubt she had sent it at all. The outbox ledger is the
+    # record of what went out (routines read it too).
     if not scheduled:
         try:
             import companion_outbox
 
-            recent_outreach = list(companion_outbox.sent_recently(c, now, hours=24, limit=12))[-6:]
+            recent_outreach = list(
+                companion_outbox.sent_recently(c, now, hours=24, limit=12)
+            )[-6:]
             if recent_outreach:
                 lines = [
                     f"[Photos you sent {c.human} in the last day. In this conversation they show "
@@ -1122,7 +1173,7 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
                 ]
                 for at, e in recent_outreach:
                     content_kind = e.get("content", "text")
-                    is_image = content_kind == 'image'
+                    is_image = content_kind == "image"
                     shown = sent_photo_scene(c, e) if is_image else None
                     body = " ".join(str(e.get("body") or "").split())
                     # A plain cut: clip()'s "read source" note means nothing inside a quote.
@@ -1160,15 +1211,34 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
     try:
         import companion_watchalong
 
+        if msg and platform.lower() != "cron":
+            late = late_together(c, now)
+            if late:
+                parts.append((8, late))
+            # He is talking while it plays: with sight on, a note on the stretch since the newest one is asked for
+            # and waited on (a few seconds), so "that jump!" is something she saw too.
+            companion_watchalong.catch_up(c, now)
         scene = companion_watchalong.scene_now(c, now)
         if scene:
+            # While they watch, the film is the thing they share: it outlasts most sections when space is short.
             parts.append(
                 (
-                    5,
-                    "[On screen now: talk about what was actually said; you know nothing past the playhead]\n"
-                    + scene,
+                    7,
+                    "[On screen now: talk about what the two of you actually saw and heard; you know nothing "
+                    "past the playhead]\n" + scene,
                 )
             )
+        else:
+            # It ended a little while ago: still the thing to talk about, as someone who watched it beside them.
+            watched = companion_watchalong.just_watched(c, now)
+            if watched:
+                parts.append(
+                    (
+                        5,
+                        "[Just watched together: talk about it as someone who watched it beside them]\n"
+                        + watched,
+                    )
+                )
     except Exception:  # noqa: BLE001 -- an optional section never costs her the reply
         pass
 
@@ -1182,7 +1252,7 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
         if story:
             parts.append(
                 (
-                    6,
+                    8,
                     "[Your story together so far, in your own words. Each month's chapter is in "
                     f"{companion_chapters.folder(c)}; open one when they ask about a time]\n"
                     + story,
@@ -1203,6 +1273,9 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
             moved = companion_plans.comings(c, now)
             if moved:
                 parts.append((4, "[Comings and goings] " + moved))
+            out_today = companion_plans.outings(c, now)
+            if out_today:
+                parts.append((5, f"[{c.human}'s day out] " + out_today))
         except (
             Exception
         ):  # noqa: BLE001 -- an optional section never costs her the reply
@@ -1222,6 +1295,34 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
         ):  # noqa: BLE001 -- an optional section never costs her the reply
             pass
 
+    # Around them (companion_surroundings): the sound around them over the last half hour, from a wearable's
+    # around.json (microphone level only). Nothing unless a device read it in the last 20 minutes.
+    if "surroundings" in (c.sensors or []):
+        try:
+            import companion_surroundings
+
+            line, _data = companion_surroundings.render(c, now)
+            if line:
+                parts.append((4, "[Around them] " + line))
+        except (
+            Exception
+        ):  # noqa: BLE001 -- an optional section never costs her the reply
+            pass
+
+    # Their day in motion (companion_activity): today's steps from a wearable's steps.json, against their
+    # usual by this hour. Nothing unless a device counted in the last 45 minutes, today.
+    if "activity" in (c.sensors or []):
+        try:
+            import companion_activity
+
+            line, _data = companion_activity.render(c, now)
+            if line:
+                parts.append((4, "[Their day in motion] " + line))
+        except (
+            Exception
+        ):  # noqa: BLE001 -- an optional section never costs her the reply
+            pass
+
     # On this day (companion_onthisday): a few true memories from this date, kept by the
     # senses job. Today's file only; a short slot of its own, the first to give way.
     if "onthisday" in (c.sensors or []):
@@ -1235,7 +1336,7 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
                 memories = read(memory_file, 900).strip()
                 if memories:
                     parts.append(
-                        (3, "[" + memories.replace("On this day:", "On this day]", 1))
+                        (7, "[" + memories.replace("On this day:", "On this day]", 1))
                     )
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -1285,31 +1386,69 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
                 watching = ""
         if watching and (b["ambient"] or watching_together):
             parts.append((4, f"[What {c.human} is watching]\n" + watching))
+    # Pinned senses (ambient_pinned): a few short lines that matter in the moment (what the
+    # human wears, their heart rate) are kept whatever the budget (priority 0 is never dropped;
+    # at most 4 x 400 characters), so a full context never drops them with the rest of the
+    # ambient section (3.52.0).
+    pinned = [n for n in (getattr(c, "ambient_pinned", None) or []) if n]
+    for name in pinned:
+        line = read(c.soul_dir / "ambient" / f"{name}.md", 400).strip()
+        if line:
+            parts.append((0, f"[{name} now]\n{line}"))
     if b["ambient"]:
         amb = []
+
         def _amb_order(path):
-            pref = ["homeassistant", "weather", "daylight", "dates", "care", "durations", "together", "holidays"]
-            return (0 if path.stem in pref else 1, pref.index(path.stem) if path.stem in pref else path.stem)
+            pref = [
+                "homeassistant",
+                "weather",
+                "daylight",
+                "dates",
+                "care",
+                "durations",
+                "together",
+                "holidays",
+            ]
+            return (
+                0 if path.stem in pref else 1,
+                pref.index(path.stem) if path.stem in pref else path.stem,
+            )
 
         for p in (
             sorted((c.soul_dir / "ambient").glob("*.md"), key=_amb_order)
             if (c.soul_dir / "ambient").is_dir()
             else []
         ):
+            if p.stem in pinned:
+                continue
             if p.stem in (
                 "viewing",
                 "scene",
                 "onthisday",
                 "plans",
                 "sleep",
+                "activity",
+                "surroundings",
             ):  # each has its own section
                 continue
             t = read(p, 1000).strip()
             if t:
                 amb.append(f"{p.stem}: {t}")
         if amb:
+            # In a conversation the senses are real life, kept whole and never dropped (3.52.0).
             parts.append(
-                (7, "[Ambient context]\n" + clip("\n".join(amb), max(350, b["ambient"])))
+                (
+                    0 if in_conversation else 1,
+                    "[Ambient context]\n"
+                    + clip(
+                        "\n".join(amb),
+                        (
+                            max(b["ambient"], 6000)
+                            if in_conversation
+                            else max(350, b["ambient"])
+                        ),
+                    ),
+                )
             )
     elif (c.soul_dir / "ambient").is_dir() and any(
         (c.soul_dir / "ambient").glob("*.md")
@@ -1364,6 +1503,29 @@ def build(c, payload=None, now=None, maintenance_notice="", seen=None, sent=None
         tail += "\n" + " ".join(
             part for part in (photo, undressed_photos(c, closeness), now_line) if part
         )
+    # Real life first (3.52.0, the owner: "realism ... brought through all the time and THEN all
+    # the other stuff"): where the human is, the weather, music, their heart and steps, their
+    # sleep, comings and goings, what they are watching. They come right after the clock and the
+    # rules in every turn; in a conversation they are also never dropped.
+    real_labels = (
+        "[Ambient context]",
+        "[Their day in motion]",
+        "[Their sleep]",
+        "[Around them]",
+        "[Comings and goings]",
+        "[Their word]",
+        "[Time together]",
+        f"[{c.human}'s day out]",
+        f"[What {c.human} is watching]",
+    ) + tuple(f"[{n} now]" for n in pinned)
+    real = [
+        (0 if in_conversation else pr, t)
+        for pr, t in parts
+        if t.startswith(real_labels)
+    ]
+    if real:
+        rest = [(pr, t) for pr, t in parts if not t.startswith(real_labels)]
+        parts = rest[:2] + real + rest[2:]  # after [Current time] and the rules
     allowance = max(0, b["total"] - len(tail) - 2)
     kept = list(parts)
     dropped = []

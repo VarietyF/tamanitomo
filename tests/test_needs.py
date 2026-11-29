@@ -75,7 +75,8 @@ def night(c, start, end):
                 "until": end.isoformat(),
                 "hours": (end - start).total_seconds() / 3600,
             }
-        )
+        ),
+        encoding="utf-8",
     )
 
 
@@ -269,6 +270,159 @@ class TestLuckThatLasts:
                 ), f"{what} lasts but says nothing of what it means"
 
 
+def plain_rolls(by_day):
+    """Patch the seeded roll: {date: unlucky outcome}, every other day ordinary. The
+    settled days are forgotten on the way in and out, since they belong to the seed."""
+    from contextlib import contextmanager
+
+    names = {row[0]: index for index, row in enumerate(needs.LUCK["unlucky"])}
+
+    def seeded(c, day):
+        if day in by_day:
+            return "unlucky", 3, names[by_day[day]]
+        return "ordinary", 10, None
+
+    @contextmanager
+    def rolls():
+        needs._SETTLED.clear()
+        try:
+            with patch.object(needs, "_seeded", side_effect=seeded):
+                yield
+        finally:
+            needs._SETTLED.clear()
+
+    return rolls()
+
+
+WASHER = "the washing machine broke"
+COLD = "caught a cold"
+TAP = "the kitchen tap started leaking"
+
+
+class TestTroubleDoesNotPileUp:
+    START = needs.TROUBLE_RULES_FROM + dt.timedelta(days=10)
+
+    def day(self, n):
+        return self.START + dt.timedelta(days=n)
+
+    def test_no_new_lasting_trouble_while_one_is_going_on(self, companion):
+        with plain_rolls({self.day(0): WASHER, self.day(1): COLD}):
+            second = needs.luck(companion, self.day(1))
+        assert second["kind"] == "unlucky"
+        assert second["what"] != COLD and second["days"] == 1
+
+    def test_the_same_trouble_does_not_come_back_within_three_weeks(self, companion):
+        with plain_rolls({self.day(0): WASHER, self.day(5): WASHER}):
+            again = needs.luck(companion, self.day(5))
+        assert again["kind"] == "unlucky" and again["what"] != WASHER
+        with plain_rolls({self.day(0): WASHER, self.day(25): WASHER}):
+            assert needs.luck(companion, self.day(25))["what"] == WASHER
+
+    def test_a_stand_in_counts_against_the_days_after_it(self, companion):
+        rolls = {self.day(0): WASHER, self.day(4): WASHER, self.day(10): TAP}
+        with plain_rolls(rolls):
+            assert needs.luck(companion, self.day(4))["what"] == TAP
+            assert needs.luck(companion, self.day(10))["what"] != TAP
+
+    def test_days_before_the_rules_keep_the_rolls_they_had(self, companion):
+        before = needs.TROUBLE_RULES_FROM - dt.timedelta(days=10)
+        later = before + dt.timedelta(days=3)
+        with plain_rolls({before: WASHER, later: WASHER}):
+            assert needs.luck(companion, later)["what"] == WASHER
+
+    def test_every_lasting_trouble_says_how_it_ends(self):
+        for what, days, _, _ in needs.LUCK["unlucky"]:
+            assert days == 1 or needs.OVER.get(what), f"{what} never says it is over"
+
+
+class TestTroubleThatEnds:
+    WASHER = {
+        "kind": "unlucky",
+        "roll": 3,
+        "what": WASHER,
+        "days": 3,
+        "effect": {},
+        "means": "laundry means the laundromat or the sink until it is fixed",
+    }
+
+    def rolls(self, *broke_on):
+        def luck(c, day):
+            if day in broke_on:
+                return {**self.WASHER, "day": day.isoformat()}
+            return {"day": day.isoformat(), "kind": "ordinary", "roll": 10}
+
+        return patch.object(needs, "luck", side_effect=luck)
+
+    def test_put_right_early_is_said_that_day_and_then_it_is_gone(self, companion):
+        import companion_plan
+
+        broke = DAY.date() - dt.timedelta(days=1)
+        night(companion, at(23, day=-1), at(7))
+        companion_plan.settle(companion, DAY.date(), "A slow Tuesday", now=at(8))
+        with self.rolls(broke):
+            before = needs.render(companion, needs.compute(companion, at(9), stage=0))
+            entry = needs.fix(companion, at(10))
+            state = needs.compute(companion, at(11), stage=0)
+            text = needs.render(companion, state)
+            night(companion, at(23), at(7, day=1))
+            tomorrow = needs.compute(companion, at(9, day=1), stage=0)
+            natural_end = needs.ended(companion, broke + dt.timedelta(days=3))
+            with pytest.raises(ValueError, match="Nothing lasting"):
+                needs.fix(companion, at(12))
+        assert "Still going on: the washing machine broke" in before
+        assert entry["day"] == broke.isoformat() and entry["what"] == WASHER
+        assert state["going_on"] == []
+        assert (
+            "Put right today: the washing machine broke (since 2026-10-19): the "
+            "washing machine works again, so laundry is back at home." in text
+        )
+        assert "Still going on" not in text
+        assert tomorrow["going_on"] == [] and tomorrow["ended"] == []
+        assert natural_end == []
+        notes = [
+            r["change"] for r in companion_plan.read(companion, DAY.date())["history"]
+        ]
+        assert "luck: the washing machine broke put right" in notes
+
+    def test_one_that_runs_its_course_says_so_the_day_after(self, companion):
+        broke = DAY.date() - dt.timedelta(days=3)
+        night(companion, at(23, day=-1), at(7))
+        with self.rolls(broke):
+            state = needs.compute(companion, at(9), stage=0)
+            text = needs.render(companion, state)
+            next_day = needs.ended(companion, DAY.date() + dt.timedelta(days=1))
+        assert [r["what"] for r in state["ended"]] == [WASHER]
+        assert state["going_on"] == []
+        assert (
+            "Over now: the washing machine broke (since 2026-10-17, about 3 days): "
+            "the washing machine works again" in text
+        )
+        assert next_day == []
+
+    def test_todays_own_trouble_put_right_today_weighs_nothing(self, companion):
+        night(companion, at(23, day=-1), at(7))
+        with self.rolls(DAY.date()):
+            needs.fix(companion, at(15))
+            state = needs.compute(companion, at(16), stage=0)
+            text = needs.render(companion, state)
+        assert state["luck"]["fixed_at"]
+        assert "Today's luck" not in text
+        assert "Put right today: the washing machine broke" in text
+
+    def test_nothing_to_put_right_and_which_one(self, companion):
+        night(companion, at(23, day=-1), at(7))
+        with ordinary_luck(), pytest.raises(ValueError, match="Nothing lasting"):
+            needs.fix(companion, at(9))
+        both = (DAY.date() - dt.timedelta(days=1), DAY.date() - dt.timedelta(days=2))
+        with self.rolls(*both):
+            with pytest.raises(ValueError, match="say which with --day"):
+                needs.fix(companion, at(9))
+            entry = needs.fix(companion, at(9), day=both[1].isoformat())
+            left = needs.going_on(companion, DAY.date())
+        assert entry["day"] == both[1].isoformat()
+        assert [r["day"] for r in left] == [both[0].isoformat()]
+
+
 class TestHerContext:
     def test_nothing_to_say_when_all_is_well(self, companion):
         night(companion, at(23, day=-1), at(7))
@@ -315,7 +469,6 @@ class TestHerScheduledRuns:
             text = companion_preread.preread(companion, at(7, 15))
         assert "Your needs" not in text and "Today's luck" not in text
 
-
     def test_the_jobs_that_choose_are_not_handed_the_closet(self, companion):
         import companion_preread
 
@@ -324,10 +477,21 @@ class TestHerScheduledRuns:
             pulse = companion_preread.preread(companion, at(9), job="pulse")
             free = companion_preread.preread(companion, at(9), job="autonomy")
         assert "Today's luck: a rough night" in free
-        assert "kept by your day pulse" in free and "kept by your day pulse" not in pulse
-        assert "[Routine anchors and interests" in pulse
-        assert "[Routine anchors and interests" not in free
+        assert (
+            "kept by your day pulse" in free and "kept by your day pulse" not in pulse
+        )
+        assert companion_preread.ROUTINE_HEADING in pulse
+        assert companion_preread.ROUTINE_HEADING not in free
         assert len(free) < len(pulse)
+
+    def test_a_fault_in_her_needs_never_costs_the_run(self, companion):
+        import companion_preread
+
+        night(companion, at(23, day=-1), at(7))
+        with patch.object(needs, "compute", side_effect=IndexError("boom")):
+            text = companion_preread.preread(companion, at(9), job="pulse")
+        assert "Your needs" not in text
+        assert companion_preread.ROUTINE_HEADING in text
 
 
 class TestFeedsInPresence:
@@ -362,6 +526,60 @@ class TestFeedsInPresence:
         with pytest.raises(ValueError, match="feeds"):
             presence.update(companion, self.state(feeds=["affection"]), at(10))
 
+    def test_the_short_forms_say_it_too(self, companion):
+        self.setup(companion)
+        presence.update(companion, self.state(), at(10))
+        presence.transition_scene(
+            companion,
+            "a long swim",
+            "walked over to the pool",
+            "Laps until my arms ached.",
+            location="the pool",
+            feeds=["energy", "fun"],
+            now=at(11),
+        )
+        assert presence.current(companion)["state"]["feeds"] == ["energy", "fun"]
+        presence.continue_scene(
+            companion, "Still floating.", feeds=["energy"], now=at(11, 15)
+        )
+        assert presence.current(companion)["state"]["feeds"] == ["energy"]
+        found = needs._presence_feeds(companion, at(9), at(12))
+        assert sorted(need for _, need in found) == ["energy", "energy", "fun"]
+        with pytest.raises(ValueError, match="feeds"):
+            presence.continue_scene(
+                companion, "Still here.", feeds=["affection"], now=at(11, 30)
+            )
+
+    def test_the_command_line_takes_feeds(self, companion):
+        import subprocess
+
+        self.setup(companion)
+        presence.update(companion, self.state(), at(10))
+        script = ROOT / "kit/scripts/companion_presence.py"
+        base = [sys.executable, str(script), "--home", str(companion.home)]
+        done = subprocess.run(
+            base
+            + ["transition", "--activity", "a long swim", "--reason", "walked over"]
+            + ["--text", "Laps.", "--location", "the pool"]
+            + ["--feeds", "energy,fun", "--feeds", "social"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        assert done.returncode == 0, done.stderr
+        assert presence.current(companion)["state"]["feeds"] == [
+            "energy",
+            "fun",
+            "social",
+        ]
+        refused = subprocess.run(
+            base + ["continue", "--text", "Still here.", "--feeds", "affection"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        assert refused.returncode == 1 and "feeds" in refused.stderr
+
 
 def test_home_shows_needs_in_words_only():
     from tests.test_chat_dock import run_browser_contract
@@ -388,3 +606,110 @@ assert.ok(needsRow({has: ['energy'], wants: [], asleep: true}).includes('Asleep'
 assert.equal(needsRow({has: []}), '');
 assert.equal(needsRow(null), '');
 """)
+
+
+class TestTheSmallLuckTable:
+    """From LUCK_RULES_FROM the table is mostly small comic things and kind ones; the
+    owner's rates hold, days before keep their rolls, a sad roll spares the days that
+    matter, a power cut is not a fortnightly habit, and a chance meeting is with
+    someone she knows."""
+
+    def make(self, tmp_path, name):
+        c = cc.Companion(
+            agent=name,
+            human="Robin",
+            hermes_root=tmp_path / name / "hermes",
+            vault=tmp_path / name / "vault",
+            timezone="UTC",
+            soul_in_vault=False,
+        )
+        c.home.mkdir(parents=True)
+        c.life.mkdir(parents=True)
+        return c
+
+    def days(self, start, count):
+        return [start + dt.timedelta(days=n) for n in range(count)]
+
+    def test_days_before_keep_the_old_table(self, tmp_path):
+        c = self.make(tmp_path, "Nova")
+        old = {what for rows in needs.LUCK.values() for what, *_ in rows}
+        for day in self.days(needs.LUCK_RULES_FROM - dt.timedelta(days=90), 90):
+            roll = needs.luck(c, day)
+            if roll["kind"] != "ordinary":
+                assert roll["what"] in old
+                if day < needs.TROUBLE_RULES_FROM:
+                    kind, _, index = needs._seeded(c, day)
+                    assert roll["what"] == needs.LUCK[kind][index][0]
+
+    def test_the_owners_rates_hold(self, tmp_path):
+        c = self.make(tmp_path, "Nova")
+        rolls = [
+            needs.luck(c, d)["kind"] for d in self.days(needs.LUCK_RULES_FROM, 4000)
+        ]
+        assert abs(rolls.count("lucky") / 4000 - 1 / 20) < 0.015
+        assert abs(rolls.count("unlucky") / 4000 - 5 / 20) < 0.025
+        small = {what for what, *_ in needs.SMALL_LUCK["unlucky"][9:]}
+        assert any(
+            needs.luck(c, d).get("what") in small
+            for d in self.days(needs.LUCK_RULES_FROM, 200)
+        )
+
+    def test_the_days_that_matter_are_spared_a_sad_roll(self, tmp_path):
+        tender = [
+            dt.date(2026, 12, 24),
+            dt.date(2026, 12, 25),
+            dt.date(2026, 12, 31),
+            dt.date(2027, 1, 1),
+        ]
+        holiday = dt.date(2027, 7, 5)
+        unlucky = 0
+        for n in range(150):
+            c = self.make(tmp_path, f"Nova{n}")
+            (c.home / "state").mkdir()
+            (c.home / "state" / "holidays-XX-2027.json").write_text(
+                json.dumps([{"date": holiday.isoformat(), "name": "A holiday"}]),
+                encoding="utf-8",
+            )
+            for day in tender + [holiday]:
+                roll = needs.luck(c, day)
+                if roll["kind"] == "unlucky":
+                    unlucky += 1
+                    assert roll["what"] not in needs.SPARED, (c.agent, day)
+        assert unlucky > 20
+
+    def test_a_power_cut_is_never_within_three_weeks_of_the_last(self, tmp_path):
+        for n in range(12):
+            c = self.make(tmp_path, f"Nova{n}")
+            cuts = [
+                d
+                for d in self.days(needs.LUCK_RULES_FROM, 730)
+                if needs.luck(c, d).get("what") == "the power went out for the evening"
+            ]
+            assert all(
+                (b - a).days >= needs.SAME_TROUBLE_DAYS for a, b in zip(cuts, cuts[1:])
+            )
+
+    def test_a_chance_meeting_is_with_someone_she_knows(self, tmp_path):
+        import companion_life
+
+        met = []
+        for n in range(200):
+            c = self.make(tmp_path, f"Nova{n}")
+            for day in self.days(needs.LUCK_RULES_FROM, 60):
+                kind, _, index = needs._seeded(c, day)
+                if (
+                    kind == "lucky"
+                    and needs.SMALL_LUCK["lucky"][index][0] == needs.RAN_INTO
+                ):
+                    met.append((c, day))
+            if len(met) >= 3:
+                break
+        assert met
+        c, day = met[0]
+        assert "ran into" not in needs.luck(c, day)["what"]
+        companion_life.add_person(
+            c.life, {"name": "Ottoline Marsh", "relation": "friend"}
+        )
+        assert "ran into" not in needs.luck(c, day)["what"]  # never seen yet
+        companion_life.saw_person(c.life, "her-ottoline-marsh", "2026-11-20")
+        assert needs.luck(c, day)["what"] == "ran into Ottoline Marsh by chance"

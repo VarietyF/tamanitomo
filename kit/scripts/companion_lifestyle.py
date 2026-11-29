@@ -5,7 +5,9 @@ Only authored actions change this state. Time makes an action due, never done.
 
 import copy
 import datetime as dt
+import hashlib
 import json
+import re
 from zoneinfo import ZoneInfo
 
 CATEGORIES = ("day", "active", "sleep", "underwear", "outerwear", "footwear")
@@ -15,41 +17,69 @@ CATEGORIES = ("day", "active", "sleep", "underwear", "outerwear", "footwear")
 COVERS = ("top", "bottom", "full", "none")
 # Long enough for any real shower, short enough that an evening cannot be spent in one.
 MAX_BATH_MINUTES = 40
-GUIDANCE = """EVERYDAY LIFE: Follow the routine anchors, including meals, getting ready, interests,
+# Worn and taken off without going in the hamper: shoes, and a coat, jacket or
+# cardigan, which nobody washes after one wear. The starter closet has one
+# cardigan, and it was unwearable from the first time it came off until a load.
+STAYS_CLEAN = ("footwear", "outerwear")
+# In the closet but not something to spend a day in: a swimsuit, a towel, a robe. They
+# were counted as clean tops and bottoms, so laundry could read as not due while every
+# shirt was in the hamper, and a towel filed as day clothing was offered like any shirt.
+NOT_DAYWEAR = re.compile(
+    r"\b(swim\w*|bikini|bathing suit|towel|bath ?robe|robe|wetsuit|rash ?guard)\b",
+    re.I,
+)
+
+
+def day_wear(item):
+    """Whether a day or active piece is something to wear through a day: not a
+    swimsuit, a towel or a robe, by its id or description (what it is for can mention
+    a swim without the piece being a swimsuit)."""
+    if not isinstance(item, dict):
+        return False
+    text = " ".join(
+        str(item.get(k) or "").replace("-", " ").replace("_", " ")
+        for k in ("id", "description")
+    )
+    return not NOT_DAYWEAR.search(text)
+
+
+GUIDANCE = """EVERYDAY LIFE: Follow what you usually do at this time of day, including meals, getting ready, interests,
 exercise, errands and time outside. Choose specific places and enjoyable activities that fit your
 personality. These are your own outings: never real bookings, and never claims about the human. Carry an
 activity while it makes sense, then finish it or explain a delay; a paraphrase is not a new activity.
-Address the active routine with routine_choice {anchor: supplied anchor id, decision: follow or defer, reason}.
-FIELD LIMITS (a value over its cap is rejected and the whole tick is lost; count before writing):
+Answer what is usually on now with routine_choice {anchor: its supplied id, decision: follow or defer, reason}.
+FIELD LIMITS (a value over its cap is rejected and the whole update is lost; count before writing):
 routine_choice.reason and delay_reason are at most 400 characters each; routine_choice.anchor and
 wardrobe_additions ids at most 80, and each wardrobe inventory string at most 80. Keep the reason to
 one or two sentences and put detail in the activity, not the reason.
-If no anchor is active, use {anchor:"",decision:"free",reason:your choice}. A deferral needs a specific
+If nothing usual is on now, use {anchor:"",decision:"free",reason:your choice}. A deferral needs a specific
 reason and a feasible alternative; do not silently ignore it. When a previous activity estimate has
 elapsed, start the next activity or supply an explicit delay_reason; merely extending its duration
 is not enough. Keep delay_reason empty otherwise.
 
 CONVERSATIONAL COMMITMENTS & USER PERSUASION:
-If the human recently persuaded you, made a suggestion in chat (such as relaxing in the hot tub, taking a bath, an outing, resting), or if you agreed on an activity or promised to follow up later, honoring that agreement takes priority over default routine anchors! Defer the conflicting anchor with decision: 'defer' and cite the conversational agreement as your reason.
+If the human recently persuaded you, made a suggestion in chat (such as relaxing in the hot tub, taking a bath, an outing, resting), or if you agreed on an activity or promised to follow up later, honoring that agreement takes priority over your usual routine! Defer what was usually on with decision: 'defer' and cite the conversational agreement as your reason.
 
 SPONTANEITY & BREAKING ROUTINE:
-Routine anchors are invitations, not rigid tracks. You have natural autonomy and freedom (approx. 1/100 roll or genuine creative impulse) to do something spontaneous that breaks routine for the day: an impromptu creative obsession, lingering in a warm bath, an unscripted detour, or an engrossing hobby escalation. If so, defer the anchor with decision: 'defer' and explain your spontaneous reason.
+Your usual times are invitations, not rigid tracks. You have natural autonomy and freedom (approx. 1/100 roll or genuine creative impulse) to do something spontaneous that breaks routine for the day: an impromptu creative obsession, lingering in a warm bath, an unscripted detour, or an engrossing hobby escalation. If so, defer it with decision: 'defer' and explain your spontaneous reason.
 
-DAILY RHYTHM GATES & ACTIVITY-APPROPRIATE DRESS:
-- Morning Gate: Wake up -> undress -> morning shower/refresh -> brush teeth -> dress in clean daytime clothes -> breakfast.
-- Swimming & Beach Gate: For the beach, YMCA pool, or water outings -> change into swimwear and cover-up -> swim and enjoy -> change into dry casual clothes for lunch/walks (a full shower is NOT required after swimming unless you choose to rinse off).
-- Active/Workout Gate: For gym or running -> wear active clothes -> change into clean daytime clothes when done.
-- Day & Hobby Gate: Work, creative projects, cooking journeys (such as researching ramen at the library), lunch, shopping trips to surprise someone special, cafes, park, or friends. On days off or beach days, you are never locked into work!
-- Evening Wind-down Gate: Dinner -> unwind -> evening shower -> brush teeth -> clean pajamas -> sleep.
+DAILY RHYTHM & ACTIVITY-APPROPRIATE DRESS:
+- Mornings: Wake up -> undress -> morning shower/refresh -> brush teeth -> dress in clean daytime clothes -> breakfast.
+- Swimming and the beach: For the beach, a public pool, or water outings -> change into swimwear and cover-up -> swim and enjoy -> change into dry casual clothes for lunch/walks (a full shower is NOT required after swimming unless you choose to rinse off).
+- Workouts: For gym or running -> wear active clothes -> change into clean daytime clothes when done.
+- Days and hobbies: Work, creative projects, cooking journeys (such as learning to fold dumplings), lunch, shopping trips to surprise someone special, cafes, park, or friends. On days off or beach days, you are never locked into work!
+- Evenings: Dinner -> unwind -> evening shower -> brush teeth -> clean pajamas -> sleep.
 - Laundry: only when the care state below says LAUNDRY DUE, because clean clothes are running low. Otherwise the hamper can wait; laundry is not a nightly habit.
 
 Use care_actions for NEW completed actions in order: brush_teeth, shower, laundry_start,
 laundry_finish, shop. Each action is {kind, items: []}; laundry actions list clothing IDs.
 Laundry finish requires an earlier start and 90 minutes to wash and dry. Starting is not finishing.
-Removed washable clothes go in the hamper and cannot be put back on until laundry finishes.
+Removed washable clothes go in the hamper and cannot be put back on until laundry finishes; shoes
+and outerwear (a coat, jacket or cardigan) stay wearable. Stepping out of a recorded shower or
+bath (outfit "bathing") is the shower itself: it counts without a separate shower action.
 Continuing to wear the current clothes is allowed for less than 24 hours; then change to clean pieces. Brush teeth today before putting on fresh clothes;
 shower within two hours before changing into pajamas. Record care honestly,
-with brief care/text explaining what happened; do not copy actions from a previous tick.
+with brief care/text explaining what happened; do not copy actions from an earlier record.
 The final outfit follows the ordered care actions. A shower/teeth/laundry action needs elapsed time.
 On an available shopping opportunity, optionally choose up to three new pieces for your own tastes,
 season or a wardrobe gap: supply wardrobe_additions [{id,description,use,category,covers,condition:"clean"}]
@@ -65,7 +95,9 @@ Feelings and enjoyment are yours to author, not a compulsory cheerful mood."""
 
 def policy(c):
     try:
-        return json.loads((c.life / "routine.json").read_text()).get("lifestyle", {})
+        return json.loads((c.life / "routine.json").read_text(encoding="utf-8")).get(
+            "lifestyle", {}
+        )
     except FileNotFoundError:
         return {}
 
@@ -202,22 +234,25 @@ def evolve(c, data, outfit, previous, closet, now):
     choice = data.get("routine_choice")
     if active and not choice:
         raise ValueError(
-            "ROUTINE: choose an active anchor with routine_choice {anchor, decision: follow or defer, reason}; explicitly explain any deferral"
+            "ROUTINE: something you usually do is on now: answer it with routine_choice {anchor: its id, decision: follow or defer, reason}; explicitly explain any deferral"
         )
     if active and (
         choice["anchor"] not in [a["id"] for a in active]
         or choice["decision"] == "free"
     ):
         raise ValueError(
-            "ROUTINE: address an active anchor by its supplied id; follow it or explain a deferral"
+            "ROUTINE: answer what is usually on now by its supplied id; follow it or explain a deferral"
         )
     if not active and choice and choice["decision"] != "free":
         raise ValueError(
-            "ROUTINE: no active anchor; use decision free and explain your chosen activity"
+            "ROUTINE: nothing usual is on now; use decision free and explain your chosen activity"
         )
     from companion_presence import undress
 
     still_bathing = undress({"outfit": outfit})[0] == "bathing"
+    # Whether this record steps out of a recorded shower or bath. Read from the
+    # recorded `bathing` state, never the sentence.
+    was_bathing = bool(previous) and undress(previous["state"])[0] == "bathing"
     if previous:
         before = previous["state"]
         same = data.get("activity_change") == "continue" or data.get(
@@ -232,7 +267,6 @@ def evolve(c, data, outfit, previous, closet, now):
         # of SUNbathing fail for taking too long in a shower it was never in. It also
         # only fires while she is STILL in the bath -- rejecting "stepping out of the
         # shower" blocked the very transition it was asking for.
-        was_bathing = undress(before)[0] == "bathing"
         if was_bathing and still_bathing and elapsed_activity > MAX_BATH_MINUTES:
             raise ValueError(
                 f"A shower should not take longer than {MAX_BATH_MINUTES} minutes. "
@@ -289,10 +323,13 @@ def evolve(c, data, outfit, previous, closet, now):
         if previous
         else 0
     )
+    # A shower recorded on stepping out of the bath took its time in the bath
+    # records already; charging it again refused an honest "out of the shower"
+    # until ten more minutes had passed.
     required = sum(
         {
             "brush_teeth": 2,
-            "shower": 10,
+            "shower": 0 if was_bathing else 10,
             "laundry_start": 5,
             "laundry_finish": 5,
             "shop": 10,
@@ -346,6 +383,11 @@ def evolve(c, data, outfit, previous, closet, now):
             for i in items:
                 result["clothes"][i] = "clean"
             result["laundry"] = None
+    if was_bathing and not still_bathing and "shower" not in kinds:
+        # Stepping out of the shower is the shower. Without this the bath counted
+        # for nothing unless a separate shower action came with it, and the clean
+        # pajamas could then be refused for want of one.
+        result["shower_at"] = now.isoformat()
     entering = new_ids - old_ids
     if entering and previous:
         teeth = result["teeth_at"]
@@ -384,7 +426,7 @@ def evolve(c, data, outfit, previous, closet, now):
     for i in old_ids - new_ids:
         if result["clothes"].get(i) != "washing":
             result["clothes"][i] = (
-                "clean" if known.get(i, {}).get("category") == "footwear" else "dirty"
+                "clean" if known.get(i, {}).get("category") in STAYS_CLEAN else "dirty"
             )
     for i in old_ids - new_ids:
         result["wearing_since"].pop(i, None)
@@ -443,7 +485,9 @@ def weather_advice(c):
             f"Weather is warm ({temp:g}°C, {desc}); choose lighter clothing/breathable fabrics when dressing."
         )
     else:
-        advice.append(f"Weather is mild ({temp:g}°C, {desc}); dress comfortably in layers.")
+        advice.append(
+            f"Weather is mild ({temp:g}°C, {desc}); dress comfortably in layers."
+        )
     return " ".join(advice)
 
 
@@ -477,6 +521,12 @@ def render(c, now, scene=None):
             + ", ".join(unknown[:20])
         )
     lines.append(laundry_status(state, closet))
+    try:
+        suits = suits_now(c, now, scene, closet, state)
+    except Exception:  # noqa: BLE001 -- a shortlist, never the run
+        suits = ""
+    if suits:
+        lines.append(suits)
     last = state["shopping_at"] or policy(c).get("shopping_baseline")
     if not last or now - day.timestamp(last) >= dt.timedelta(days=SHOP_EVERY_DAYS):
         lines.append(
@@ -503,6 +553,140 @@ def render(c, now, scene=None):
     return "\n".join(lines)
 
 
+# --- dressed for it ------------------------------------------------------------
+# Nothing said what suits the weather now: the closet reached her as one long JSON
+# list, so a cold, wet day could pass in summer clothes with the coats unworn. A short
+# list of what does, shown only when what she has on does not.
+WARM = re.compile(
+    r"\b(sweater|jumper|wool\w*|puffer|coat|parka|flannel|fleece\w*|long[- ]sleeve\w*|"
+    r"sweatshirt|hoodie|henley|cable|cardigan|turtleneck|boots?|jeans|corduroy|tights|"
+    r"sweatpants|trousers|quarter-zip)\b",
+    re.I,
+)
+SUMMER = re.compile(
+    r"\b(tank|crop\w*|booty|shorts|cut-offs?|sundress|cami\w*|baby tee|halter|"
+    r"backless|open-back|sports bra|sandals?|flip-flops?)\b",
+    re.I,
+)
+RAIN = re.compile(r"\b(rain\w*|drizzle|showers?|storm\w*|sleet|snow\w*)\b", re.I)
+WEATHER_FRESH_HOURS = 3
+COLD_C, COOL_C = 8, 15
+SUITS_SHOWN = 6
+
+
+def _weather_now(c, now):
+    """(feels-like degrees C, wet) from the senses job's weather files, or None."""
+    folder = c.soul_dir / "ambient"
+    meta = json.loads((folder / "weather.json").read_text(encoding="utf-8"))
+    checked = dt.datetime.fromisoformat(str(meta["checked_at"]))
+    if checked.tzinfo is None:
+        checked = checked.replace(tzinfo=dt.timezone.utc)
+    if (
+        not dt.timedelta(minutes=-5)
+        <= now - checked
+        <= dt.timedelta(hours=WEATHER_FRESH_HOURS)
+    ):
+        return None
+    text = (folder / "weather.md").read_text(encoding="utf-8")
+    found = re.search(r"feels like (-?\d+)", text)
+    feels = int(found.group(1)) if found else int(float(meta["temp_c"]))
+    first = next((ln for ln in text.splitlines() if ln.strip()), "")
+    wet = bool(RAIN.search(str(meta.get("description") or "") + " " + first))
+    return feels, wet
+
+
+def _text_of(item):
+    return " ".join(
+        str(item.get(k) or "") for k in ("id", "description", "use")
+    ).replace("-", " ")
+
+
+def suits_now(c, now, scene, closet, state):
+    """'Suits now' for cold, cool or wet weather when nothing warm is on: a few clean
+    pieces by what they are for, never a refusal. '' otherwise."""
+    if not scene or scene["state"].get("asleep"):
+        return ""
+    from companion_presence import covers_of
+
+    try:
+        weather = _weather_now(c, now)
+    except (OSError, ValueError, KeyError, TypeError):
+        weather = None
+    if not weather:
+        return ""
+    feels, wet = weather
+    if feels > COOL_C and not wet:
+        return ""
+    worn = [
+        i if isinstance(i, dict) else {"id": i}
+        for i in scene["state"].get("outfit", [])
+    ]
+    by_id = {i.get("id"): i for i in closet if isinstance(i, dict)}
+    worn_text = " ".join(_text_of({**by_id.get(i.get("id"), {}), **i}) for i in worn)
+    if WARM.search(worn_text) and not (feels <= COLD_C and SUMMER.search(worn_text)):
+        return ""
+    clothes = state.get("clothes", {})
+    activity = str(scene["state"].get("activity") or "").casefold()
+    words = {w for w in re.findall(r"[a-z]{4,}", activity)}
+
+    def clean(item):
+        return clothes.get(item.get("id"), "clean") in ("clean", "wearing")
+
+    day = now.date().isoformat()
+
+    def rank(item):
+        # What it is for first, then everyday pieces over sportswear, then a
+        # different order each day so the same two are not always the ones named.
+        use = set(re.findall(r"[a-z]{4,}", str(item.get("use") or "").casefold()))
+        turn = hashlib.sha256(f"{day}|{item.get('id')}".encode()).hexdigest()
+        return (-len(words & use), item.get("category") == "active", turn)
+
+    def pick(pred, n):
+        rows = [
+            i
+            for i in closet
+            if isinstance(i, dict) and clean(i) and day_wear(i) and pred(i)
+        ]
+        return [i["id"] for i in sorted(rows, key=rank)[:n]]
+
+    def warm(i):
+        return bool(WARM.search(_text_of(i))) and not SUMMER.search(_text_of(i))
+
+    outer = pick(
+        lambda i: i.get("category") == "outerwear"
+        and (warm(i) or (wet and RAIN.search(_text_of(i)))),
+        2,
+    )
+    tops = pick(
+        lambda i: i.get("category") in ("day", "active")
+        and covers_of(i) in ("top", "full")
+        and warm(i),
+        2,
+    )
+    bottoms = pick(
+        lambda i: i.get("category") in ("day", "active")
+        and covers_of(i) == "bottom"
+        and warm(i),
+        1,
+    )
+    shoes = pick(lambda i: i.get("category") == "footwear" and warm(i), 1)
+    groups = [g for g in (outer, tops, bottoms, shoes) if g]
+    if not groups:
+        return ""
+    where = (
+        "for going out"
+        if scene["state"].get("place") in ("home", None, "")
+        else "for where you are"
+    )
+    return (
+        f"Suits the weather now ({where}; feels like {feels}°C"
+        + (", wet" if wet else "")
+        + "): "
+        + "; ".join(", ".join(g) for g in groups)[:400]
+        + ". A coat or jacket goes over whatever you like."
+    )
+
+
 def laundry_status(state, closet):
     """LAUNDRY DUE only when a part of an outfit is running out of clean pieces."""
     from companion_presence import covers_of
@@ -521,7 +705,7 @@ def laundry_status(state, closet):
             groups["sleepwear"] += 1
         elif cat == "underwear":
             groups["underwear"] += 1
-        elif cat in ("day", "active"):
+        elif cat in ("day", "active") and day_wear(item):
             if cov in ("top", "full"):
                 groups["tops"] += 1
             if cov in ("bottom", "full"):
@@ -1283,10 +1467,16 @@ def seed(c, palette="auto", refresh=False):
     is_she = getattr(c, "pronoun_set", "she") == "she"
     agent_type = getattr(c, "agent_type", "companion")
     if is_she and agent_type == "companion":
-        tmpl_path = pathlib.Path(__file__).resolve().parent.parent / "templates" / "wardrobe.json.tmpl"
+        tmpl_path = (
+            pathlib.Path(__file__).resolve().parent.parent
+            / "templates"
+            / "wardrobe.json.tmpl"
+        )
         if tmpl_path.exists():
             try:
-                catalog = json.loads(tmpl_path.read_text(encoding="utf-8")).get("items", [])
+                catalog = json.loads(tmpl_path.read_text(encoding="utf-8")).get(
+                    "items", []
+                )
                 existing_ids = {i["id"] for i in items}
                 items.extend([i for i in catalog if i.get("id") not in existing_ids])
             except Exception:
@@ -1300,7 +1490,7 @@ def seed(c, palette="auto", refresh=False):
             presence.update_wardrobe(c, fresh)
         path = c.life / "routine.json"
         routine = (
-            json.loads(path.read_text())
+            json.loads(path.read_text(encoding="utf-8"))
             if path.exists()
             else {"kind": "imagined_routine", "weekly": []}
         )

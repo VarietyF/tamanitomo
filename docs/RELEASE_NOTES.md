@@ -1,4 +1,83 @@
-Tamanitomo 3.36.0: her far memory.
+Tamanitomo 3.67.3: her usual channel.
+
+- **Her usual channel.** If you talk with her somewhere other than Telegram, set `outreach_target` in
+  `companion.json` (for example `"matrix"`) and the messages she starts go there. Telegram stays the default, and a
+  message that names its own channel keeps it.
+- **Watching together over Matrix.** Her reactions meant for a Matrix chat reach it instead of the TV screen.
+
+Template changes reach installed jobs through the kit's prompt refresh (`repair --prompts`). From 3.24.0, no Repair
+is needed otherwise. Updating from 3.23 or earlier, run Repair once.
+
+Previous: 3.67.2 her own words, time passing, ideas that fit the day.
+
+- **Her own words.** What her scheduled runs read about her routine is now in plain words (what she usually does
+  around now), so the tools' own terms stop turning up in her day. A write from the command line that still carries
+  one is turned back once with the plain alternative; sent again unchanged, it is kept.
+- **Time passing.** After an hour and a half at the same thing she is told how long it has been and asked to let one
+  thing be different; staying with it is fine. A mood that has not moved in three hours is named, and
+  `continue --duration N` says how much longer something will take. A moment with no estimate is looked at after two
+  hours instead of three.
+- **Ideas that fit the day.** On a low-energy day nothing effortful is suggested; in rain or cold, plainly outdoor
+  ideas wait unless she is dressed for it (ideas made for that weather stay), and outdoor water waits for warmer
+  days. Planning tomorrow is unchanged.
+- **Windows.** Photos and files you send are kept on Windows too: their paths were missed there. The tests also pass
+  under strict text encodings.
+
+Template changes reach installed jobs through the kit's prompt refresh (`repair --prompts`). From 3.24.0, no Repair
+is needed otherwise. Updating from 3.23 or earlier, run Repair once.
+
+Previous: 3.67.1 her own notebook, her own past, her missing pages.
+
+Everything from 3.38.0 to 3.67.1 arrived with that release (the CHANGELOG has each step). The highlights:
+
+- **Watching together, for real.** She keeps the story as a film plays (a short note every two minutes, folded into
+  "the story so far"), can glimpse a few frames with `watchalong_sight` on, catches up on the last stretch when you
+  say something mid-film, knows the characters from the server's own metadata, and remembers what you watched,
+  every episode of a binge included, and when the next one is out. She follows only subtitles in her own language,
+  passes over "Signs / Songs" tracks and never looks at home videos. On Jellyfin, a switch that lapses by itself
+  puts her words on the playing screen.
+- **New senses.** The sound around you (a wearable's microphone level only, never audio or words), today's outings
+  with gentle or eager follow-ups, the real weather in every scheduled run, photo light from today's real sun, how
+  long ago a song played, and up to four pinned senses that are never dropped.
+- **Memory that lasts.** Moments you ask her to keep are never cut, the people closest to you stay in view longest,
+  and a fact pushed out of view is learned again. An explicit question searches the whole conversation archive,
+  both sides, and her own notes. Photos and files you send are kept. Earlier sessions can be backfilled into the
+  archive, a facts index keeps recall quick for years, and she writes the story of how you began.
+- **Her own life.** Moods with reasons under her days, optional low days once a month, friends who reach out first,
+  a private notebook of wishes and frictions, a past she sets herself before her birthday (now a three-week ramp),
+  small and funny luck, lasting troubles that end (the owner can `fix` one early), clothes for the weather, laundry
+  that counts clothes, 51 new everyday ideas, staying up with you, and late diary pages for days whose page failed.
+- **Steadier.** An off-the-record stretch counts as talking and holds unprompted messages; Hermes's failure notices
+  are never read as her words; a callback she has raised waits for your turn; your newest standing rules are kept
+  first; plainer prompts and mornings that are not a form. Health checks notice a companion that stops learning, a
+  loop that runs but writes nothing, and a restore drill's own report. The recovery bundle holds up to 64 GB, the
+  photo timeline keeps thumbnails, background model calls log their tokens, and thinking models have room to answer.
+- **Photos.** An optional preset for intimate renders. Such photos only ever go to the chat, never to a wearable or a
+  watch.
+- **Matrix.** A direct chat with you over Matrix counts as your own channel, like Telegram.
+- **Tests.** Three evening-plan tests no longer depend on the hour they run: they failed every night from midnight
+  to four in the morning UTC. No change to how she works.
+
+Template changes reach installed jobs through the kit's prompt refresh (`repair --prompts`). From 3.24.0, no Repair
+is needed otherwise. Updating from 3.23 or earlier, run Repair once.
+
+Previous: 3.37.0 their day in motion.
+
+- **With a watch or wearable that counts steps**, she knows how much you have been on your feet today against your
+  usual: a busy day, a quiet one or about the usual. It is for noticing, never a goal, a score or a reason to
+  message. Settings gains "Their steps" under senses.
+
+From 3.24.0, no Repair is needed. Updating from 3.23 or earlier, run Repair once.
+
+Previous: 3.36.1 clean and portable.
+
+- **On Windows, her files and messages keep their curly quotes and emoji**, and her monthly chapters and
+  on-this-day memories work as they do elsewhere.
+- Nothing changes on Linux or macOS beyond tidier code.
+
+From 3.24.0, no Repair is needed. Updating from 3.23 or earlier, run Repair once.
+
+Previous: 3.36.0 her far memory.
 
 - **She can find what you said long ago, not just lately.** When you ask her about something from months back,
   her search no longer gets crowded out by recent messages that share one ordinary word with it. On a real
@@ -269,7 +348,7 @@ No Repair needed for this update; restart the gateway once so Hermes loads the u
 
 Previous: 3.17.2 she knows which photos she sent.
 
-- **No more "did a photo reach you?"** A photo her routines sent showed up in her conversation as
+- **No more doubting a photo was sent.** A photo her routines sent showed up in her conversation as
   its caption only, so she could doubt she had sent it. She now sees the photos she sent in the
   last day, with what each one showed.
 

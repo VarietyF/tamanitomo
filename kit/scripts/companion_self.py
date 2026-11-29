@@ -174,7 +174,76 @@ def _append(path, row, dedupe_id=True, guard=None):
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
             f.flush()
             os.fsync(f.fileno())
+    if path.name == "facts.jsonl":
+        write_active_index(
+            path.parent
+        )  # 3.64.0: every ledger write keeps the index current
     return {"written": True, "entry": row}
+
+
+ACTIVE_INDEX = "facts-active.json"
+
+
+def _ledger_stamp(path):
+    st = pathlib.Path(path).stat()
+    return [st.st_size, st.st_mtime_ns]
+
+
+def write_active_index(root):
+    """3.64.0: the active facts and the retired ones, as of the ledger's last write, for the automatic recall that
+    runs on every turn. It read the whole ledger only up to 2 MB and switched itself off past that, about four years
+    in; the index stays small however long the ledger grows. A reader that finds it stale reads the ledger.
+    """
+    root = pathlib.Path(root)
+    ledger = root / "facts.jsonl"
+    try:
+        stamp = _ledger_stamp(ledger)
+        active = facts(root)
+        ids = {r["id"] for r in active}
+        retired = [
+            {k: r.get(k, "") for k in ("id", "source", "evidence", "statement")}
+            for r in _read(ledger)
+            if r.get("kind") == "human_fact" and r.get("id") not in ids
+        ]
+        atomic_write(
+            root / ACTIVE_INDEX,
+            json.dumps(
+                {"ledger": stamp, "facts": active, "retired": retired},
+                ensure_ascii=False,
+            ),
+        )
+        ignore = (
+            root / ".gitignore"
+        )  # a derived cache: in the backups, not in the vault's history
+        lines = (
+            ignore.read_text(encoding="utf-8").splitlines() if ignore.exists() else []
+        )
+        if ACTIVE_INDEX not in lines:
+            atomic_write(ignore, "\n".join([*lines, ACTIVE_INDEX]) + "\n")
+    except (OSError, ValueError, KeyError):
+        pass  # the ledger is the truth; without the index readers read it
+
+
+def active_index(root, now=None):
+    """(active facts, retired rows) from the index while it matches the ledger, else None. Only reads (a context
+    build writes nothing). A fact that has expired since the index was written counts as retired.
+    """
+    root = pathlib.Path(root)
+    try:
+        data = json.loads((root / ACTIVE_INDEX).read_text(encoding="utf-8"))
+        if data.get("ledger") != _ledger_stamp(root / "facts.jsonl"):
+            return None
+    except (OSError, ValueError, AttributeError):
+        return None
+    now = now or dt.datetime.now(dt.timezone.utc)
+    rows = data.get("facts") or []
+    live = [r for r in rows if not _expired(r, now)]
+    gone = [
+        {k: r.get(k, "") for k in ("id", "source", "evidence", "statement")}
+        for r in rows
+        if _expired(r, now)
+    ]
+    return live, (data.get("retired") or []) + gone
 
 
 def _mkid(prefix, *parts):
@@ -262,9 +331,12 @@ def record_fact(
 ):
     """Append one fact.
 
-    With `user_memory` (the Companion), a statement that Hermes's USER.md or its
-    overflow archive already says is not stored: that file is where Hermes keeps
-    what it knows about the human, and a second copy here would only drift.
+    With `user_memory` (the Companion), a statement that Hermes's USER.md already
+    says is not stored: that file is in every prompt, and a second copy here would
+    only drift. Its overflow archive is NOT in the prompt, so a statement only the
+    archive holds is stored again: that is how a fact that overflowed (often one of
+    the oldest and most basic, like a partner's name) comes back into view when it
+    comes up, instead of being lost to her for good.
 
     A statement that is an active fact said again (similarity of at least
     SAME_FACT, see similar_facts) is not written as a fact: its evidence is added
@@ -275,7 +347,7 @@ def record_fact(
     refine or correct the existing fact, or with `confirm_distinct=True` when it
     really is a separate fact.
 
-    A statement that is one day's news ("is setting up a projector today") is
+    A statement that is one day's news ("is setting up a canopy today") is
     written with `expires_at` (see short_lived_until) and leaves the active view
     after it; the row stays in the ledger. `lasting=True` keeps it in view.
 
@@ -464,7 +536,7 @@ _SHORT_LIVED = (
 def short_lived_until(statement, now):
     """When a statement that is one day's news should leave the profile, or None.
 
-    "Robin is setting up a projector today" is true for a day; kept as a fact, it was
+    "Robin is setting up a canopy today" is true for a day; kept as a fact, it was
     still read out to the companion a month later. Only the statement is read, never
     the evidence, which is usually dated. The end of the following local day (a
     week for "this week"), so the news is still there for a follow-up."""
@@ -986,14 +1058,16 @@ def _words(statement):
     }
 
 
-_USER_STORES = ("memories/USER.md", "memory-archive/USER-archive.md")
+_USER_STORES = ("memories/USER.md",)  # in every prompt
+_ARCHIVE_STORES = ("memory-archive/USER-archive.md",)  # overflow: only recall reads it
 _ARCHIVE_COMMENT = re.compile(r"<!--.*?-->", re.S)
 
 
-def user_memory_entries(c):
-    """(file, entry) for every entry in Hermes's USER.md and its overflow archive."""
+def user_memory_entries(c, stores=_USER_STORES):
+    """(file, entry) for every entry in Hermes's USER.md (with `stores`, also others,
+    e.g. _USER_STORES + _ARCHIVE_STORES for its overflow archive)."""
     out = []
-    for rel in _USER_STORES:
+    for rel in stores:
         base = c.home if rel.startswith("memories") else c.soul_dir
         path = pathlib.Path(base) / rel
         try:
@@ -1015,7 +1089,8 @@ def _windows(entry):
 
 
 def known_in_user_memory(c, statement, cover=0.8):
-    """The USER.md entry that already says `statement`, or None.
+    """The USER.md entry that already says `statement`, or None. Only USER.md: the
+    overflow archive is out of view, so what only it says is not "known" to her.
 
     Matches within a sentence or two of an entry, since entries are paragraphs.
     As conservative as similar_facts: a negation, number, ordinal, name or symbol
@@ -1103,7 +1178,7 @@ def _content(statement, names=frozenset()):
 
 
 def _weigher(word_sets):
-    """How much sharing a word says: "projector" in one fact, more than "work" in thirty.
+    """How much sharing a word says: "canopy" in one fact, more than "work" in thirty.
     Smoothed, so a ledger of three facts does not count every new word as rare."""
     seen = collections.Counter(w for s in word_sets for w in s)
     n = len(word_sets)

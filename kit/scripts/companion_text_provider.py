@@ -155,7 +155,10 @@ def chat(payload):
     # it, and the shape is checked here rather than assumed.
     try:
         from agent.opencode_affinity import merge_session_affinity_headers
-        merge_session_affinity_headers(request, provider, str(getattr(client, "base_url", "") or ""))
+
+        merge_session_affinity_headers(
+            request, provider, str(getattr(client, "base_url", "") or "")
+        )
     except Exception:
         pass
     if schema:

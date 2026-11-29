@@ -229,11 +229,87 @@ OUTDOOR_WORDS = (
 )
 
 
+# Words in the weather's description that mean the sun is hidden.
+OVERCAST_WORDS = (
+    "overcast",
+    "cloud",
+    "rain",
+    "drizzle",
+    "shower",
+    "mist",
+    "fog",
+    "snow",
+    "sleet",
+    "thunder",
+    "storm",
+)
+
+
+def _sun_today(c, now):
+    """(sunrise, sunset, description) for today from the senses job's weather file,
+    as aware datetimes; None when it is missing, from another day or unreadable."""
+    import datetime as dt
+
+    try:
+        meta = json.loads((c.soul_dir / "ambient" / "weather.json").read_text("utf-8"))
+        checked = dt.datetime.fromisoformat(str(meta["checked_at"]))
+        checked = checked if checked.tzinfo else checked.replace(tzinfo=now.tzinfo)
+        today = now.date()
+        if checked.astimezone(now.tzinfo).date() != today:
+            return None
+
+        def clock(value):
+            t = dt.datetime.strptime(str(value).strip().upper(), "%I:%M %p").time()
+            return dt.datetime.combine(today, t, now.tzinfo)
+
+        rise, down = clock(meta["sunrise"]), clock(meta["sunset"])
+        if not rise < down:
+            return None
+        return rise, down, str(meta.get("description") or "").lower()
+    except Exception:  # noqa: BLE001 -- no file, no sun: the clock's table answers
+        return None
+
+
+def _daylight_by_sun(now, rise, down, sky):
+    """The light from today's real sunrise and sunset; None at night."""
+    import datetime as dt
+
+    hour = dt.timedelta(hours=1)
+    if now < rise - hour / 2 or now >= down + hour / 2:
+        return None
+    if now < rise + hour:
+        label = "soft dawn light"
+    elif now >= down:
+        return "blue hour dusk"
+    elif now >= down - hour:
+        label = "golden hour, low sun"
+    else:
+        noon = rise + (down - rise) / 2
+        label = (
+            "bright morning light"
+            if now < noon - 2 * hour
+            else (
+                "midday daylight"
+                if now < down - 2.5 * hour
+                else "warm late afternoon light"
+            )
+        )
+    if any(w in sky for w in OVERCAST_WORDS):
+        return (
+            "soft grey dawn light"
+            if label == "soft dawn light"
+            else ("soft overcast daylight")
+        )
+    return label
+
+
 def lighting_guess(c, location="", now=None):
     """What the light is probably doing, when nothing recorded it.
 
     A guess, and only ever used where the field would otherwise be blank: a
-    recorded `visual.lighting` always wins.
+    recorded `visual.lighting` always wins. Today's real sunrise and sunset (and
+    whether the sky is overcast) come from the senses job's weather file; without
+    it, a table by the clock, which knows nothing of the season, answers.
     """
     import datetime as dt
 
@@ -245,18 +321,26 @@ def lighting_guess(c, location="", now=None):
         )
     except Exception:
         zone = dt.timezone.utc
-    hour = (now or dt.datetime.now(zone)).hour
+    now = (now or dt.datetime.now(zone)).astimezone(zone)
+    hour = now.hour
     place = str(location or "").lower()
     outdoor = any(w in place for w in OUTDOOR_WORDS)
     indoor = any(w in place for w in INDOOR_WORDS) and not outdoor
-    # Before dawn and after dusk there is no daylight to describe, whatever the
-    # table's last row says.
-    if hour < 5 or hour >= 22:
-        return "warm indoor lamplight" if indoor else "night, ambient streetlight"
-    daylight = DAYLIGHT[0][1]
-    for start, label in DAYLIGHT:
-        if hour >= start:
-            daylight = label
+    night = "warm indoor lamplight" if indoor else "night, ambient streetlight"
+    sun = _sun_today(c, now)
+    if sun:
+        daylight = _daylight_by_sun(now, *sun)
+        if daylight is None:
+            return night
+    else:
+        # Before dawn and after dusk there is no daylight to describe, whatever the
+        # table's last row says.
+        if hour < 5 or hour >= 22:
+            return night
+        daylight = DAYLIGHT[0][1]
+        for start, label in DAYLIGHT:
+            if hour >= start:
+                daylight = label
     if indoor:
         return daylight + " through a window"
     return daylight
@@ -276,7 +360,6 @@ def feeling_text(state):
     return ", ".join(values)
 
 
-
 def generate_contextual_pose(state):
     """Use recorded context without inventing a venue, furniture or props."""
     activity = str(state.get("activity") or "").strip()
@@ -287,6 +370,7 @@ def generate_contextual_pose(state):
     if location:
         pose += ", in the recorded setting: " + location
     return pose
+
 
 def recorded_parts(c, record=None):
     """The recorded moment, split into the boxes a workflow actually has.
@@ -526,7 +610,9 @@ def main():
     gp.add_argument("--lighting")
     gp.add_argument("--camera")
     gp.add_argument("--feeling")
-    gp.add_argument("--pose", help="Detailed pose and body positioning decided by the companion")
+    gp.add_argument(
+        "--pose", help="Detailed pose and body positioning decided by the companion"
+    )
     gp.add_argument(
         "--allow-nsfw",
         action="store_true",

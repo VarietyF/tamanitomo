@@ -11,7 +11,11 @@ from pathlib import Path
 if __name__ == "__main__":
     _VENV_PY = Path(__file__).resolve().parents[2] / ".venv/bin/python"
     if _VENV_PY.is_file() and sys.executable != str(_VENV_PY):
-        _clean_env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "VIRTUAL_ENV")}
+        _clean_env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("PYTHONPATH", "VIRTUAL_ENV")
+        }
         _clean_env["PATH"] = f"{_VENV_PY.parent}:{_clean_env.get('PATH', '')}"
         os.execve(str(_VENV_PY), [str(_VENV_PY)] + sys.argv, _clean_env)
 
@@ -19,10 +23,7 @@ if __name__ == "__main__":
 os.environ.pop("PYTHONPATH", None)
 os.environ.pop("VIRTUAL_ENV", None)
 _current_py = f"python{sys.version_info.major}.{sys.version_info.minor}"
-sys.path = [
-    p for p in sys.path
-    if not ("site-packages" in p and _current_py not in p)
-]
+sys.path = [p for p in sys.path if not ("site-packages" in p and _current_py not in p)]
 
 import argparse
 import datetime as dt
@@ -76,7 +77,8 @@ def override(
 
     current_plan = plan.read(c, today) or plan.empty(today)
     clashes = [
-        item for item in current_plan.get("items", [])
+        item
+        for item in current_plan.get("items", [])
         if item.get("status") == "planned" and plan.overlaps(item, candidate)
     ]
     displaced_ids = [item["id"] for item in clashes]
@@ -88,14 +90,20 @@ def override(
                 if item["id"] in displaced_ids and item.get("status") == "planned":
                     item["status"] = "moved"
                     item["reason"] = f"displaced by {candidate['what'][:80]}"[:300]
-            p["items"] = [x for x in p.get("items", []) if x["id"] != candidate["id"]] + [candidate]
+            p["items"] = [
+                x for x in p.get("items", []) if x["id"] != candidate["id"]
+            ] + [candidate]
             note = f"live override: {candidate['what'][:40]}"
             if displaced_ids:
                 note += f" (displaced {len(displaced_ids)})"
             plan._write(c, today, p, note=note, now=now)
 
         privacy_setting = setting if setting in ("private", "public") else None
-        room = setting.strip().title() if setting and setting not in ("private", "public") else ""
+        room = (
+            setting.strip().title()
+            if setting and setting not in ("private", "public")
+            else ""
+        )
         loc = f"home, {setting.strip().lower()}" if room else ""
         narrative = f"{activity.capitalize()}."
         try:
@@ -148,17 +156,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", default="nell", help="Companion profile name")
     parser.add_argument("--home", type=Path, help="Override companion home directory")
-    parser.add_argument("--dry-run", action="store_true", help="Do not write changes to disk")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Do not write changes to disk"
+    )
 
     sub = parser.add_subparsers(dest="subcommand")
-    trans_p = sub.add_parser("transition", help="Transition live presence and override active plan")
+    trans_p = sub.add_parser(
+        "transition", help="Transition live presence and override active plan"
+    )
     trans_p.add_argument("--activity", required=True, help="New activity description")
     trans_p.add_argument("--setting", default="", help="Setting / room / environment")
     trans_p.add_argument("--reason", default="", help="Reason for transition/override")
     trans_p.add_argument("--pose", default="", help="Physical posture / pose")
     trans_p.add_argument("--mood", default="", help="Companion mood / expression")
     trans_p.add_argument("--duration", type=int, default=60, help="Duration in minutes")
-    trans_p.add_argument("--dry-run", action="store_true", help="Do not write changes to disk")
+    trans_p.add_argument(
+        "--dry-run", action="store_true", help="Do not write changes to disk"
+    )
 
     args = parser.parse_args()
     if not args.subcommand:

@@ -35,9 +35,36 @@ WARM = re.compile(
 )
 MACHINERY = re.compile(
     r"\b(ssh|sudo|error|config\w*|install\w*|restart\w*|cron|model|token|https?|api|server|docker|plugin|python|"
-    r"script|repo|commit|logs?|gateway|deploy\w*|update|debug\w*|terminal|prompt|json|yaml|bug|fix\w*)\b",
+    r"script|repo|commit|logs?|gateway|deploy\w*|update|debug\w*|terminal|prompt|json|yaml|bug|fix\w*|linux|"
+    r"kernel|firmware|unlock\w*|attached|attachment|screenshot|cache|folder|files?|disk|"
+    r"router|wifi|bluetooth|usb|app|apk)\b",
     re.I,
 )
+# What a stored message carries that he did not say: the context block an older hook
+# appended to his words, and the notes a client adds for an attachment. A day's line
+# was scored with all of it, so a tech-support question with a screenshot outscored
+# everything he had said that day.
+SNAPSHOT_MARKERS = (
+    "<!-- tamanitomo:continuity:begin -->",
+    "<!-- companion-kit:continuity:begin -->",
+    "\n\n[Current time: ",
+)
+ATTACHMENT_NOTE = re.compile(
+    r"^\s*\[(?:(?:image|file|photo|audio|video|voice|document)[^\]\n]*attached[^\]\n]*|"
+    r"screenshot|image|photo|voice note|sticker)\]\s*$",
+    re.I | re.M,
+)
+
+
+def own_words(text):
+    """His message as he wrote it: no appended context block, no attachment notes."""
+    text = str(text or "")
+    for marker in SNAPSHOT_MARKERS:
+        if marker in text:
+            text = text.split(marker, 1)[0]
+    return ATTACHMENT_NOTE.sub("", text).strip()
+
+
 PATHS = re.compile(r"(?:/[\w.-]+){2,}|https?://|\w:\\\\")
 LABELS = {1: "A month ago", 3: "Three months ago", 6: "Six months ago"}
 YEARS = {
@@ -117,14 +144,14 @@ def said(c, days):
             for record in view.forward(start, 0, end, end_inclusive=False):
                 if record.speaker != "owner":
                     continue
-                points = score(record.content)
+                points = score(own_words(record.content))
                 if points > best[0]:
                     best = (points, record)
             if best[1] is not None:
                 record = best[1]
-                channel = record.channel or {"telegram": "Telegram", "workspace": "the app", "terminal": "a terminal",
+                channel = record.channel or {"telegram": "Telegram", "matrix": "Matrix", "workspace": "the app", "terminal": "a terminal",
                                              "api": "another app"}.get(record.source_kind, "")  # fmt: skip
-                found[day] = (_quote(record.content), channel)
+                found[day] = (_quote(own_words(record.content)), channel)
         return found
 
     try:
@@ -187,11 +214,16 @@ def kept(c, days):
         rows = notes.moments(c)
     except Exception:  # noqa: BLE001
         return {}
-    tz, wanted, out = _tz(c), set(days), {}
+    tz, wanted, out, asked = _tz(c), set(days), {}, set()
     for row in rows:
         day = _date_of(row.get("happened_on") or row.get("at"), tz)
-        if day in wanted and day not in out and row.get("text"):
-            out[day] = _quote(row["text"])
+        if day not in wanted or not row.get("text") or day in asked:
+            continue
+        if notes.marked(row):  # one he asked her to keep comes first on its day
+            out[day] = (_quote(row["text"]), True)
+            asked.add(day)
+        elif day not in out:
+            out[day] = (_quote(row["text"]), False)
     return out
 
 
@@ -210,6 +242,20 @@ def close(c, days):
         day = _date_of(row.get("at"), tz)
         if day in wanted and day not in out:
             out[day] = _quote(row["text"])
+    return out
+
+
+def stories(c, days):
+    """{date: (title, its story)} of what they watched together that day, from the notes she kept as it played."""
+    import companion_watchalong as watchalong
+
+    tz, wanted, out = _tz(c), set(days), {}
+    for row in _rows(watchalong.log_path(c)):
+        if row.get("event") != "watched" or not row.get("story"):
+            continue
+        day = _date_of(row.get("at"), tz)
+        if day in wanted and day not in out:
+            out[day] = (row.get("title") or "", _quote(row.get("story"), 160))
     return out
 
 
@@ -237,6 +283,7 @@ def items(c, now=None):
         "kept": kept(c, dates),
         "close": close(c, dates),
         "watched": watched(c, dates),
+        "stories": stories(c, dates),
         "reactions": reactions(c, dates),
         "said": said(c, dates),
     }
@@ -245,10 +292,18 @@ def items(c, now=None):
     for label, day in sorted(days, key=lambda row: row[1]):
         lines = []
         if day in sources["kept"]:
-            lines.append(f'you wrote down: "{sources["kept"][day]}"')
+            text, was_asked = sources["kept"][day]
+            lines.append(
+                f'{c.h_subj()} asked you to remember: "{text}"'
+                if was_asked
+                else f'you wrote down: "{text}"'
+            )
         if day in sources["close"]:
             lines.append(f'you felt close: "{sources["close"][day]}"')
-        if day in sources["watched"]:
+        if day in sources["stories"]:
+            title, story = sources["stories"][day]
+            lines.append(f"you two watched {title} ({story})")
+        elif day in sources["watched"]:
             titles = sources["watched"][day][:2]
             lines.append("you two watched " + " and ".join(titles))
         if day in sources["reactions"]:
@@ -282,9 +337,9 @@ def render(c, now=None):
     for row in found:
         day = dt.date.fromisoformat(row["date"])
         when = (
-            day.strftime("%-d %B %Y")
+            f"{day.day} {day:%B %Y}"
             if day.year != dt.datetime.now(tz).year
-            else day.strftime("%-d %B")
+            else f"{day.day} {day:%B}"
         )
         rows.append(
             f"- {row['label']} today ({when}): " + "; ".join(row["lines"]) + "."

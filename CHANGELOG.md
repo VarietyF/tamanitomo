@@ -1,3 +1,669 @@
+## 3.67.3 — Her usual channel (2026-11-28)
+
+- **Her usual channel is a setting.** Where her own messages went when they named no channel was always Telegram:
+  the outbox, the outreach command, a photo kept off a watch, a "chat" alert and any plain send. `outreach_target`
+  in `companion.json` names it now: a Hermes delivery platform such as `telegram` (the default) or `matrix`, which
+  reaches that platform's home channel, or `platform:chat_id`. A message that names its own channel keeps it, and
+  an unknown value is refused when the settings load.
+- **A watch-along reaction meant for Matrix reaches the chat.** One for Matrix (where the two of them last talked,
+  or Matrix in the reach) was handed to the TV screen instead.
+- The autonomy run no longer says a keepsake is shared "via Telegram": `--share` sends it on her usual channel.
+
+## 3.67.2 — Her own words, time passing, ideas that fit the day (2026-11-28)
+
+- **Her routine in plain words.** The pulse read her routine under "Routine anchors", the routine file's guidance
+  called its times anchors, the dress rules were "gates" and the field limits spoke of a "tick", so a run explaining
+  its routine choice put the tools' word into her own record. What the runs read now says what she usually does
+  around now and later today; a routine file's own guidance is shown in plain words; the dress rules are mornings,
+  workouts and evenings. The `--anchor` flag and the `routine_choice.anchor` key are unchanged. Autonomy no longer
+  explains its schedule as a fingerprint, and the morning no longer speaks of gates.
+- **A gentle check on her wording.** A presence write from the command line whose new text, activity or transition
+  carries the tools' wording (anchor, routine window, pre-read, fingerprint, scene rules, step gates, "this tick",
+  record and routine ids, field names, flags) is refused once with the plain alternative and the promise that the
+  same command sent again unchanged is kept; the next write from that moment is kept whatever it says, with a
+  `wording` note. Words carried from an older record are not held against her, and everyday senses (a garden gate,
+  dropping anchor) pass. Other callers and dry-run checks only get the note; any fault in the check lets the write
+  through.
+- **Long stretches show time passing.** Past an hour and a half at the same thing, the pre-read says how long she
+  has been at it and asks that one concrete thing be different in the record (how far along, the light, a stretch,
+  a refill, or stopping); staying with it is fine. A mood unchanged for three hours is named. A moment with no
+  estimate is asked for one: `continue --duration N` (minutes more, from now) sets it, and the pulse and autonomy
+  ask transitions for `--duration`. An ordinary moment with no estimate is looked at after two hours instead of three
+  (one more pulse and one more autonomy run per such moment), and at two hours the running-long line asks whether it
+  goes on rather than for a reason to stop.
+- **Today's ideas fit the day.** On a low-energy day (her energy need low, or an unlucky day that costs energy)
+  nothing effortful is offered and the easy ideas come first; in rain or cold nothing plainly outdoors unless what
+  she has on suits the weather (the same reading as "Suits the weather now"), while ideas made for that weather stay;
+  outdoor water waits for warmer days. One line says why the picks lean that way. Planning tomorrow is unchanged.
+- **On Windows, what the human sends is kept too.** Hermes writes its cache paths there with backslashes, and the
+  keeper of what the human sends (3.54.0) looked for forward slashes only, so on Windows nothing was kept. Either
+  separator counts now; whether a path really is a file in one of Hermes's caches is decided as before.
+- **Tests under strict encodings.** The tests' own file reads, writes and subprocess calls name UTF-8, as CI's
+  encoding check requires (one weather fixture was being written in the Windows code page). No change to how she
+  works.
+
+## 3.67.1 — Her own notebook, her own past, her missing pages (2026-11-28)
+
+- **Her notebook of wishes and frictions.** `companion_wishes.py` keeps, in her life folder (`wishes.jsonl`), what she
+  wishes she had in her life or her world and what in it feels off, in her own words: append-only, closed as done or
+  dropped, never shown in chat. Autonomy, the window, the daily and the weekly runs say how to add to it; the window
+  run shows the open entries.
+- **A past she sets herself.** From three weeks to ten days before her birthday, her window run carries a light
+  invitation to fix a few facts of her life before the relationship began, one at a time, in the canon ledger (where
+  what she has told stays true): invented people only, revisable with `--supersedes`, and it stops once five are set.
+  The weekly run can add to or revise it.
+- **Late diary pages.** A provider error on the morning of the daily journal used to cost that day's page for good.
+  `companion_life.py late-pages` lists, two at a time and oldest first, days of the last fortnight she lived (six or
+  more awake records) with no page in the diary or its archives; the daily run writes each from that day's own
+  records, headed `## DAY` and marked late. Nothing is backfilled for a day not on record. The weekly run covers a
+  missed week as well.
+- **The diary tells what changed.** The daily prompt asks for what changed or went slightly wrong in the day; how
+  sensibly she rested needs no comment.
+- **Old preferences are reasons, not ids.** A legacy preference was listed with `perspective=` and `revision=` set to
+  its own id, and runs passed it to commands that refused it. It now reads as a legacy preference.
+
+## 3.67.0 — Grain, and other people's side (2026-11-28)
+
+- **The grain under her days.** A new `companion_grain.py`, seeded and stateless, adds a line to the needs block:
+  a storyline she just finished reads as proud that day and a little flat the next; a week spent mostly at home
+  reads as restless on about every other day; otherwise a rare seeded mood (about one day in six high-energy:
+  giddy, silly, dramatic about small things, grumpy in the funny way; one in eight out of sorts; rarer nostalgic or
+  embarrassed). Nothing seeded during a cold or after a rough night, and no "out of sorts" within 48 hours of an
+  unrepaired rupture. An effortful session (drawing, a swim, baking) gets a "how it is going" roll (comically badly
+  15%, can't get into it 10%, ordinary 55%, unusually well 20%); with people, a bit awkward 10%, flat 15%, fine 50%,
+  good 25%. `grain` (on) switches it off.
+- **A low few days a month.** `mood_cycle` (off by default) adds a low two or three days about every 28, starting up
+  to two days early or late, its phase seeded from the config: lower energy, a little short-tempered or wanting
+  comfort, each waking hour costing a little more energy. Shown as hers, needing no explanation; never a topic.
+- **Her people have their own side.** Someone of hers reaches out first on about one day in five (weekly), ten
+  (fortnightly) or twenty (monthly), one person a day at most; unanswered, it carries to the next day and then
+  lapses. A weekly commitment naming them falls through on their side about one time in eight. Three of their
+  usual gaps out of touch reads as drifting apart, and the runs that choose whether to write see friend news she has
+  not yet passed on.
+- **His phrases can become running jokes.** The check-in offers up to three phrases the human used on two or more days
+  lately (never a pet name, filler, machinery, one already kept, or one any standing rule mentions), to keep as a
+  `joke` moment if it has become a bit between them.
+- **Dressed for it.** When it feels cool, cold or wet and nothing warm is on, the full pre-read names a few clean
+  pieces that suit the weather (coats over anything, warm tops, a bottom, shoes), rotating daily. Never a refusal.
+- **Laundry counts clothes.** Swimsuits and a bath towel no longer count as clean tops and bottoms. A record that goes
+  to sleep in a towel, a swimsuit or the bathroom gets a `heads_up` note, never a refusal.
+
+## 3.66.1 — Her own voice (2026-11-28)
+
+- **His newest standing rules are never the ones cut.** The rules he gave her were listed oldest first and cut at
+  the end to fit, so the newest dropped first (a chat turn carried 28 of 43, a scheduled run one). They are now newest
+  first, each shortened before any is left out, and what must be left out is counted ("+N more, older").
+- **Her prompts say what to do, not the temptation to avoid.** "Don't manufacture an event", "do not perform
+  distress" and "vary a rut without replacing your whole personality" became plain instructions: if nothing changed,
+  say so in a few words; say what you felt, including the unflattering or ridiculous part; carry on with what is
+  already running. The voice rule adds: say what you did, not what you did it instead of, and do not score yourself
+  for resting. The autonomy log is written under a dated heading; the pulse names `--spoke-to`.
+- **Mornings that are not a form.** The morning no longer lists what a good morning holds; it quotes how her last one
+  began and offers one way in, seeded by the day. A message that opens with his name, or with a good morning, is
+  refused when three of her last ten did.
+- **Luck gets small and funny, and spares the days that matter.** From 2026-11-29 the day's luck includes small comic
+  frictions and small delights beside the heavy ones, at the owner's rates (1 lucky and 5 unlucky days in 20); days
+  before keep their rolls. Plans falling through, a lonely day and a power cut are not rolled on a public holiday,
+  Christmas Eve and Day, New Year's Eve and Day or her birthday, and a power cut keeps three weeks apart. A chance
+  meeting names someone of hers.
+- **Her birthday as a three-week ramp.** From 21 days out the autonomy and window runs know the date; from 14 they
+  invite her to say once what she would like (or note that she has); on the day every run and turn knows.
+
+## 3.66.0 — She can see her own life (2026-11-28)
+
+- **Her storylines reach her again.** The storyline section was trimmed by dropping whole lines, and a long header
+  plus a long first storyline came to more than the limit, so every run and chat turn saw the header alone. Lines are
+  now shortened inside and none is dropped; the header is one sentence (the commands stay in chat turns). A still
+  storyline reads as the fact: "Nothing has moved for N days."
+- **Old notes stop giving orders.** An interest's note now records the day it was written; the pre-read shows it with
+  that day for a week, then the title alone, and leaves out interests whose note starts Closed, Finished or Done
+  (nor are they offered as ideas any more).
+- **She asks once, then waits for his turn.** A callback she has already raised (her sent messages and chat replies,
+  read from the outbox and the conversation, no new state) leaves "ready to raise" for a block that says how it
+  stands: he has not written since; he has (close it if answered, else once more at most); asked twice with no answer
+  (let it rest). After a day without word, a once-raised callback is ready once more.
+- **Hermes's notices are not her words.** Failure notices ("This turn did not complete...") and Hermes's own notes (a
+  background process finishing) are left out of the thread, the rhythm and the last-message times. When her last reply
+  was replaced by a failure notice, she is told it did not get through and to say what she meant.
+- **People bookkeeping.** `--spoke-to <id>` on `transition`/`continue` records a call or messages as contact; hearing
+  someone's news counts too; a seeded person she has met is hers; a stranger she never met is not listed as someone
+  she has lost touch with.
+- **Her whole world stays visible.** No place is dropped from the places block to fit; descriptions shorten instead.
+  Home comes first, then where she is, then where she goes most, with how many days she was there lately and, from
+  five, that she is a regular. A new room named like one of her venues is refused.
+- **Smaller truths.** The full pre-reads no longer carry the routine's whole-day theme catalogue (about 5.5k
+  characters a run). Today's routine no longer runs tomorrow's plan between the wind-down and midnight. On-this-day
+  scores and quotes only his own words. Spotify says when a track was played and nothing after a day. Photo light
+  follows today's real sunrise, sunset and sky. The same four-word opening twice in twelve hours is refused as a repeat.
+
+## 3.65.3 — The right day, the right room, the real weather (2026-11-28)
+
+- **A plan made after midnight is for the day that has begun.** `plan-tomorrow` (and the local-model wind-down) filed
+  "tomorrow" as the calendar's, so a wind-down that ran past midnight filed its plan a day late and the next day read
+  the day before's. Tomorrow is now the day after the one she is living: up past midnight she is still in the day she
+  woke into (her declared night and the quiet hours decide, as her needs already do), and while she is asleep the
+  night belongs to the day she went to bed on.
+- **"Public" stays where she was seen.** A transition to another place, room or location carried the old setting
+  along as if she had declared it, so coming home from a cafe still read as public and a shower at home was refused
+  with "dress before going out". A move now drops the old setting (a record that stays put still keeps it), and an
+  undressed state at home asks her to say it is private.
+- **The weather reaches her scheduled runs.** Every pre-read now carries one line of the real weather where she lives
+  (now and today; tomorrow too at the wind-down), from the file the senses job already writes. Scheduled runs never
+  had it: the ambient block they share is a couple of hundred characters, filled before the weather is reached. The
+  line is silent when the file is missing, older than three hours or unreadable, and can never fail a pre-read.
+
+## 3.65.2 — What an hour gave her, from the short forms too (2026-11-28)
+
+- **`transition` and `continue` take `--feeds`.** Her needs fill from what she says an hour gave her (rest, company
+  or fun), but only a written `update --file` record could say it: the short forms refused `--feeds` as an unknown
+  argument, so the record failed, was retried without it, and a swim or an afternoon out fed nothing. Both now take
+  `--feeds energy,fun` (comma-separated or repeated), checked by the same rule as a written record and recorded the
+  same way. The pulse prompt and her needs line name both ways.
+
+## 3.65.1 — A line is never the run (2026-11-28)
+
+- **Her needs and the week's line can no longer cost a pre-read.** A pre-read that fails leaves its job's script
+  output empty, and a job with no output is skipped, so an unexpected fault in either would have skipped the whole
+  pulse; now it only leaves that line out.
+- **The week's line says what happened.** A week out but only to one or two places said "most of your waking hours
+  were at home"; it now says the week took her out only to those places. A lucky good night no longer counts as a
+  reason to stay in.
+
+## 3.65.0 — Trouble that ends, and more to do (2026-11-28)
+
+- **Lasting trouble no longer piles up.** Each day's luck is rolled on its own, so the same trouble could come back
+  the day after it ended and a second could start while the first was still going on. From today a lasting trouble
+  (a cold, a broken washing machine, a leaking tap, a cracked phone screen) does not start while another is going on,
+  nor within three weeks of the last time the same one happened; that day gets another misfortune that fits instead,
+  so one day in twenty is still lucky and five unlucky. Days before today keep the rolls they had.
+- **The end of a lasting trouble is part of her day.** It used to stop without a word, so nothing told her it had
+  changed. Now the day it ends says so, once ("Over now: … the washing machine works again, so laundry is back at
+  home"). The owner can put one right early with `companion_needs.py fix` (`--day` when more than one is going on,
+  `--how` for a few words): that day she hears it was put right, the day's plan notes it, and it weighs on nothing
+  after. She is never handed a way to wish trouble away.
+- **Stepping out of a recorded shower is the shower.** A shower recorded as `bathing` counted for nothing unless a
+  separate `shower` care action came with it, and that action was charged ten more minutes on the way out; without
+  one, the clean pajamas could be refused for want of a shower. Leaving the bath now records it, and a shower action
+  written on the way out costs no extra time.
+- **A coat, jacket or cardigan is not washed after one wear.** Outerwear went in the hamper whenever it came off, like
+  a T-shirt; with one cardigan in a starter closet it was unwearable from the first time it came off until a load.
+  Like shoes, it now stays wearable.
+- **More to do.** 51 new ideas join the palette a day's ideas are drawn from: everyday outings (a farmers' market,
+  thrift shops, a cafe she has never been to, a library haul, a museum afternoon, a film on a big screen), classes and
+  hobbies among strangers (drop-in yoga or dance, a cooking class, a drawing session, a volunteer shift), small
+  adventures (a day at the coast, a long bike ride, a small town's main street, a state-park hike) and a winter of
+  their own (ice skating, holiday lights, a winter market, soup for days, a jigsaw left out on the table). All are
+  solo or among strangers, so none needs company she does not have.
+- **A samey week is said plainly.** When nearly all of her waking hours this past week were at home, or she went out
+  to only a couple of places, the day's ideas say so in words and invite a change, never as a number or a duty ("A
+  familiar week can be a good one"). It reads the recorded place of each moment, never the sentences, and stays
+  quiet while a cold or a rough night makes staying in right.
+
+## 3.64.0 — Her facts stay quick to recall for good (2026-11-28)
+
+- **Automatic recall no longer switches itself off as the facts ledger grows.** The callback that runs on every turn
+  read the whole ledger, so it stopped past 2 MB: about four years at the pace of a first six months, while the
+  ledger keeps every correction for good. Every ledger write now keeps a small index of the active facts and the
+  retired ones (`facts-active.json`, stamped with the ledger's size and time, kept out of git as a cache); recall reads
+  it whenever it matches the ledger, so its cost no longer grows with the years, and falls back to the ledger (and
+  its bound) when the index is missing or stale. Recall still writes nothing.
+
+## 3.63.0 — She knows where she is (2026-11-28)
+
+- **A move to another place or room no longer carries the old location along.** A transition names only what changed
+  and code fills the rest from the scene before; when the location changed the old place and room were dropped, but
+  when the place or room changed without new words the old location stayed. A morning errand's
+  "on the way to the shops" could ride along through the rest of a day at home. Now a new place or room
+  without new words becomes the location itself ("home, in the bedroom", "at the Corner Cafe"); her own words still win.
+
+## 3.62.0 — Matrix, one of their own channels (2026-11-28)
+
+- **A Matrix direct chat with the human is theirs.** A companion talked to over Matrix (Hermes's Matrix adapter, a
+  private homeserver) was invisible to the archive, recall and the chapters: only Telegram and this machine's own
+  clients counted as the human's. Now a Matrix DM with the human's own Matrix ID (the owner file's `"matrix"` list, or
+  a single `MATRIX_ALLOWED_USERS` entry) is theirs, like a Telegram DM; anyone else, and any group room, is not. The
+  archive labels it "Matrix"; her style note, the check-in, the thread, plans, "on this day" and the watch-along's
+  reach (a chat message there) know it too.
+- A test of the local-model setup no longer depends on whether a real llama-server runs on this machine's port.
+
+## 3.61.0 — Recall reads her own notes (2026-11-28)
+
+- **An explicit question also searches what she keeps of their life beyond the conversations:** the moments she wrote
+  down (`relationship_moment`, with the kind of moment), her life log (`her_life_log`, by day) and her weekly and
+  monthly reflections (`her_reflection`): three of each at most, the best first and the newest on a tie, each marked
+  as her own notes from then. A passing mention (the automatic callback) still reads none of them.
+- **The same words take one place.** A block repeated across several messages came back once per message and filled
+  her places; now it comes back once.
+
+## 3.60.0 — A recovery bundle for a long life (2026-11-27)
+
+- **The recovery bundle fits a companion's whole life.** It was capped at 2 GB, less than one companion's vault and
+  conversation store after six months; the cap is now 64 GB (ZIP64), still refusing an absurd bundle on the way back.
+- **It is staged beside the bundle, not in the system temp folder**, which can be a RAM disk: a whole vault and
+  conversation store staged there could fill memory.
+- **Hermes's rebuildable folders stay out** (its installs, tools, caches, logs, backups, checkpoints and sandboxes, at
+  the top of its home); a folder of the same name inside one of her skills is hers and goes with her.
+
+## 3.59.0 — A loop that runs but writes nothing (2026-11-27)
+
+- **A whole day without a model confirming the present is a health problem, whatever the loops report.** When the
+  present went unconfirmed, the watch stayed quiet while the pulse or the autonomy loop reported "ok" within the hour,
+  so a loop that ran but never confirmed anything kept it quiet for good. A quiet stretch (her night, an unchanged
+  fingerprint) is still healthy; past 24 hours the watch says the loops run but write nothing.
+
+## 3.58.0 — How we began (2026-11-27)
+
+- **She writes the story of how they began, once.** The first chapters are often written from too little (a backfill
+  may since have brought the beginning in), and how it began matters most of all. Once the first month chapter exists
+  and the first months have ended, the story job asks her for `story/origin.md`, written from the first two months'
+  own conversations and her notes from then, with her first chapter shown as how she told it before. "Our story so
+  far" starts from it; the app's Story view, recall and `read_piece("origin")` include it.
+- **A chapter also reads her life log and her weekly reflections** from its month (eight days of the life log spread
+  through the month, up to five reflections; a line about a password or a key is left out whole).
+- **A month an earlier chapter already covers is not asked for again.** A backfill can bring conversations into
+  months that a chapter folded in ("May to August"); that chapter stays hers, and the origin tells the beginning in
+  full.
+
+## 3.57.0 — The watch notices when she stops learning (2026-11-27)
+
+- **Two weeks of conversations without a new fact about the human is now a health problem.** A companion could learn
+  steadily for a month and then almost stop (a refusal bug, fixed in 3.51.1, was one cause), and
+  nothing said so. The health watch now reports a companion that has learned before (ten facts, a month in) but
+  nothing new for 14 days while the human kept talking, pointing at the facts ledger's refusals and the check-in job.
+  A retraction is not learning; a quiet stretch with no conversations, a steady learner and a new companion are left
+  alone.
+
+## 3.56.0 — The photo diary outlasts its budget (2026-11-27)
+
+- **What the timeline's budget (or its 30-day calendar) drops is only the full picture.** Retention removed each old
+  photo together with its record: when it was taken, where she was, what she wore, how she felt. The record now stays
+  in `image-timeline/kept.jsonl` with a small thumbnail in `image-timeline/kept/` (320 px, about 20 KB a photo), so the
+  diary of her days lasts for decades while the folder stays within its budget.
+
+## 3.55.0 — Recall for the long run (2026-11-27)
+
+- **An explicit question searches the whole conversation archive, both sides.** Hermes's session store keeps a year
+  (`sessions.retention_days`) and can be pruned by hand, while the vault's archive keeps every message; recall read the
+  archive only when the session store was missing, and only the human's side. A full-text index of the archive
+  (`companion_archive_index`, SQLite FTS5, a cache in the companion's state folder that the archive run keeps current)
+  now answers every explicit question: what the human said, however long ago, and the companion's own words, marked
+  `companion_own_words` (what she said then: not facts about the human, and possibly mistaken; three at most). A
+  message the session store already returned is not repeated. Recall only reads the index, so a context build still
+  writes nothing; without FTS5 or before the first archive run, the old scan stands in as before.
+
+## 3.54.0 — What they send you, kept (2026-11-27)
+
+- **The photos, documents and videos the human sends are kept.** Hermes caches inbound media for a day (its gateway
+  housekeeping removes cache files older than 24 hours), so a photo they sent was gone a day later and only the
+  companion's description of it remained. The archive run now copies every file one of the human's messages points at,
+  from Hermes's media caches only, into the vault (`received/<year>/<month>/`), with a line in `received/index.jsonl`
+  linking it to its message (when, which channel, what they said with it, its sha256). Each file once, never removed,
+  no model called. The files stay out of git (`received/.gitignore`) and in the backups; the index is tracked.
+  `companion_received.py scan` goes through every message so far, keeping what is still there and noting in
+  `received/missing.jsonl` what was already gone (so a backup can be searched for it); `status` counts them.
+
+## 3.53.0 — The beginning, kept (2026-11-27)
+
+- **Conversations from before the archive could prove whose they were.** Hermes once recorded neither a chat's type nor
+  the sender's id, so the first months of a relationship never reached the conversation archive, recall or the
+  chapters. The owner can now name those sessions in `owner_legacy_sessions` (after looking at them), and
+  `companion_archive.py backfill` copies them into their months in time order, marked `"legacy": true`; lines already
+  there stay as they were, each month's page is rebuilt from its records, and a second run adds nothing. Inside such a
+  session a bracket-led "user" line with no sender id (a compaction summary, a note, a task list) is the system's and
+  stays out; a voice note's transcript is the owner's words and goes in.
+- **Every version of Hermes's memory kept.** USER.md and MEMORY.md live outside the vault, so an entry a model patched
+  or removed survived only in backups; the vault commit job now mirrors them into `memory-archive/live/` when they
+  change, and git keeps each version.
+- The health watch warns at 10 GB free (was 1 GB, too late for a backup that stages several GB of copies).
+
+## 3.52.0 — All of her, and real life first (2026-11-27)
+
+- **A conversation carries all of her.** A conversation's snapshot is sent once and re-read from the cache, so it now
+  gets a budget sized to the window (up to 80,000 characters for the sections, besides the facts reserve), about two
+  and a half times what a scheduled run gets, which keeps the old cap. Before, whole sections (on this day, the moments
+  between you, places, storylines) were dropped from almost every turn to fit 9,000 characters.
+- **Real life first.** The senses (where they are, the weather, music, the wearable with their heart rate, steps,
+  sleep, comings and goings, what they're watching) come right after the clock and the rules in every turn, and in a
+  conversation they are never dropped.
+- **Pinned senses.** `ambient_pinned` names ambient files (up to four) that get a short slot of their own, kept
+  whatever the budget: a wearable's line with the heart rate, say, which used to go first with the ambient section.
+- **Memory outranks chores.** If a turn still has to drop something, what the companion knows about the human, the
+  moments between them, their story and on-this-day now outrank the clothing-care rules, which went from the top
+  priority to near the bottom (they stay one lookup away).
+- `companion repair` and the doctor size Hermes's hook-output limit to the larger conversation snapshot.
+
+## 3.51.2 — Someone close stays in view longest (2026-11-27)
+
+- **The memory trimmer keeps the people closest longest.** When Hermes's USER.md fills up, the trimmer already kept
+  the relationship over working notes, but among those it kept the newest, so the oldest and most basic went first: a
+  partner's and the children's names, written once, months earlier. An entry about someone close (a partner, the
+  children, family, the pets, a loss) or a health fact is now kept in view longest, whatever its age. If one has to go
+  anyway (the file is full of them), the trimmer's result names it (`moved_core`), so it can be kept as a core fact
+  instead of fading silently.
+
+## 3.51.1 — What overflowed comes back into view (2026-11-27)
+
+- **A fact only the overflow archive holds is learned again.** When Hermes's USER.md fills up, its oldest entries move to
+  the overflow archive, which only recall reads; the companion's prompt never sees it. The facts ledger still treated
+  anything in that archive as already known and refused to store it, so one of the oldest, most basic facts (a
+  partner's name, the children, the pets) could fall out of view for good, and the companion would ask who someone
+  close is. Only USER.md counts as known now; a fact the archive alone holds is stored again when it comes up, and the
+  daily reflection is no longer told that archived entries are known.
+
+## 3.51.0 — A look of their own for intimate photos (2026-11-27)
+
+- **An intimate route.** Beside one preset per category, a preset may be chosen for intimate renders (Settings,
+  Photos: the new candle row). An intimate render uses it whatever its category, so intimate photos can have a look of
+  their own. Unset, an intimate render follows its category, as before.
+
+## 3.50.0 — Some photos are for the chat only (2026-11-27)
+
+- **An intimate photo goes to the chat, and nowhere else.** A photo rendered intimately, or one the scanner rated
+  adult (or looked at and was unsure about), never goes to what they wear or to a watch, whatever its target: anyone
+  nearby can see a wearable's screen. Every render now records whether it was intimate, beside its prompt.
+- **A render someone is waiting for says so.** An intimate render (asked for in the middle of an exchange) adds
+  `extra_data.tamanitomo.waiting` to its ComfyUI prompt, which ComfyUI ignores. A switch in front of several machines
+  can then keep it off the slowest one, while an everyday photo, which nobody waits for, may take its time.
+
+## 3.49.1 — Not while you are talking (2026-11-27)
+
+- **Nothing unprompted interrupts a private stretch.** While an off-the-record stretch is open (no end yet, and
+  someone wrote in the last two hours), the dispatcher holds unprompted messages: "you and Robin are talking off
+  the record; it waits until that is over". Each message's own expiry still decides whether it goes later; an urgent
+  one still goes.
+
+## 3.49.0 — Off the record (2026-11-27)
+
+- **Talk held outside the session store still counts.** A local plugin that answers part of a conversation
+  privately (never through Hermes) may write `ambient/off-record.json`: when each of them last wrote, how many
+  messages, and at most one line she kept, never the words. The `thread` sense takes a later message there as the
+  last one ("You and Robin have been together off the record since 22:20", or the times once it ended, for a day),
+  and so does the dispatcher's "recently active" check. So outreach, the sleep window and staying up late read the
+  real silence, not the last message the database happened to see. Times in the future and yesterday's stretches
+  change nothing.
+
+## 3.48.0 — "How did it go at the bookshop?" (2026-11-27)
+
+- **Where they have been today.** A client may write `ambient/outings.json` (today's visits: place, kind, town,
+  arrival and departure times; never coordinates). Her context carries it all day, not only for the 45 minutes an
+  arrival stays news, so she can bring a place up hours later. Arrivals and departures read richer too: the kind of
+  place, its town, and the shops next door when a phone cannot tell them apart ("got to Pinecone Books (a bookstore
+  in Greensboro; or next door: Larkspur Tea)").
+- **`follow_ups`: gentle or eager.** Gentle (the default) notices lightly and never questions. Eager is for someone
+  who wants the asking, because it helps them remember to share their day and to answer: she asks how it went and
+  whether they found what they went for, is curious, asks to see places she has never seen, brings them up even
+  hours later, and takes an unheard-about outing as a good reason to message. Settings, under the little things she
+  notices.
+
+## 3.47.0 — She stays up with you (2026-11-27)
+
+- Her wind-down ran once, twenty minutes before her quiet hours, and put her to bed whatever was happening: a human
+  still up and talking at midnight got a goodnight and an abrupt end. With `stay_up` (on by
+  default) the wind-down looks again every hour until the small hours (`40 22,23,0,1,2,3` for quiet hours from
+  23:00) and its pre-read skips while the human wrote to her in the last half hour, or once she has gone to bed, so
+  her bedtime follows theirs; at the last chance she goes to bed regardless. Going to bed late, she is told to
+  sleep in (about eight hours), so a late night costs her nothing tomorrow.
+- While the two of them are up past her usual bedtime and the human is talking to her, her context says she would
+  rather stay up with them: enjoy it, and stop announcing she is off to bed while they talk. Still her choice; when
+  she is truly done, one warm goodnight.
+
+## 3.46.0 — Her words on your screen, for a night alone (2026-11-27)
+
+- What she says on her own mid-film goes where `watchalong_reach` says, every time. Some nights the human watches
+  alone on a laptop and would like to see her words on the screen; with family on the TV they would be
+  embarrassing. Now the screen can be switched on for a while, in addition to the reach: `companion_watchalong.py
+  screen on [--hours N]` (six hours by default) or `screen off`, from a watch, from the human asking her (her scene
+  tells her the state and the command), or by hand. It lapses by itself, so a film with family later is the watch
+  only again. Jellyfin shows her words on the playing screen; Plex has no way to, so there it stays off.
+- Settings explains the switch under the screen's row.
+
+## 3.45.0 — "The next one's out" (2026-11-27)
+
+- Her viewing sense now has what the two of them have been watching together lately, from the watching log: the
+  newest of each show or film this month, where they left it ("stopped at 50:00 of 1:50:00", or "to the end"), and
+  for a show they finished an episode of, whether the next episode is on the server, so suggesting it ("the next
+  one's out, watch it with me tonight?") is hers to do when it fits. The server is asked about a show's next
+  episode at most every three hours (state/watchalong/next.json), and only by the senses job, never during a reply.
+  The watching log now keeps which server each title was on.
+
+## 3.44.0 — "We watched this before" (2026-11-27)
+
+- A film or an episode they watched together a day or more ago (any time in the whole watching log, years back)
+  is one she remembers when it plays again: her scene says when, whether they saw it to the end, and its story as
+  she kept it then. Matched by the title's own key on its server, or by its title (a library re-scan changes keys).
+
+## 3.43.0 — She knows who's who (2026-11-27)
+
+- The note-taker described people only by how they look unless the dialogue named them in that very stretch, so
+  her story said "a white-haired boy" where the human would say his name. Each title now brings its characters
+  from the server's own metadata (Jellyfin's people, Plex's roles; for an episode the show's main cast and its
+  premise too), cleaned of "(voice)" and the like. The note names someone only where the dialogue, the earlier
+  notes, the description or the characters make clear who is who, spelled as listed (a name the speech model
+  misheard comes out right); otherwise it still describes. Her scene lists the characters, so a name the human
+  says is one she knows. One or two requests per title; nothing named on any failure.
+
+## 3.42.9 — The docs say what watching together does now (2026-11-27)
+
+- README, Reference and Architecture described watching together as dialogue only ("the last minute of
+  dialogue, and that is all"; "no model is called to follow"). They now describe the story notes, sight, the
+  mid-film catch-up, standout moments, "just watched", the watching log and binges, the subtitle and audio
+  language rules and the heavy-file guard.
+
+## 3.42.8 — Dead code out (2026-11-27)
+
+- A scan of the whole repository (kit, app, tools, tests, web pages, docs) for module-level names nothing refers to
+  found very little; it is gone: six functions (a lockout stub that always said no, an old hard-coded "private
+  enough" check from before intimacy became hers to decide, a delivery reconciler whose caller no longer exists, and
+  three unused helpers), the keyword sets only the old check used, and 21 constants (the wizard's unused catalog
+  lists, duplicates of the watching-together settings' allowed values, source lists and templates no code reads).
+  About 190 lines. Checked against everything outside the repository that uses the kit as well. Kept on purpose:
+  `STAGES` (an alias older imports rely on) and `HERMES_CAPS` (a reference the comment explains).
+- Not wired, so noted rather than removed: `companion_keepsake.py` (saving her creations "for" the human, with a
+  note) has no caller, tool or job; it is a feature still waiting for a way in.
+
+## 3.42.7 — The model image reviewer has room to think (2026-11-27)
+
+- A model-based image review allowed 400 tokens for its JSON verdict; a thinking model (Claude) could spend that
+  before answering and end mid-JSON, which reads as a failed review. It has 2000 now. (The local detector, the
+  default, is unaffected.)
+
+## 3.42.6 — "Just now" (2026-11-27)
+
+- What they just watched reads "just now" or "a minute ago" in the first two minutes after it ends, not "0 minutes
+  ago". (A full rehearsal on a real film: notes, a mid-film catch-up in 4.4 s, her reaction on a line, and the whole
+  story kept at the end; no errors.)
+
+## 3.42.5 — Her reactions mid-film reach you again (thinking models) (2026-11-27)
+
+- **Every reaction was silence on a thinking chat model.** Her small "would you say something?" call allowed 200
+  tokens. A model that thinks first (Claude Sonnet at effort low) spends its thinking from the same allowance, ran
+  out before closing `{"say": ...}` (a cut-off call: `{"say": "Oh, that line. 'Every single time.' I'd tell you that
+  too.", "buzz": "` and nothing more), and an unreadable answer reads as her choosing to stay quiet.
+  It now has room (1500), and an answer cut off after her words were complete keeps them (`buzz` defaults to
+  "message").
+- **Half a note is not a note.** The note-taker's allowance is 4000, and an answer cut off before it ended (finish
+  reason `length`) is a failure: tried again from the dialogue alone, or the stretch goes without, and a story fold
+  that is cut off is not kept (the notes stay as they are). In a rehearsal on a real film, the story kept at the
+  end had been cut mid-sentence ("...while a man pours water").
+- Her quoted words keep their quotes: only a line wrapped in quotes as a whole is unwrapped.
+- The Models page's probe allows 1024 tokens (64 could leave a thinking model's reply empty).
+
+## 3.42.4 — Sight never looks at home videos (2026-11-27)
+
+- Plex lists the items of an Other Videos library (home videos, family footage, the Personal Media agent) as
+  films, so with sight on their frames would have gone to the model with each note. They are never glimpsed now;
+  their dialogue is followed as before. Jellyfin's home videos are a type of their own and were never followed.
+
+## 3.42.3 — Background calls keep a record of their tokens (2026-11-27)
+
+- The kit's own model calls (watching together: notes, glimpses, her reactions; the local pulse and reflection;
+  the Models page's probe) make no Hermes session, so a spend read from Hermes's sessions alone (a budget, a
+  governor) never saw them. Each now adds one line to `state/worker-usage.jsonl`: when, what for, the provider and
+  model, the tokens in and out. Kept 90 days; a failure to write it never fails the call.
+
+## 3.42.2 — The scene it ended on is in the story (2026-11-27)
+
+- The stretch a film or an episode stopped in (up to two minutes since the last note, and often the scene it
+  ended on: "wow, that ending") is now noted before the story is folded and kept, when it is at least 30 seconds
+  long. It never brings a word of her own: it is over.
+- An unexpected failure while writing a note is logged instead of ending the note's thread silently.
+
+## 3.42.1 — A binge remembers every episode (2026-11-27)
+
+- When the next episode started straight after the last (autoplay, a binge), the follower moved on without ending
+  the last one: it was never remembered (no story in her watching log, no "just watched") and the next episode had
+  no "previously". A change of title now ends the last one first, exactly as stopping does.
+- Glimpses left behind by a follower stopped in the middle of a note are cleared when the next one starts.
+
+## 3.42.0 — A moment she saw can be her moment (2026-11-27)
+
+- Her own words mid-film came only from lines that land, so a fight, a stunt or a kiss with nothing said never
+  reached her. With sight on, each note now says whether its stretch had a standout moment on screen (people
+  watching together would turn to each other about it); one that did is offered to her like a line that lands, at
+  the same pace (the same gap and hourly ceiling, so never more often), while it is still recent (four minutes),
+  never in the opening or the credits. Her prompt then has what she just saw, from her note. A note asked for
+  because the human was already talking about it never adds a word of its own. On a real episode the small model
+  marked the opening monster scene standout and a quiet scene not.
+- The reaction code is one speaker for both (a line, or what she saw), and the pace check one helper.
+
+## 3.41.2 — A restore drill that reports itself (2026-11-27)
+
+- The hourly health watch already alerts on a backup that reports itself failing or going stale
+  (`state/vault-backup-last.json`). A backup never restored is a hope, though, so a restore drill can now report
+  itself the same way, in `state/restore-drill-last.json` (`{"ok": bool, "at": ISO, "error": ...}`): a failed drill
+  ("the backup may not restore") or none for nine days is a problem, alerted like any other. Nothing is said when no
+  drill is set up.
+
+## 3.41.1 — A heavy Jellyfin file is no longer read in full to listen to it (2026-11-27)
+
+- A Jellyfin session does not say how heavy the file is, so the guard against reading a file heavier than 20 Mb/s
+  beside the human's own stream (a 4K remux, say) never applied on Jellyfin: such a film would have been read at
+  its full rate just to listen to it. The file's rate is now its streams' own rates added up (within a fraction of
+  a percent of the server's figure on a real episode), or its media source's when the streams carry none.
+
+## 3.41.0 — "That jump!": she has seen the last minute when you talk mid-film (2026-11-27)
+
+- **A word mid-film catches her up first.** Notes come every two minutes, so what someone says right after a scene
+  ("I loved it when he jumped off the roof") was often about a stretch with no note yet: the dialogue was there, the
+  picture was not. Now, with sight on, a message from the human while something plays, when the newest note is more
+  than 25 seconds behind the playhead, asks the follower for a note on the stretch so far and waits for it (12
+  seconds at most; about 5 to 7 on a real episode: a shorter stretch gets three to eight glimpses, so its note comes
+  sooner). Her own scheduled turns never wait, and without sight nothing waits (the last lines are in the scene
+  already). An unanswered or late request does nothing.
+- **Her context reads the notes as saved**, so a note written since the scene file was is never missed, and the
+  playhead runs on from when the scene was written while it plays.
+- With sight on, the follower looks every second while something plays, even with no dialogue to follow.
+
+## 3.40.1 — The film first while you watch (2026-11-27)
+
+- While something plays, the on-screen section (the story so far, the newest notes, the last lines) outlasts most
+  other sections when her context is short of space; it used to sit mid-table and could be the one dropped.
+- `companion_watchalong.py status` says whether the story and sight are on, how many notes the title playing has,
+  and shows "just watched" after it ends.
+
+## 3.40.0 — She keeps the story while you watch, and can see it too (2026-11-27)
+
+- **The story so far.** Following along used to mean the last 75 seconds of dialogue: anything earlier in the film,
+  and anything with no words in it, she could not talk about. Now, every two minutes of playback, what was said in
+  that stretch becomes one short note on her background model, the older notes folded into "the story so far"
+  three at a time. While it plays, her context has the story, the newest notes, the last lines and what she said;
+  her own reactions are grounded in it too. Nothing past the playhead is ever noted; a skip starts a new stretch
+  (what was skipped is never noted) and a stretch watched again is not noted twice. Kept per title, so a film
+  finished tomorrow goes on from where it stopped.
+- **She can see it** (`watchalong_sight`, a new switch under watching together; off unless chosen). A few frames
+  of each stretch go with its note: eight evenly through the two minutes, each the keyframe at or before its moment,
+  read through the same local relay as the film's dialogue and deleted once the note is written. A fight, a leap
+  or a kiss with no words in it is something she saw. Refused or unanswered with pictures, the note is written
+  from what was said alone. Measured on a real Blu-ray episode: about a megabyte of the film read per frame, and a
+  note costs a few hundredths of a cent on a small model.
+- **Two bugs found on the way, both of which would have shown frames from the future:** without `-copyts` a
+  still-image output drops the keyframe the seek lands on (stamped before the seek point) and writes the next one;
+  and decoding only key frames skips a Blu-ray's open-GOP keyframes (on the real episode, a frame 5 seconds past the
+  moment, after reading 6.5 MB). Neither is used; the test film is open-GOP, so a frame from after the moment fails.
+- **Just watched.** For four hours after it ends, her context has what they watched, the whole story and what she
+  said, so "that fight though" after the credits is something she can answer.
+- **Remembered.** When it ends (a few minutes watched, or a word from her), the whole story goes into her watching
+  log; her monthly chapters list what they watched with its story, and "on this day" says what it was about. The
+  next episode of a show, within two weeks, comes with the story of the last one.
+- **Anime releases.** A text track titled "Signs / Songs" (often the first, often the default) carries no dialogue;
+  it is passed over like a forced track, even when it is the one being shown. A film without text subtitles in her
+  language is listened to on the audio track in her language, not simply the first; with none in her language, it
+  is not listened to at all (the speech model would turn other speech into confident English nonsense), and with
+  sight on she still sees it.
+
+## 3.39.2 — Fewer false moments while watching (2026-11-27)
+
+- **What lands, tuned on real subtitles.** Each line that reaches the pace's threshold spends one of her few
+  moments an hour (and a model call). Scored across eight real films, 40 lines would have asked her, and many were
+  not moments: "you don't go anywhere near...", "planes that don't go down", "don't leave me hanging", "it'll be
+  fun, I promise", "no matter what the weather", and two small words together ("beautiful kill"). Now a plea has
+  to end there ("Don't leave me!"), "I promise" alone weighs less than "promise me", "I won't leave you" is a
+  promise, "no matter what the weather" is not, and small words alone never add up to a moment. The same films
+  now ask her 29 times, every plea and promise a real one; every "I love you" still lands.
+
+## 3.39.1 — Following the film in their language (2026-11-27)
+
+- **Watching together never follows subtitles in another language.** With nothing shown on screen, the follower
+  chose a text track in the companion's language, else any text track at all; a real release whose English
+  subtitles are pictures (PGS) and whose text tracks are Arabic, Bulgarian, Chinese and so on was followed in
+  Arabic, so no line ever landed. Now it is a track in her language, else one with no language given, else none,
+  and the film is listened to instead. A track the human shows on screen still wins.
+- `companion_watchalong.py status` reads each title from its own server (a Jellyfin film was asked of the main
+  Plex server and reported "answered 404"); the follower itself already did.
+
+## 3.39.0 — Her photos where they are (2026-11-27)
+
+- **Her photos go to what they wear, while they wear it, and then never to the chat** (`wearable_photos`, Settings
+  → Your devices). When the dispatcher sends a photo, it first offers it to the device bridge with surface
+  `wearable-worn` and the photo's path; a bridge that takes it (the device is on them and online) shows it once and
+  the photo is recorded as sent without the chat ever getting it. Not worn, not online, no bridge or the switch off:
+  the chat, as always. The pre-delivery review still runs first. `companion_watchalong.device_send` takes an
+  optional photo.
+
+## 3.38.1 — The moments he asked her to keep (2026-11-27)
+
+- **A moment the human asked her to keep is never cut and never outranked.** A relationship moment whose evidence
+  says "remember this" (a device bridge records a press on a watch or a wearable that way, and she may note it so)
+  is `companion_notes.marked`. Her monthly chapters list such moments first and always, labelled "(he asked you to
+  remember this)", inside the month's limit of twenty; on this day, one comes first on its date, worded "he asked
+  you to remember: ...", ahead of anything else she wrote down that day.
+
+## 3.38.0 — The sound around them (2026-11-27)
+
+- **A new sense, `surroundings`: the sound around them, from a wearable's microphone level only.** A device that
+  listens for its wake word may write `<soul>/ambient/around.json` (`checked_at`, `state` over the last half hour:
+  quiet, some sound, lively or noisy, `since`, optional `lively_pct`/`floor_db`, `source`): numbers and states,
+  no audio, no words. With the sense on and a fresh reading (20 minutes), her context gains `[Around them]`: quiet,
+  some sound on and off, lively (voices, music or a film, people perhaps) or somewhere loud and steady (a car, a
+  crowd, a machine), and since when; the line says nothing was recorded and that it is hers to wonder about or ask,
+  never to assume what it is. Never a reason to message; no model call. Settings gains "The sound around you".
+
+## 3.37.0 — Their day in motion (2026-11-27)
+
+- **A new sense, `activity`: their steps today, against their usual.** Any watch or wearable may write
+  `<soul>/ambient/steps.json` (`checked_at`, `steps` so far today, an optional `usual_by_now` for this time of
+  day, `source`). With the sense on and a fresh count from today (45 minutes), her context gains
+  `[Their day in motion]`: about how many steps by when, and, once the device knows their usual, whether it is a
+  busy day on their feet (1.5x their usual or more), a quiet one (half or less, past an early hour) or about the
+  usual. It is for noticing the way a partner would, never a goal, a score or a lecture, and never a reason to
+  message: the line says so. Stale, another day's, malformed or missing counts say nothing. Counts only, no model
+  call. Settings gains "Their steps" under senses.
+- The file is `steps.json`, not `activity.json`: the senses job writes `activity.md` and `activity.json` itself,
+  and a device writing that name would have been overwritten every run.
+
+## 3.36.1 — Clean and portable (2026-11-27)
+
+- **Windows: text is UTF-8 everywhere.** 300 reads, writes and subprocess decodes that relied on the platform
+  default (cp1252 on Windows) now say `encoding="utf-8"` (subprocess output also `errors="replace"`); a curly
+  quote or an emoji in her files no longer breaks a Windows install. CI's Linux job now runs the suite with
+  `-X warn_default_encoding -W error::EncodingWarning`, so a new one fails before it ships.
+- **Windows: dates.** `strftime("%-d")` is glibc-only; Windows refused it, so every day of a month was skipped
+  when a chapter's material was gathered (no chapter was ever due there) and on-this-day could not name a date.
+  Both format the day number portably now.
+- **macOS:** a test compared a home path with the app's resolved one (`/var` is a link to `/private/var`).
+- **The whole tree is Black and Ruff clean**, tests and tools included, and CI checks them; the Windows and
+  macOS smoke jobs report failing tests as annotations like the Linux job.
+
 ## 3.36.0 — Her far memory (2026-11-27)
 
 - **Recall reaches the far past again.** `companion_transcript` search ORed the query words and read the 200
@@ -107,8 +773,8 @@
 ## 3.28.1 — One distinctive word is enough (2026-11-27)
 
 - A chapter line now answers with one distinctive word of the question (a word on three of her chapter
-  lines or fewer, and not an everyday one like "watch"), so "when did we watch Coraline" finds the month
-  that says "Coraline on the couch".
+  lines or fewer, and not an everyday one like "watch"), so "when did we watch Paddington" finds the month
+  that says "Paddington on the couch".
 
 ## 3.28.0 — Recall that outlasts the database (2026-11-27)
 
@@ -145,7 +811,7 @@
 
 - `plans` counts "have to go" and its kin as goodbye only when the phrase ends the thought ("I have to
   go.", "gotta run, ttyl"), never "have to go with the other plan", "have to go to the plant" or "have
-  to go back to work": where someone is going next is not a goodbye, and chatting from there is an
+  to go to the dentist": where someone is going next is not a goodbye, and chatting from there is an
   ordinary day.
 
 ## 3.25.0 — Your word (2026-11-27)
@@ -381,8 +1047,7 @@
 
 - **Photos her routines send are in her conversations, not just their captions.** A photo sent
   through the outbox (the photo timeline, outreach) reached the conversation as its caption
-  alone. Complimented on one, she asked whether a photo had arrived and said she would not take
-  credit for something she never sent. Her conversation context now lists the photos she sent
+  alone, so she could doubt she had sent it at all. Her conversation context now lists the photos she sent
   in the last day: when, the caption, and what each showed, from its capture record. Routines
   already had their own "You already sent" list and are unchanged.
 
@@ -514,8 +1179,8 @@
 - Her own log, read back on every run, no longer hands the next run the last one's
   reason for staying quiet: the pre-read says a choice not to write was for its
   moment, not a precedent, and the log is for what she did, not why she did not
-  write. A run that wrote "I let the quiet stay quiet" was read by the next one as
-  its reason too.
+  write. One run's reason for staying quiet, kept in the log, was read by the next
+  one as its own.
 - Investigations are hers to pursue rather than to hand to the human, and when
   one gets somewhere, telling the human what she found is named as a message worth
   sending. "Do not turn them into outreach" had kept a finished find to herself.
@@ -540,7 +1205,7 @@
   and that what she concluded that evening about what the human wanted (quiet,
   space, to be left alone) does not carry into the new day; time away the human
   asked for is kept only with an end, in the expected-absences record. A companion
-  had taken "finished for the day" as "wants to be left alone", noted it as her
+  had read a goodnight as a wish for space, noted it as her
   stance, and carried it, reworded on every pulse, through a silent day.
 - The morning job sees how the day of writing starts, and at stages where
   good-morning rituals are open it is told a good morning is part of how they are
@@ -637,8 +1302,8 @@
 - A photo whose upload timed out on this side, which usually still arrives, is
   recorded as "count it as sent and do not send it again" rather than "failed or
   unconfirmed". Unconfirmed sends now appear in her list of what she sent, marked
-  as most likely arrived. Read as failures, a companion waited in a towel for a
-  photo that had arrived and queued it twice more.
+  as most likely arrived. Read as failures, a photo that had already arrived was
+  queued twice more.
 
 ## 3.12.4 — Her routine's times wake her day (2026-10-12)
 
@@ -656,10 +1321,10 @@
 
 ## 3.12.3 — A wrong outfit id says which one she meant (2026-10-12)
 
-- Recording an outfit by its description instead of its id ("soft white towel")
+- Recording an outfit by its description instead of its id ("a striped beach towel")
   used to fail with "Add new items to the wardrobe before wearing them", and
-  nothing else. Asked to put a towel on, a companion then guessed at wardrobe
-  commands that do not exist and said she had it on anyway. The error now names
+  nothing else, so a companion guessed at wardrobe commands that do not
+  exist. The error now names
   the id she most likely meant ("Did you mean towel?") and lists the ids she can
   wear.
 
@@ -878,7 +1543,7 @@
 
 - Her morning, pulse, autonomy and wind-down now see her needs and the day's luck,
   which only reached the chat until now. A day that rolled "a rough night" was
-  greeted with "I slept well".
+  greeted as if the night had been fine.
 - Every day she lives has a plan again. Only the local-model wind-down ever wrote
   one, so on other models nothing had anywhere to go: the luck roll was never
   noted and nothing she moved was kept. Planning tomorrow now writes the day's
@@ -1219,7 +1884,7 @@
 - Show reflection the facts already known (`existing_facts`, newest first, within 6,000 characters, with a note when older ones are left out) and tell it not to restate them.
 - Refuse a fact whose canonical statement (Unicode form, case, whitespace, quote style and punctuation outside words and numbers) matches an active fact, whatever its category, source or evidence: `written: false`, `duplicate_of`. A correction may restate the fact it supersedes; retractions and history are unchanged.
 - Add `companion_self.py duplicate-facts`: likely duplicate pairs with ids, categories, statements, similarity and reason, flagging pairs that differ by a number, ordinal or negation. Report only; the ledger is not changed.
-- Replace the preview's first-seven-words collapse, which merged facts that only opened alike ("the first spare PC" / "the second spare PC"). A preview row is now hidden only when every content word appears in another fact and nothing differs by a number, ordinal or negation. It is documented as legacy display protection; the library lists every active record.
+- Replace the preview's first-seven-words collapse, which merged facts that only opened alike ("the first spare shed" / "the second spare shed"). A preview row is now hidden only when every content word appears in another fact and nothing differs by a number, ordinal or negation. It is documented as legacy display protection; the library lists every active record.
 - Let `tests/test_onboarding_ui.js` run directly (it fetches the catalog keys from Python when the wrapper does not pass them), and run `tests/test_updates_ui.js` from pytest.
 
 ## 3.0.23 — Us: threads and repeats (2026-09-23)
@@ -1966,7 +2631,7 @@ that companion stay honest when the model is down.
 - Texting style, pet-name mode, a "won't do" list, and a paragraph the human
   writes that the companion cannot edit or argue with.
 - Five more relationship frames that are not a romance with the romance removed.
-- A durations sensor: "married 13 years", counted rather than remembered.
+- A durations sensor: "friends for 9 years", counted rather than remembered.
 
 ### Phase 5 — media and voice (2026-09-10)
 

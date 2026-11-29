@@ -1,6 +1,7 @@
 """Evidence-backed facts, caps, isolation, deduplication, and durable corrections."""
 
 import datetime as dt
+import contextlib
 import hashlib
 import json
 import os
@@ -260,13 +261,14 @@ class IsolationTests(unittest.TestCase):
 
         c = make(pathlib.Path(tempfile.mkdtemp()))
         c.home.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(c.home / "state.db") as db:
+        with contextlib.closing(sqlite3.connect(c.home / "state.db")) as db, db:
             db.executescript(
                 "CREATE TABLE sessions(id TEXT, profile_name TEXT, source TEXT, started_at REAL DEFAULT 0);\n                CREATE TABLE messages(id INTEGER PRIMARY KEY, session_id TEXT, role TEXT,\n                content TEXT, timestamp REAL, _compressed_summary INTEGER);\n                CREATE VIRTUAL TABLE messages_fts USING fts5(content);"
             )
             for i, profile in enumerate(("default", "other"), 1):
                 db.execute(
-                    "INSERT INTO sessions(id,profile_name,source) VALUES (?,?,?)", (str(i), profile, "cli")
+                    "INSERT INTO sessions(id,profile_name,source) VALUES (?,?,?)",
+                    (str(i), profile, "cli"),
                 )
                 db.execute(
                     "INSERT INTO messages VALUES (?,?,?,?,?,?)",
@@ -458,7 +460,7 @@ class LedgerTests(unittest.TestCase):
     def test_a_batch_file_records_prose_no_shell_could_carry(self):
         """The reason the batch exists: apostrophes and newlines reach the ledger
         intact, because they never pass through a shell argument."""
-        prose = "Alex's mother — she's called \"Bee\" — lives\nin Osaka."
+        prose = "Alex's mother — she's called \"Uma\" — lives\nin Osaka."
         path = self.tmp / "reflection.json"
         path.write_text(
             json.dumps(
@@ -581,7 +583,9 @@ class LedgerTests(unittest.TestCase):
         r = slf.ledger_batch(self.c, path, self.now)
         self.assertEqual((r["applied"], r["failed_at"]), (2, None))
         self.assertIn("'household'", r["results"][0]["note"])
-        by_statement = {f["statement"]: f["category"] for f in slf.facts(self.c.human_dir)}
+        by_statement = {
+            f["statement"]: f["category"] for f in slf.facts(self.c.human_dir)
+        }
         self.assertEqual(by_statement["Robin does the laundry on Sundays."], "other")
         self.assertEqual(
             by_statement["Robin starts a new shift pattern next week."], "work"
@@ -815,7 +819,10 @@ class RecallScopeTests(unittest.TestCase):
         con = sqlite3.connect(path)
         con.executescript(self.SCHEMA)
         for i, (profile, text) in enumerate(rows, 1):
-            con.execute("INSERT INTO sessions(id,profile_name,source) VALUES (?,?,?)", (str(i), profile, "cli"))
+            con.execute(
+                "INSERT INTO sessions(id,profile_name,source) VALUES (?,?,?)",
+                (str(i), profile, "cli"),
+            )
             con.execute(
                 "INSERT INTO messages VALUES (?,?,?,?,?,?)",
                 (i, str(i), "user", text, 1, 0),
@@ -839,7 +846,7 @@ class RecallScopeTests(unittest.TestCase):
                 ("nova", "Paris archived"),
             ],
         )
-        with sqlite3.connect(c.home / "state.db") as con:
+        with contextlib.closing(sqlite3.connect(c.home / "state.db")) as con, con:
             con.execute("ALTER TABLE messages ADD COLUMN active INTEGER DEFAULT 1")
             con.execute("ALTER TABLE messages ADD COLUMN compacted INTEGER DEFAULT 0")
             con.execute("UPDATE messages SET active=0 WHERE id IN (2,3)")
@@ -977,7 +984,13 @@ class AutomaticMemoryTests(unittest.TestCase):
                 str(home),
             ]
             first = subprocess.run(
-                command, input="{}", text=True, capture_output=True, check=True
+                command,
+                input="{}",
+                text=True,
+                capture_output=True,
+                check=True,
+                encoding="utf-8",
+                errors="replace",
             )
             self.assertTrue(json.loads(first.stdout)["context"])
             self.assertLess(memory.status(c)[1]["fraction"], 0.8)
@@ -985,7 +998,13 @@ class AutomaticMemoryTests(unittest.TestCase):
             self.assertIn(entries[0], archive)
             self.assertIn(entries[-1], source.read_text(encoding="utf-8"))
             subprocess.run(
-                command, input="{}", text=True, capture_output=True, check=True
+                command,
+                input="{}",
+                text=True,
+                capture_output=True,
+                check=True,
+                encoding="utf-8",
+                errors="replace",
             )
             self.assertEqual(
                 archive, memory.archive_for(c, "MEMORY.md").read_text(encoding="utf-8")
@@ -1076,14 +1095,14 @@ class FactQualityTests(unittest.TestCase):
             "7": {
                 "id": "7",
                 "role": "user",
-                "content": "I play Fire Emblem all the time.",
+                "content": "I play Rocket League all the time.",
                 "timestamp": self.now.timestamp(),
                 "session_id": "chat",
             },
             "8": {
                 "id": "8",
                 "role": "assistant",
-                "content": "You love Fire Emblem.",
+                "content": "You love Rocket League.",
                 "timestamp": self.now.timestamp(),
                 "session_id": "chat",
             },
@@ -1092,7 +1111,13 @@ class FactQualityTests(unittest.TestCase):
     def plan(self, **facts):
         plan = empty()
         plan["facts"] = [
-            {"quote_id": "7", "category": "likes", "relation": "new", "target_id": "", **facts}
+            {
+                "quote_id": "7",
+                "category": "likes",
+                "relation": "new",
+                "target_id": "",
+                **facts,
+            }
         ]
         return plan
 
@@ -1130,7 +1155,10 @@ class FactQualityTests(unittest.TestCase):
         fact = reflection.schema("daily", self.source, [])["properties"]["facts"][
             "items"
         ]
-        self.assertEqual(set(fact["required"]), {"quote_id", "category", "statement", "relation", "target_id"})
+        self.assertEqual(
+            set(fact["required"]),
+            {"quote_id", "category", "statement", "relation", "target_id"},
+        )
         with self.assertRaises(ValueError):
             reflection.validate(self.plan(), "daily", self.source, [], "Robin")
         for bad in ("", "   ", "x" * 401):
@@ -1140,37 +1168,37 @@ class FactQualityTests(unittest.TestCase):
                 )
 
     def test_the_proposition_is_stored_and_the_quote_is_the_evidence(self):
-        plan = self.plan(statement="Robin enjoys playing Fire Emblem.")
+        plan = self.plan(statement="Robin enjoys playing Rocket League.")
         reflection.validate(plan, "daily", self.source, [], "Robin")
         reflection.apply_plan(
             self.c, "daily", "2026-09-22", plan, self.source, self.now
         )
         [fact] = slf.facts(self.c.human_dir)
-        self.assertEqual(fact["statement"], "Robin enjoys playing Fire Emblem.")
-        self.assertIn("I play Fire Emblem all the time.", fact["evidence"])
+        self.assertEqual(fact["statement"], "Robin enjoys playing Rocket League.")
+        self.assertIn("I play Rocket League all the time.", fact["evidence"])
         self.assertNotIn("said:", fact["statement"])
         self.assertIn("session:chat message:7", fact["source"])
         self.assertEqual(fact["confidence"], "stated")
 
     def test_a_statement_still_needs_trusted_human_evidence(self):
         for quote in ("8", "missing"):
-            plan = self.plan(statement="Robin enjoys playing Fire Emblem.")
+            plan = self.plan(statement="Robin enjoys playing Rocket League.")
             plan["facts"][0]["quote_id"] = quote
             with self.assertRaises(ValueError):
                 reflection.validate(plan, "daily", self.source, [], "Robin")
 
     WRAPPERS = (
-        'Robin said: "I play Fire Emblem all the time."',
-        "Robin said that he plays Fire Emblem.",
-        "robin mentioned: Fire Emblem",
-        "Robin told me he plays Fire Emblem.",
-        "The human said: I play Fire Emblem",
-        "The user said he plays Fire Emblem.",
+        'Robin said: "I play Rocket League all the time."',
+        "Robin said that he plays Rocket League.",
+        "robin mentioned: Rocket League",
+        "Robin told me he plays Rocket League.",
+        "The human said: I play Rocket League",
+        "The user said he plays Rocket League.",
     )
 
     def test_refused_plans_are_retried_a_bounded_number_of_times(self):
-        self.converse("I play Fire Emblem all the time.")
-        bad = self.plan(statement="Robin plays Fire Emblem.")
+        self.converse("I play Rocket League all the time.")
+        bad = self.plan(statement="Robin plays Rocket League.")
         bad["facts"][0]["quote_id"] = "not-a-quote"
         calls = []
 
@@ -1206,7 +1234,7 @@ class FactQualityTests(unittest.TestCase):
         return json.loads(path.read_text(encoding="utf-8"))
 
     def test_the_whole_attempt_is_counted_before_the_request(self):
-        self.converse("I play Fire Emblem all the time.")
+        self.converse("I play Rocket League all the time.")
         seen = []
 
         def planner(*a):
@@ -1233,7 +1261,7 @@ class FactQualityTests(unittest.TestCase):
         self.assertEqual((held["status"], held["attempts"]), ("held", 3))
 
     def test_a_crash_mid_generation_still_spends_the_attempt(self):
-        self.converse("I play Fire Emblem all the time.")
+        self.converse("I play Rocket League all the time.")
 
         class Killed(BaseException):
             pass
@@ -1278,10 +1306,10 @@ class FactLedgerTests(unittest.TestCase):
     def test_the_same_proposition_is_one_fact_whatever_its_category_source_or_evidence(
         self,
     ):
-        first = self.fact("Robin enjoys playing Fire Emblem.")
+        first = self.fact("Robin enjoys playing Rocket League.")
         again = self.fact(
-            "  Robin enjoys   playing Fire Emblem.  ",
-            evidence="2026-09-24T09:00:00+00:00: Fire Emblem again",
+            "  Robin enjoys   playing Rocket League.  ",
+            evidence="2026-09-24T09:00:00+00:00: Rocket League again",
             category="other",
             source="session:b message:9",
         )
@@ -1306,8 +1334,8 @@ class FactLedgerTests(unittest.TestCase):
             "Robin does not like tea.",
             "Robin's sister Alice lives in Raleigh.",
             "Robin's sister Beth lives in Raleigh.",
-            "Robin has a GTX 1050 Ti in the first spare PC.",
-            "Robin has a GTX 1050 Ti in the second spare PC.",
+            "Robin has a Trek 7300 FX in the first spare shed.",
+            "Robin has a Trek 7300 FX in the second spare shed.",
             "Robin has a 4.5 GB card.",
             "Robin has a 45 GB card.",
         ):
@@ -1440,12 +1468,12 @@ class FactLedgerTests(unittest.TestCase):
         )
 
     def test_a_retry_written_by_a_newer_release_is_the_same_row(self):
-        old = self.fact("Robin plays Fire Emblem.")["entry"]
+        old = self.fact("Robin plays Rocket League.")["entry"]
         path = self.root / "facts.jsonl"
         before = path.read_bytes()
         again = slf.record_fact(
             self.root,
-            "Robin plays Fire Emblem.",
+            "Robin plays Rocket League.",
             "2026-09-23T10:00:00+00:00: I said so",
             self.now,
             "likes",
@@ -1466,18 +1494,18 @@ class FactLedgerTests(unittest.TestCase):
 
     def test_duplicate_report_finds_candidates_and_changes_nothing(self):
         self.fact(
-            "Robin has an older 4 GB GTX 1050 Ti available to install in his old office tower.",
+            "Robin has an older 21 speed Trek 7300 FX available to store in his old garden shed.",
             category="logistics",
         )
         self.fact(
-            "Robin has an older 4 GB GTX 1050 Ti available for the old office tower.",
+            "Robin has an older 21 speed Trek 7300 FX available for the old garden shed.",
             category="other",
             confirm_distinct=True,
         )
-        self.fact("Robin has a GTX 1050 Ti in the first spare PC.")
-        self.fact("Robin has a GTX 1050 Ti in the second spare PC.")
-        self.fact("Robin likes Fire Emblem.")
-        self.fact("Robin dislikes Fire Emblem.")
+        self.fact("Robin has a Trek 7300 FX in the first spare shed.")
+        self.fact("Robin has a Trek 7300 FX in the second spare shed.")
+        self.fact("Robin likes Rocket League.")
+        self.fact("Robin dislikes Rocket League.")
         before = (self.root / "facts.jsonl").read_bytes()
         report = slf.duplicate_facts(self.root)
         self.assertEqual(
@@ -1487,25 +1515,25 @@ class FactLedgerTests(unittest.TestCase):
             tuple(sorted((f["statement"] for f in c["facts"]))): c
             for c in report["candidates"]
         }
-        dell = pairs[
+        bike = pairs[
             tuple(
                 sorted(
                     [
-                        "Robin has an older 4 GB GTX 1050 Ti available to install in his old office tower.",
-                        "Robin has an older 4 GB GTX 1050 Ti available for the old office tower.",
+                        "Robin has an older 21 speed Trek 7300 FX available to store in his old garden shed.",
+                        "Robin has an older 21 speed Trek 7300 FX available for the old garden shed.",
                     ]
                 )
             )
         ]
-        self.assertIn("contains every word", dell["reason"])
-        self.assertEqual({f["category"] for f in dell["facts"]}, {"logistics", "other"})
-        self.assertTrue(all((f["id"] for f in dell["facts"])))
+        self.assertIn("contains every word", bike["reason"])
+        self.assertEqual({f["category"] for f in bike["facts"]}, {"logistics", "other"})
+        self.assertTrue(all((f["id"] for f in bike["facts"])))
         spare = pairs[
             tuple(
                 sorted(
                     [
-                        "Robin has a GTX 1050 Ti in the first spare PC.",
-                        "Robin has a GTX 1050 Ti in the second spare PC.",
+                        "Robin has a Trek 7300 FX in the first spare shed.",
+                        "Robin has a Trek 7300 FX in the second spare shed.",
                     ]
                 )
             )
@@ -1521,8 +1549,8 @@ class ParaphraseScreenTests(unittest.TestCase):
 
     NAMES = ("Robin", "Nova")
     FAITHFUL = [
-        ("I play Fire Emblem all the time.", "Robin enjoys playing Fire Emblem."),
-        ("My sister is Bee.", "Robin's sister is Bee."),
+        ("I play Rocket League all the time.", "Robin enjoys playing Rocket League."),
+        ("My sister is Uma.", "Robin's sister is Uma."),
         ("I don't like olives.", "Robin dislikes olives."),
         ("I can't stand mornings.", "Robin is not a morning person."),
         ("I'm 34.", "Robin is 34."),
@@ -1534,7 +1562,7 @@ class ParaphraseScreenTests(unittest.TestCase):
             "I want you to remind me about it.",
             "Robin wants Nova to remind him about it.",
         ),
-        ("I have a 4 GB GTX 1050 Ti.", "Robin has a 4 GB GTX 1050 Ti."),
+        ("I have a 21 speed Trek 7300 FX.", "Robin has a 21 speed Trek 7300 FX."),
         ("I turned 34.", "Robin is 34."),
         ("It cost $1,200.", "Robin paid $1200 for it."),
     ]
@@ -1572,8 +1600,8 @@ class ParaphraseScreenTests(unittest.TestCase):
         ("My sister and I went to Paris.", "Robin went to Paris alone."),
         ("I used to live in Ohio.", "Robin lives in Ohio."),
         (
-            "I play Fire Emblem all the time.",
-            "Robin is a professional Fire Emblem player.",
+            "I play Rocket League all the time.",
+            "Robin is a professional Rocket League player.",
         ),
     ]
 
@@ -1641,8 +1669,20 @@ class HeldFactTests(unittest.TestCase):
     def plan(self):
         plan = empty()
         plan["facts"] = [
-            {"quote_id": "1", "category": "other", "statement": "Robin has 3 cats.", "relation": "new", "target_id": ""},
-            {"quote_id": "2", "category": "likes", "statement": "Robin loves hiking.", "relation": "new", "target_id": ""},
+            {
+                "quote_id": "1",
+                "category": "other",
+                "statement": "Robin has 3 cats.",
+                "relation": "new",
+                "target_id": "",
+            },
+            {
+                "quote_id": "2",
+                "category": "likes",
+                "statement": "Robin loves hiking.",
+                "relation": "new",
+                "target_id": "",
+            },
         ]
         return plan
 
@@ -1899,6 +1939,8 @@ class HeldDecisionProtocolTests(unittest.TestCase):
                 ],
                 stdout=subprocess.PIPE,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
             for i in range(6)
         ]
@@ -1948,7 +1990,7 @@ class ReadOnlyTests(unittest.TestCase):
             )
             slf.record_fact(
                 c.human_dir,
-                "Robin has an older 4 GB card for the spare PC.",
+                "Robin has an older 21 speed bike for the spare shed.",
                 "2026-09-20: card",
                 now,
                 "other",
@@ -1956,7 +1998,7 @@ class ReadOnlyTests(unittest.TestCase):
             )
             slf.record_fact(
                 c.human_dir,
-                "Robin has an older 4 GB card to install in a spare PC.",
+                "Robin has an older 21 speed bike to store in a spare shed.",
                 "2026-09-21: card",
                 now,
                 "logistics",
@@ -2028,20 +2070,31 @@ class FactsKnownTests(unittest.TestCase):
 
     def fact(self, statement, category="other", **kw):
         return slf.record_fact(
-            self.c.human_dir, statement, "2026-09-23: said so", self.now,
-            category, human="Robin", **kw,
+            self.c.human_dir,
+            statement,
+            "2026-09-23: said so",
+            self.now,
+            category,
+            human="Robin",
+            **kw,
         )
 
     def test_a_similar_restatement_is_refused_with_the_way_forward(self):
-        first = self.fact("Robin keeps three tanks of tropical fish and feeds them each morning.")
-        again = self.fact("Robin keeps three tropical fish tanks and feeds the fish every morning.")
+        first = self.fact(
+            "Robin keeps three tanks of tropical fish and feeds them each morning."
+        )
+        again = self.fact(
+            "Robin keeps three tropical fish tanks and feeds the fish every morning."
+        )
         self.assertFalse(again["written"])
         self.assertEqual(again["similar_to"][0]["id"], first["entry"]["id"])
         self.assertIn("supersedes", again["next"])
         self.assertEqual(len(slf.facts(self.c.human_dir)), 1)
 
     def test_similar_can_be_refined_or_confirmed_distinct(self):
-        first = self.fact("Robin keeps three tanks of tropical fish and feeds them each morning.")
+        first = self.fact(
+            "Robin keeps three tanks of tropical fish and feeds them each morning."
+        )
         refined = self.fact(
             "Robin keeps three tanks of tropical fish, feeds them each morning, and breeds guppies.",
             supersedes=first["entry"]["id"],
@@ -2066,7 +2119,10 @@ class FactsKnownTests(unittest.TestCase):
     def test_every_fact_is_injected_on_a_large_window_and_core_leads(self):
         self.fact("Robin uses a wheelchair.", category="health")
         for i in range(60):
-            self.fact(f"Robin owns gadget number{i} named {'xyz'[i % 3]}{i}widget with extra lore about it.", confirm_distinct=True)
+            self.fact(
+                f"Robin owns gadget number{i} named {'xyz'[i % 3]}{i}widget with extra lore about it.",
+                confirm_distinct=True,
+            )
         out = ctx.build(self.c, {"extra": {"user_message": "hi"}}, now=self.now)
         self.assertIn("wheelchair", out)
         self.assertEqual(out.count(" gadget number"), 60, "facts were dropped")
@@ -2075,8 +2131,13 @@ class FactsKnownTests(unittest.TestCase):
     def test_core_survives_when_the_budget_cannot_hold_everything(self):
         self.fact("Robin uses a wheelchair.", category="health")
         for i in range(60):
-            self.fact(f"Robin owns gadget number{i} with a long story attached to it, page {i}.", confirm_distinct=True)
-        tight = slf.summary(self.c, {"facts": 600, "preferences": 100, "questions": 100})
+            self.fact(
+                f"Robin owns gadget number{i} with a long story attached to it, page {i}.",
+                confirm_distinct=True,
+            )
+        tight = slf.summary(
+            self.c, {"facts": 600, "preferences": 100, "questions": 100}
+        )
         self.assertIn("wheelchair", tight["human_profile"])
         self.assertIn("more facts not shown", tight["human_profile"])
 
@@ -2092,7 +2153,8 @@ class FactsKnownTests(unittest.TestCase):
 
 
 class UserMemoryDedupeTests(unittest.TestCase):
-    """A fact Hermes already keeps in USER.md (or its overflow archive) is not stored twice."""
+    """A fact Hermes already keeps in USER.md is not stored twice; one only its overflow
+    archive holds is out of her view, so it is stored again when it comes up."""
 
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
@@ -2101,8 +2163,8 @@ class UserMemoryDedupeTests(unittest.TestCase):
         self.c.human_dir.mkdir(parents=True, exist_ok=True)
         (self.c.home / "memories").mkdir(parents=True, exist_ok=True)
         (self.c.home / "memories/USER.md").write_text(
-            "Robin bought the Framework Desktop specifically for its unified memory, "
-            "so he could run larger local models.\n§\nRobin has two cats named after rivers.",
+            "Robin bought the canvas tent specifically for its double wall, "
+            "so he could camp later into autumn.\n§\nRobin has two cats named after rivers.",
             encoding="utf-8",
         )
         archive = self.c.soul_dir / "memory-archive"
@@ -2115,20 +2177,38 @@ class UserMemoryDedupeTests(unittest.TestCase):
 
     def record(self, statement, **kw):
         return slf.record_fact(
-            self.c.human_dir, statement, "2026-09-23: said so", self.now,
-            "other", human="Robin", user_memory=self.c, **kw,
+            self.c.human_dir,
+            statement,
+            "2026-09-23: said so",
+            self.now,
+            "other",
+            human="Robin",
+            user_memory=self.c,
+            **kw,
         )
 
     def test_a_fact_already_in_user_md_is_not_stored(self):
-        out = self.record("Robin bought the Framework Desktop for its unified memory.")
+        out = self.record("Robin bought the canvas tent for its double wall.")
         self.assertFalse(out["written"])
         self.assertEqual(out["known_in"], "USER.md")
         self.assertEqual(slf.facts(self.c.human_dir), [])
 
-    def test_a_fact_in_the_overflow_archive_is_not_stored(self):
+    def test_a_fact_only_in_the_overflow_archive_comes_back_into_view(self):
         out = self.record("Robin's sister Alice lives in Raleigh.")
-        self.assertFalse(out["written"])
-        self.assertEqual(out["known_in"], "USER-archive.md")
+        self.assertTrue(out["written"])
+        self.assertEqual(
+            [f["statement"] for f in slf.facts(self.c.human_dir)],
+            ["Robin's sister Alice lives in Raleigh."],
+        )
+
+    def test_the_archive_can_still_be_searched_on_purpose(self):
+        entries = slf.user_memory_entries(
+            self.c, slf._USER_STORES + slf._ARCHIVE_STORES
+        )
+        self.assertIn("USER-archive.md", {name for name, _ in entries})
+        self.assertNotIn(
+            "USER-archive.md", {name for name, _ in slf.user_memory_entries(self.c)}
+        )
 
     def test_new_facts_names_numbers_and_negations_still_go_through(self):
         for s in (
@@ -2142,15 +2222,19 @@ class UserMemoryDedupeTests(unittest.TestCase):
     def test_a_correction_is_never_blocked(self):
         old = self.record("Robin keeps three tanks of tropical fish.")["entry"]
         fixed = self.record(
-            "Robin bought the Framework Desktop for its unified memory.",
+            "Robin bought the canvas tent for its double wall.",
             supersedes=old["id"],
         )
         self.assertTrue(fixed["written"])
 
     def test_without_user_memory_nothing_changes(self):
         out = slf.record_fact(
-            self.c.human_dir, "Robin bought the Framework Desktop for its unified memory.",
-            "2026-09-23: said so", self.now, "other", human="Robin",
+            self.c.human_dir,
+            "Robin bought the canvas tent for its double wall.",
+            "2026-09-23: said so",
+            self.now,
+            "other",
+            human="Robin",
         )
         self.assertTrue(out["written"])
 
@@ -2160,22 +2244,43 @@ class FactRelationTests(unittest.TestCase):
 
     def setUp(self):
         FactQualityTests.setUp(self)
-        for i, quote in (("9", "I love pizza so much."), ("10", "Pizza again tonight, obviously."), ("11", "I bake sourdough on Sundays.")):
+        for i, quote in (
+            ("9", "I love pizza so much."),
+            ("10", "Pizza again tonight, obviously."),
+            ("11", "I bake sourdough on Sundays."),
+        ):
             self.source[i] = {
-                "id": i, "role": "user", "content": quote,
-                "timestamp": self.now.timestamp(), "session_id": "chat",
+                "id": i,
+                "role": "user",
+                "content": quote,
+                "timestamp": self.now.timestamp(),
+                "session_id": "chat",
             }
         self.first = slf.record_fact(
-            self.c.human_dir, "Robin loves pizza.", "2026-09-01: I love pizza",
-            self.now, "likes", human="Robin",
+            self.c.human_dir,
+            "Robin loves pizza.",
+            "2026-09-01: I love pizza",
+            self.now,
+            "likes",
+            human="Robin",
         )["entry"]
 
     def apply(self, **fact):
         plan = empty()
-        plan["facts"] = [{"quote_id": "9", "category": "likes", "statement": "Robin loves pizza deeply.",
-                          "relation": "new", "target_id": "", **fact}]
+        plan["facts"] = [
+            {
+                "quote_id": "9",
+                "category": "likes",
+                "statement": "Robin loves pizza deeply.",
+                "relation": "new",
+                "target_id": "",
+                **fact,
+            }
+        ]
         reflection.validate(plan, "daily", self.source, [], "Robin")
-        return reflection.apply_plan(self.c, "daily", "2026-09-22", plan, self.source, self.now)
+        return reflection.apply_plan(
+            self.c, "daily", "2026-09-22", plan, self.source, self.now
+        )
 
     def test_adds_to_keeps_the_quote_as_a_bullet_not_a_second_fact(self):
         self.apply(relation="adds_to", target_id=self.first["id"])
@@ -2186,9 +2291,14 @@ class FactRelationTests(unittest.TestCase):
         self.assertIn("love pizza so much", slf.facts_index(self.c.human_dir))
 
     def test_replaces_supersedes_and_keeps_the_old_bullets(self):
-        slf.add_evidence(self.c.human_dir, self.first["id"], "2026-09-05: pizza is life", self.now)
-        self.apply(relation="replaces", target_id=self.first["id"],
-                   statement="Robin adores pizza.")
+        slf.add_evidence(
+            self.c.human_dir, self.first["id"], "2026-09-05: pizza is life", self.now
+        )
+        self.apply(
+            relation="replaces",
+            target_id=self.first["id"],
+            statement="Robin adores pizza.",
+        )
         [fact] = slf.facts(self.c.human_dir)
         self.assertEqual(fact["statement"], "Robin adores pizza.")
         self.assertEqual(fact["more_evidence"], ["2026-09-05: pizza is life"])
@@ -2198,7 +2308,12 @@ class FactRelationTests(unittest.TestCase):
         self.assertEqual(len(slf.facts(self.c.human_dir)), 1)
 
     def test_a_target_that_is_not_there_costs_nothing(self):
-        self.apply(quote_id="11", relation="adds_to", target_id="fact-missing", statement="Robin bakes sourdough on Sundays.")
+        self.apply(
+            quote_id="11",
+            relation="adds_to",
+            target_id="fact-missing",
+            statement="Robin bakes sourdough on Sundays.",
+        )
         self.assertEqual(len(slf.facts(self.c.human_dir)), 2)
 
     def test_a_near_verbatim_restatement_becomes_evidence_automatically(self):
@@ -2208,15 +2323,24 @@ class FactRelationTests(unittest.TestCase):
 
     def test_the_same_evidence_is_not_added_twice_and_bullets_are_capped(self):
         for i in range(8):
-            slf.add_evidence(self.c.human_dir, self.first["id"], f"2026-09-{i+2:02d}: more pizza {i}", self.now + dt.timedelta(minutes=i))
-        again = slf.add_evidence(self.c.human_dir, self.first["id"], "2026-09-09: more pizza 7", self.now)
+            slf.add_evidence(
+                self.c.human_dir,
+                self.first["id"],
+                f"2026-09-{i+2:02d}: more pizza {i}",
+                self.now + dt.timedelta(minutes=i),
+            )
+        again = slf.add_evidence(
+            self.c.human_dir, self.first["id"], "2026-09-09: more pizza 7", self.now
+        )
         self.assertFalse(again["written"])
         [fact] = slf.facts(self.c.human_dir)
         self.assertEqual(len(fact["more_evidence"]), slf.MAX_EXTRA_EVIDENCE)
 
     def test_the_model_is_shown_hermes_memory(self):
         (self.c.home / "memories").mkdir(parents=True, exist_ok=True)
-        (self.c.home / "memories/USER.md").write_text("Robin keeps bees.", encoding="utf-8")
+        (self.c.home / "memories/USER.md").write_text(
+            "Robin keeps bees.", encoding="utf-8"
+        )
         data = reflection.context(self.c, "daily", self.now, self.now, "2026-09-22", [])
         self.assertEqual(data["hermes_memory_about_human"], ["Robin keeps bees."])
         self.assertEqual(data["existing_facts"][0]["statement"], "Robin loves pizza.")

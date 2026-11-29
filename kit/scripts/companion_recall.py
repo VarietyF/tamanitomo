@@ -13,6 +13,7 @@ import json
 import pathlib
 import re
 import sys
+import sqlite3
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -128,6 +129,22 @@ def _overlap(text, words):
     return len(_matched(text, words))
 
 
+def _retired_from(rows):
+    """What _retired_evidence finds, from the fact index's retired rows (3.64.0): no ledger read, always complete."""
+    keys, quotes = set(), set()
+    for row in rows:
+        source = re.search(
+            r"session:(\S+) message:(\d+)\b", str(row.get("source") or "")
+        )
+        if source:
+            keys.add(source.groups())
+        for field in ("evidence", "statement"):
+            quote = _quote_key(row.get(field) or "")
+            if len(quote) >= 16:
+                quotes.add(quote)
+    return keys, quotes, True
+
+
 def _retired_evidence(c, active, deadline):
     """Known corrections stop old source quotes reappearing as fresh callbacks.
 
@@ -166,13 +183,17 @@ def _retired_evidence(c, active, deadline):
 
 def _chapter_hits(c, words, deadline):
     """[(score, row)] from her chapters: lines where two of the words meet, or one that is rare there (on three
-    lines or fewer: "coraline", not "watch")."""
+    lines or fewer: "paddington", not "watch")."""
     try:
         import companion_chapters as chapters
     except ImportError:
         return []
     lines = []
-    files = sorted(chapters.folder(c).glob("*/*.md")) + [chapters.so_far_path(c)]
+    files = (
+        [chapters.origin_path(c)]
+        + sorted(chapters.folder(c).glob("*/*.md"))
+        + [chapters.so_far_path(c)]
+    )  # 3.58.0: how they began, too
     for p in files:
         if time.monotonic() > deadline:
             break
@@ -251,6 +272,142 @@ def _archive_hits(c, words, deadline, limit=12):
     return hits[:limit]
 
 
+def _life_hits(c, words, deadline, each=3):
+    """3.61.0: [(score, row)] from what she keeps of their life beyond the conversations: the moments she wrote down,
+    her life log and her reflections, each marked for what it is (her own notes, from then); three of each at most,
+    the best first and the newest on a tie."""
+    need = min(2, len(words))
+    hits = []
+    try:
+        import companion_notes as notes
+
+        found = []
+        for row in notes.moments(c):
+            if time.monotonic() > deadline:
+                break
+            text = str(row.get("text") or "")
+            matched = _matched(text, words)
+            if len(matched) >= need:
+                found.append(
+                    (
+                        len(matched) + 0.15,
+                        {
+                            "source": f"moment:{row.get('id')}",
+                            "kind": "relationship_moment",
+                            "moment": row.get("moment"),
+                            "matched": sorted(matched),
+                            "recorded_at": row.get("happened_on")
+                            or row.get("recorded_at"),
+                            "excerpt": snippet(text, words),
+                        },
+                    )
+                )
+        found.sort(
+            key=lambda x: str(x[1]["recorded_at"] or ""), reverse=True
+        )  # newest first on a tie
+        found.sort(key=lambda x: -x[0])
+        hits += found[:each]
+    except Exception:  # noqa: BLE001 - recall goes on without them
+        pass
+    try:
+        import companion_journal as journal
+
+        for targets, kind in (
+            (("daily",), "her_life_log"),
+            (("weekly", "monthly"), "her_reflection"),
+        ):
+            paths = [journal.path_for(c, target) for target in targets]
+            if "daily" in targets:
+                paths += sorted(
+                    (c.soul_dir / "archive").glob("Lifelog-*.md"), reverse=True
+                )
+            found = []
+            for path in paths:
+                if time.monotonic() > deadline:
+                    break
+                try:
+                    text = path.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                for block in re.split(r"(?m)^## ", text)[1:]:
+                    head, _, body = block.partition("\n")
+                    matched = _matched(body, words)
+                    if len(matched) < need:
+                        continue
+                    day = head.strip()[:10]
+                    found.append(
+                        (
+                            len(matched) + 0.05,
+                            {
+                                "source": f"{path.name}:{day}",
+                                "kind": kind,
+                                "matched": sorted(matched),
+                                "recorded_at": day,
+                                "excerpt": snippet(
+                                    re.sub(r"\s+", " ", body).strip(), words
+                                ),
+                            },
+                        )
+                    )
+            found.sort(
+                key=lambda x: str(x[1]["recorded_at"] or ""), reverse=True
+            )  # newest first on a tie
+            found.sort(key=lambda x: -x[0])
+            hits += found[:each]
+    except Exception:  # noqa: BLE001
+        pass
+    return hits
+
+
+def _indexed_archive_hits(c, words, deadline, skip_ids, limit=12, own=3):
+    """[(score, row)] from the whole conversation archive through its full-text index (companion_archive_index),
+    both sides: the human's words as before, the companion's own (at most `own`) marked as hers. A message the session
+    store already returned is skipped. None when the index cannot be used (no FTS5), so the old scan stands in.
+    """
+    try:
+        import companion_archive_index as index
+    except ImportError:
+        return None
+    if not index.available():
+        return None
+    try:  # read-only: the archive run keeps the index up to date (a context build writes nothing)
+        rows = index.search(c, words, limit=limit * 4)
+    except (sqlite3.Error, OSError):
+        return None
+    if rows is None:
+        return None
+    need = min(2, len(words))
+    hits, mine = [], 0
+    for row in rows:
+        if row["id"] and row["id"] in skip_ids:
+            continue
+        matched = _matched(row["text"], words)
+        if len(matched) < need:
+            continue
+        if row["who"] == "owner":
+            kind, bonus = "human_statement_requires_interpretation", 0.1
+        elif row["who"] == "companion" and mine < own:
+            kind, bonus = "companion_own_words", 0.0
+            mine += 1
+        else:
+            continue
+        hits.append(
+            (
+                len(matched) + bonus,
+                {
+                    "source": f"archive:{row['file']}:{row['line']}",
+                    "matched": sorted(matched),
+                    "recorded_at": row["at"],
+                    "kind": kind,
+                    "excerpt": snippet(row["text"], words),
+                },
+            )
+        )
+        if len(hits) >= limit:
+            break
+    return hits
+
+
 def search(c, query, limit=6, seconds=1.0, *, implicit=False, now=None):
     stop = stopwords(c)
     words = implicit_terms(c, query) if implicit else terms(query[:4000], stop)
@@ -269,7 +426,10 @@ def search(c, query, limit=6, seconds=1.0, *, implicit=False, now=None):
             "hypothetical, correction or negation is not proof an event happened. No matches "
             "cannot prove never. Never infer a count or a date from missing records. "
             "Active corrected facts take precedence over older quotes; historical statements may be outdated. "
-            "Relative dates belong to the quoted message's timestamp, not today."
+            "Relative dates belong to the quoted message's timestamp, not today. "
+            "companion_own_words are your own earlier words: what you said then, not facts about the human, "
+            "and possibly mistaken. relationship_moment, her_life_log and her_reflection are your own notes, "
+            "written then."
         ),
         "results": [],
         "warnings": [],
@@ -281,7 +441,11 @@ def search(c, query, limit=6, seconds=1.0, *, implicit=False, now=None):
     if seconds <= 0:
         out["warnings"].append("recall time budget exhausted")
         return out
-    if implicit:
+    from companion_self import active_index
+
+    # 3.64.0: the small index every ledger write keeps; without it (or stale) the ledger as before, within its bound
+    indexed = active_index(c.human_dir, now)
+    if implicit and indexed is None:
         try:
             if (c.human_dir / "facts.jsonl").stat().st_size > CALLBACK_FACT_BYTES:
                 out["warnings"].append(
@@ -294,7 +458,7 @@ def search(c, query, limit=6, seconds=1.0, *, implicit=False, now=None):
     seen = set()
     from companion_self import facts
 
-    active = facts(c.human_dir)
+    active = indexed[0] if indexed is not None else facts(c.human_dir)
     for fact in active:
         if time.monotonic() > deadline:
             break
@@ -390,11 +554,20 @@ def search(c, query, limit=6, seconds=1.0, *, implicit=False, now=None):
     # year, a lead to when something happened rather than proof of a detail. Three lines at most.
     if not implicit and time.monotonic() < deadline:
         candidates.extend(_chapter_hits(c, words, deadline)[:3])
-    retired_keys, retired_quotes, corrections_complete = _retired_evidence(
-        c, {fact["id"] for fact in active}, deadline
-    )
+    # 3.61.0: the moments she wrote down, her life log and her reflections, for an explicit question.
+    if not implicit and time.monotonic() < deadline:
+        candidates.extend(_life_hits(c, words, deadline))
+    if indexed is not None:
+        retired_keys, retired_quotes, corrections_complete = _retired_from(indexed[1])
+    else:
+        retired_keys, retired_quotes, corrections_complete = _retired_evidence(
+            c, {fact["id"] for fact in active}, deadline
+        )
     db = c.home / "state.db"
     searched_sessions = False
+    returned = (
+        set()
+    )  # the session store's message ids, so the archive does not repeat them
     if db.exists() and time.monotonic() < deadline:
         try:
             import companion_transcript as transcript
@@ -426,6 +599,7 @@ def search(c, query, limit=6, seconds=1.0, *, implicit=False, now=None):
                     "session search reached its candidate or time bound"
                 )
             for row in records:
+                returned.add(str(row.source_message))
                 text = row.content
                 retired = (
                     row.source_session,
@@ -468,9 +642,25 @@ def search(c, query, limit=6, seconds=1.0, *, implicit=False, now=None):
             out["warnings"].append(
                 "session lookup unavailable or over time budget; use session_search for a broader search"
             )
-    # Hermes's session store gone, moved or unreadable: the conversation archive in the vault (companion_archive)
-    # still holds every message, so an explicit question about the past still finds what they said.
-    if not searched_sessions and not implicit and time.monotonic() < deadline:
+    # 3.55.0: an explicit question searches the whole conversation archive (both sides) through its full-text index.
+    # Hermes's session store keeps a year and can be pruned by hand; the archive keeps every message.
+    indexed = None
+    if not implicit and time.monotonic() < deadline:
+        indexed = _indexed_archive_hits(c, words, deadline, returned)
+        if indexed is not None:
+            candidates.extend(indexed)
+            if indexed and not searched_sessions:
+                out["warnings"].append(
+                    "searched the conversation archive in the vault instead of the session store"
+                )
+    # Without the index (no FTS5): when Hermes's session store is gone, moved or unreadable, the old scan of the
+    # archive still finds what they said.
+    if (
+        indexed is None
+        and not searched_sessions
+        and not implicit
+        and time.monotonic() < deadline
+    ):
         found = _archive_hits(c, words, deadline)
         if found:
             out["warnings"].append(
@@ -478,6 +668,15 @@ def search(c, query, limit=6, seconds=1.0, *, implicit=False, now=None):
             )
         candidates.extend(found)
     ranked = sorted(candidates, key=lambda x: -x[0])
+    # 3.61.0: the same words more than once (a block repeated in several messages) take one place.
+    unique, seen_excerpts = [], set()
+    for item in ranked:
+        key = re.sub(r"\W+", " ", str(item[1].get("excerpt") or "")).strip().lower()
+        if key and key in seen_excerpts:
+            continue
+        seen_excerpts.add(key)
+        unique.append(item)
+    ranked = unique
     top = ranked[: min(max(limit, 1), 12)]
     if implicit:
         # His own words and the facts often outrank one of her archived notes on the same

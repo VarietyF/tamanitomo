@@ -181,6 +181,15 @@ def retire_moment(c, ident, reason, now):
     )
 
 
+MARKED = re.compile(r"\bremember this\b", re.I)
+
+
+def marked(row):
+    """A moment the human asked her to keep: "remember this" pressed on a watch or a wearable (the device bridge records
+    it so), or asked for in so many words, as its evidence says."""
+    return bool(MARKED.search(str(row.get("evidence") or "")))
+
+
 def moments(c, status="active", moment=None):
     latest = {}
     for row in slf._read(moments_path(c)):
@@ -198,6 +207,124 @@ def moments(c, status="active", moment=None):
     return rows
 
 
+# ---- his phrases ----------------------------------------------------------
+# Running jokes are recorded as moments, and almost none ever were: nothing showed
+# her that a phrase of his kept coming back. This counts the phrases the human used
+# on two or more days of the last fortnight, the latest in the last three days, and
+# offers a few once to the check-in, which is where a moment is kept. Never a pet name
+# (those are the soul's to govern), never one already kept or retired, and never one
+# that a standing rule of his mentions (a nickname he has said he dislikes).
+PHRASE_DAYS = 14
+PHRASE_FRESH_DAYS = 3
+PHRASE_SHOWN = 3
+PHRASE_MESSAGE_CHARS = 300
+FILLER = set(
+    """i'm you're don't it's that's can't won't i've i'll you'll we're they're haven't isn't
+didn't doesn't wasn't aren't i'd you'd we'll let's there's what's well alright okay ok sure
+sorry glad thank thanks feeling feel better ready maybe tonight today tomorrow little bit
+worry really just also kinda pretty much lot good great nice love morning night time know
+think want need make get got going said say see look take back right now still even yes
+yeah hey also day way thing things something anything everything should would could
+hope probably actually definitely""".split()
+)
+PET_NAMES = set(
+    """babe baby honey sweetie sweetheart darling dear bear kitten princess cutie hun
+sugar angel love lovely gorgeous beautiful handsome""".split()
+)
+MACHINE_WORDS = set(
+    """pendant watch firmware app apk install installed update server model token api
+code bug test build script error file files wifi phone laptop gpu cpu ram config
+settings setting restart reboot log logs version folder link url update updates
+plugin repo commit""".split()
+)
+
+
+def his_phrases(c, now=None, rows=None):
+    """[(phrase, [dates])] the human used on 2+ days lately, freshest first."""
+    from companion_recall import BASE_STOP
+
+    now = now or dt.datetime.now(_tz(c))
+    if rows is None:
+        import companion_thread
+
+        rows = companion_thread.since(
+            c, now - dt.timedelta(days=PHRASE_DAYS), now, limit=3000
+        )
+    days = {}
+    for row in rows or []:
+        text = str(row.get("text") or "")
+        if row.get("who") != "them" or len(text) > PHRASE_MESSAGE_CHARS:
+            continue
+        if re.search(r"https?://|[/\\]\w+[/\\]|`", text):
+            continue
+        at = row.get("at")
+        day = at.astimezone(_tz(c)).date() if hasattr(at, "astimezone") else None
+        if not day:
+            continue
+        tokens = re.findall(r"[a-z][a-z']*", text.casefold())
+        for n in (2, 3, 4):
+            for i in range(len(tokens) - n + 1):
+                gram = tokens[i : i + n]
+                if gram[0] in BASE_STOP or gram[-1] in BASE_STOP:
+                    continue
+                if any(t in PET_NAMES or t in MACHINE_WORDS for t in gram):
+                    continue
+                content = [
+                    t
+                    for t in gram
+                    if t not in BASE_STOP and t not in FILLER and len(t) > 2
+                ]
+                if len(content) < 2 and not (
+                    n >= 3 and any(len(t) >= 5 for t in content)
+                ):
+                    continue
+                days.setdefault(" ".join(gram), set()).add(day)
+    today = now.astimezone(_tz(c)).date()
+    kept = " ".join(
+        [str(r.get("text") or "") for r in moments(c, status=None)]
+        + [str(r.get("instruction") or "") for r in standing(c, status=None)]
+    ).casefold()
+    names = {
+        str(getattr(c, "agent", "")).casefold(),
+        str(getattr(c, "human", "")).casefold(),
+    }
+    found = []
+    for phrase, seen in days.items():
+        if len(seen) < 2 or (today - max(seen)).days > PHRASE_FRESH_DAYS:
+            continue
+        if phrase in kept or set(phrase.split()) <= names | BASE_STOP:
+            continue
+        found.append((phrase, sorted(seen)))
+    # The longest form of a phrase, not every piece of it.
+    found.sort(key=lambda p: (-len(p[1]), -len(p[0])))
+    out = []
+    for phrase, seen in found:
+        if any(phrase in longer for longer, _ in out):
+            continue
+        out.append((phrase, seen))
+    return out[:PHRASE_SHOWN]
+
+
+def phrases_line(c, now=None, rows=None):
+    """The check-in's offer of his phrases, or ''. Never raises."""
+    try:
+        found = his_phrases(c, now, rows)
+    except Exception:  # noqa: BLE001 -- a line, never the run
+        return ""
+    if not found:
+        return ""
+    shown = "; ".join(
+        f'"{phrase}" ({", ".join(d.strftime("%a %d %b") for d in seen[-3:])})'
+        for phrase, seen in found
+    )
+    return (
+        f"[Phrases {c.human} has used on more than one day lately: {shown}. If one has "
+        "become a bit between you, keep it once as a running joke (a `moment` entry, "
+        '"moment":"joke") so you can hand it back later. Pet names stay as your soul has '
+        f"them, and never keep one {c.human} has said {c.h_subj()} dislikes.]"
+    )
+
+
 # ---- rendering -----------------------------------------------------------
 LABELS = {
     "milestone": "Milestones",
@@ -209,21 +336,48 @@ LABELS = {
 }
 
 
+# How much of each rule the list carries, widest first: (the newest few, the rest). The
+# list was rendered oldest first and cut at its limit, so the rules he gave most
+# recently were the ones that never reached her: a chat turn saw 28 of 43 and a
+# scheduled run only the oldest one.
+STANDING_CAPS = ((400, 400), (240, 160), (200, 100), (160, 70), (120, 50))
+STANDING_NEWEST = 5
+
+
+def _cut(value, limit):
+    value = " ".join(str(value or "").split())
+    if len(value) <= limit:
+        return value
+    return value[: max(1, limit - 1)].rsplit(" ", 1)[0].rstrip(",;:—- ") + "…"
+
+
 def render_standing(c, limit=2000):
-    rows = standing(c)
+    """His standing rules, newest first. Each is shortened before any is left out;
+    when even the shortest forms do not fit, the newest are kept and the rest are
+    counted, never dropped silently."""
+    rows = list(reversed(standing(c)))
     if not rows:
         return ""
-    lines = [
-        f'{r["instruction"]}' + (f" ({r['scope']})" if r.get("scope") else "")
-        for r in rows
-    ]
-    out = "\n".join("- " + line for line in lines)
-    return (
-        out
-        if len(out) <= limit
-        else out[:limit].rsplit("\n", 1)[0]
-        + f"\n[+{len(rows)} in total — companion_notes.py standing]"
-    )
+
+    def line(r, cap):
+        scope = f" ({_cut(r['scope'], 40)})" if r.get("scope") else ""
+        return "- " + _cut(r["instruction"], cap) + scope
+
+    for newest, rest in STANDING_CAPS:
+        out = "\n".join(
+            line(r, newest if i < STANDING_NEWEST else rest) for i, r in enumerate(rows)
+        )
+        if len(out) <= limit:
+            return out
+    newest, rest = STANDING_CAPS[-1]
+    lines = []
+    for i, r in enumerate(rows):
+        more = f"\n[+{len(rows) - i} more, older — companion_notes.py standing]"
+        candidate = line(r, newest if i < STANDING_NEWEST else rest)
+        if len("\n".join([*lines, candidate])) + len(more) > limit and lines:
+            return "\n".join(lines) + more
+        lines.append(candidate)
+    return "\n".join(lines)
 
 
 def render_relationship(c, limit=2000, *, query="", now=None):

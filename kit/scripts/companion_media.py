@@ -20,8 +20,20 @@ import uuid
 import companion_config as cc
 from companion_platform import atomic_write, file_lock
 
-PARTS = ("quality", "identity", "wardrobe", "scene", "pose", "feeling", "lighting", "camera")
+PARTS = (
+    "quality",
+    "identity",
+    "wardrobe",
+    "scene",
+    "pose",
+    "feeling",
+    "lighting",
+    "camera",
+)
 CATEGORIES = ("portrait", "anime", "realistic", "landscape", "other")
+# Routes: a preset per category, and one for intimate renders, which may want a different look from everyday ones.
+# Unset, an intimate render follows its category as before.
+ROUTES = CATEGORIES + ("intimate",)
 CONFIG = "companion-images.json"
 
 # Negatives that hold on every render, in every lane, at every relationship
@@ -253,7 +265,7 @@ def photo_standing(c, state=None):
 def load(c):
     path = c.home / CONFIG
     if path.exists():
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     return {
         "version": 1,
         "identity_override": None,
@@ -370,6 +382,8 @@ def hermes_bridge(c, command, payload=None):
         capture_output=True,
         text=True,
         timeout=timeout,
+        encoding="utf-8",
+        errors="replace",
     )
     try:
         reply = json.loads(
@@ -611,7 +625,7 @@ def validate(data):
             raise ValueError("CFG must be 0–50")
     routes = data.get("routes", {})
     if not isinstance(routes, dict) or any(
-        k not in CATEGORIES or v not in ids for k, v in routes.items()
+        k not in ROUTES or v not in ids for k, v in routes.items()
     ):
         raise ValueError("Category routes must reference saved presets")
     if data.get("default_preset") and data["default_preset"] not in ids:
@@ -632,7 +646,7 @@ def save(c, data, expected):
                 c.home
                 / "companion-config-backups"
                 / ("images-" + uuid.uuid4().hex + ".json"),
-                path.read_text(),
+                path.read_text(encoding="utf-8"),
             )
         atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False))
 
@@ -745,6 +759,7 @@ def compile(
     else:
         ident = (
             preset_id
+            or (data.get("routes", {}).get("intimate") if intimate else "")
             or data.get("routes", {}).get(category)
             or data.get("default_preset")
         )
@@ -802,8 +817,8 @@ def compile(
     # Filled in first, it dressed every picture from that workflow in the same
     # outfit, over whatever she had on.
     # An intimate render is of her undressed, so the record's outfit stands even when
-    # it is nothing at all: the empty box used to take the preset's, and a timeline
-    # capture of her bath came back in a tee.
+    # it is nothing at all: the empty box used to take the preset's, so an intimate
+    # capture came back in the preset's clothes.
     if recorded.get("wardrobe") or intimate:
         parts["wardrobe"] = recorded.get("wardrobe", "")
     if recorded.get("pose"):
@@ -910,7 +925,11 @@ def compile(
             if node.get("class_type") == "AUSBOSS_NODES_LoraLoader":
                 raw_loras = node.get("inputs", {}).get("loras", "[]")
                 try:
-                    loras_list = json.loads(raw_loras) if isinstance(raw_loras, str) else raw_loras
+                    loras_list = (
+                        json.loads(raw_loras)
+                        if isinstance(raw_loras, str)
+                        else raw_loras
+                    )
                     changed = False
                     for item in loras_list:
                         lname = item.get("name", "").lower()
@@ -1054,7 +1073,9 @@ def generate(
             )
             + " Trying one clothed replacement; keeping the blurred original."
         )
-        original = json.loads(held.path.with_suffix(".json").read_text())
+        original = json.loads(
+            held.path.with_suffix(".json").read_text(encoding="utf-8")
+        )
         retry = dict(overrides or {})
         retry["scene"] = (
             original.get("parts", {}).get("scene", "")
@@ -1156,6 +1177,16 @@ def prune_scratch(c, now=None, max_age_hours=6):
         except OSError:
             pass
     return removed
+
+
+def prompt_payload(graph, client_id, waiting=False):
+    """ComfyUI's /prompt body. A render someone is waiting for (an intimate one, in the middle of an exchange) says so in
+    extra_data, which ComfyUI ignores: a switch in front of several machines can then keep it off the slowest one.
+    """
+    body = {"prompt": graph, "client_id": client_id}
+    if waiting:
+        body["extra_data"] = {"tamanitomo": {"waiting": True}}
+    return body
 
 
 def _comfy_progress(base, client_id, ident, report):
@@ -1324,7 +1355,7 @@ def _generate(
             graph[str(node)]["inputs"][field] = uploaded["name"]
         client_id = uuid.uuid4().hex
         queued = request_json(
-            base + "/prompt", {"prompt": graph, "client_id": client_id}
+            base + "/prompt", prompt_payload(graph, client_id, result["intimate"])
         )
         if queued.get("node_errors"):
             raise ValueError(
@@ -1469,8 +1500,7 @@ def _generate(
     os.environ.pop("VIRTUAL_ENV", None)
     _current_py = f"python{sys.version_info.major}.{sys.version_info.minor}"
     sys.path = [
-        p for p in sys.path
-        if not ("site-packages" in p and _current_py not in p)
+        p for p in sys.path if not ("site-packages" in p and _current_py not in p)
     ]
     import io
     from PIL import Image
@@ -1502,6 +1532,7 @@ def _generate(
                 "parts": result["parts"],
                 "preset": p["name"],
                 "seed": result["seed"],
+                "intimate": bool(result["intimate"]),
             },
             indent=2,
         ),
@@ -1530,6 +1561,8 @@ def _generate(
             "rendered_with": generation,
             "active_prompt_type": active_type,
             "prompts": result["prompts"],
+            # an intimate render goes to the chat only, never to what they wear (companion_dispatch.private_photo)
+            "intimate": bool(result["intimate"]),
         },
     )
     if review.preferences(c)["review_before_delivery"]:

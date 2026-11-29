@@ -1,8 +1,7 @@
 """Photos she sent from her routines are in her conversation context, not just their captions.
 
-A photo sent through the outbox reached the conversation as its caption alone. Complimented
-on it, she asked whether a photo had arrived at all and said she would not take credit for
-something she never sent.
+A photo sent through the outbox reached the conversation as its caption alone. Mentioned
+later, it could leave her doubting that she had sent anything at all.
 """
 
 import datetime as dt
@@ -45,7 +44,7 @@ class SentPhotoTests(unittest.TestCase):
         (images / f"{PHOTO}.png").write_bytes(b"png")
         scene = {"text": "Coffee at the kitchen table, hair still damp from the rain."}
         (captures / f"{PHOTO}.json").write_text(
-            json.dumps({"id": PHOTO, "scene": scene})
+            json.dumps({"id": PHOTO, "scene": scene}), encoding="utf-8"
         )
         entry = outbox.queue(
             self.c,

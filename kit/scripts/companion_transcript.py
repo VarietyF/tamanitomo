@@ -30,7 +30,9 @@ LOCAL_SOURCES = ("cli", "desktop", "tui", "oneshot")
 # so they are not read at all: scheduled runs are nineteen sessions in twenty, and
 # paging through them 200 rows at a time to find the conversation made the chat
 # feed take most of a second on every load.
-OWNER_SOURCES = LOCAL_SOURCES + ("telegram",)
+OWNER_SOURCES = LOCAL_SOURCES + ("telegram", "matrix")
+# A Matrix user ID ("@robin:example.org", a port allowed): the owner's own, from the owner file or MATRIX_ALLOWED_USERS.
+MATRIX_ID = re.compile(r"@[a-z0-9._=/+-]+:[A-Za-z0-9.-]+(?::\d{1,5})?")
 # Hermes's API server. Any client holding the API key can open a conversation there (a
 # script, a shared front end), so none is the owner's by default. A conversation the
 # owner names in companion.json (`owner_api_conversations`, name -> what to call the
@@ -92,6 +94,23 @@ class OwnerBinding:
     origin: str = "none"
     # (conversation name, what to call it) for each owner API conversation.
     api: tuple[tuple[str, str], ...] = ()
+    # Session ids the owner reviewed and named as theirs (companion.json owner_legacy_sessions): conversations from
+    # before Hermes recorded a chat's type or the sender's platform id, or from a channel no longer used (3.53.0).
+    legacy: tuple[str, ...] = ()
+    # The owner's Matrix user IDs (3.62.0): a Matrix direct chat with one of them is theirs, like a Telegram DM.
+    matrix: tuple[str, ...] = ()
+
+
+def _matrix_ids(values):
+    return tuple(
+        sorted(
+            {
+                str(v).strip()
+                for v in values or []
+                if MATRIX_ID.fullmatch(str(v).strip())
+            }
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -105,6 +124,8 @@ class Record:
     # What to call the place: an "api" record's ("the game"), or a "workspace" record's
     # when the client holding that conversation named it; "" for every other record.
     channel: str = ""
+    # From a session the owner named in owner_legacy_sessions (kept as such in the archive).
+    legacy: bool = False
 
 
 def api_conversations(c):
@@ -170,7 +191,12 @@ def api_sessions(c, binding):
 def owner_binding(c):
     binding = _channel_binding(c)
     named = api_conversations(c)
-    return replace(binding, api=named) if named else binding
+    if named:
+        binding = replace(binding, api=named)
+    legacy = tuple(
+        sorted({str(s) for s in (getattr(c, "owner_legacy_sessions", None) or []) if s})
+    )
+    return replace(binding, legacy=legacy) if legacy else binding
 
 
 def _channel_binding(c):
@@ -192,6 +218,7 @@ def _channel_binding(c):
                 bool(data.get("terminal", True)),
                 ids,
                 "owner-file",
+                matrix=_matrix_ids(data.get("matrix", [])),
             )
         except (OSError, ValueError, TypeError, AttributeError) as exc:
             raise SourceUnavailable(
@@ -209,9 +236,40 @@ def _channel_binding(c):
         for value in str(users).replace('"', "").replace("'", "").strip("[]").split(",")
         if value.strip()
     ]
+    # 3.62.0: a single allowed Matrix user is the owner's Matrix ID, as a single Telegram id is theirs.
+    matrix_users = (
+        _env_values(c.home).get("MATRIX_ALLOWED_USERS")
+        or _env_values(c.hermes_root).get("MATRIX_ALLOWED_USERS")
+        or ""
+    )
+    listed = [
+        v.strip()
+        for v in str(matrix_users)
+        .replace('"', "")
+        .replace("'", "")
+        .strip("[]")
+        .split(",")
+        if v.strip()
+    ]
+    matrix = _matrix_ids(listed) if len(listed) == 1 else ()
     if len(ids) == 1 and ids[0].lstrip("-").isdigit():
-        return OwnerBinding(telegram=(ids[0],), origin="telegram-allowlist-single")
+        return OwnerBinding(
+            telegram=(ids[0],), origin="telegram-allowlist-single", matrix=matrix
+        )
+    if matrix:
+        return OwnerBinding(origin="matrix-allowlist-single", matrix=matrix)
     return OwnerBinding(origin="none" if not ids else "telegram-allowlist-ambiguous")
+
+
+LEGACY_KINDS = {"telegram": "telegram", "discord": "discord"}
+# A voice note's transcript is the owner's own words, whatever wrapper it came in.
+_LEGACY_SPOKEN = ("[the user sent a voice",)
+
+
+def legacy_system_line(content):
+    """True for a bracket-led line the system put in a conversation (not the owner's words)."""
+    text = str(content or "").lstrip()
+    return text.startswith("[") and not text.lower().startswith(_LEGACY_SPOKEN)
 
 
 def session_kind(row, binding, workspace, api=None):
@@ -220,6 +278,10 @@ def session_kind(row, binding, workspace, api=None):
     """
     source = str(row.get("source") or "").lower()
     chat_id = str(row.get("chat_id") or "")
+    if binding.legacy and str(row.get("session_id") or "") in binding.legacy:
+        # The owner reviewed this session and named it theirs (owner_legacy_sessions): it predates the fields the
+        # checks below need (a chat type, a sender's platform id) or comes from a channel no longer read (3.53.0).
+        return LEGACY_KINDS.get(source, source or "legacy"), ""
     if source == API_SOURCE:
         known = str(row.get("session_id") or "") in (api or {})
         declared = str(row.get("session_key") or "").strip()
@@ -256,6 +318,12 @@ def session_kind(row, binding, workspace, api=None):
         if user not in binding.telegram:
             return None, "unknown_participant"
         return "telegram", ""
+    if source == "matrix":  # 3.62.0: a direct chat with the owner's own Matrix ID
+        if str(row.get("chat_type") or "").lower() != "dm":
+            return None, "group_or_channel"
+        if str(row.get("user_id") or "") not in binding.matrix:
+            return None, "unknown_participant"
+        return "matrix", ""
     return None, "unverified_source:" + (source or "none")
 
 
@@ -492,9 +560,14 @@ class Transcript:
             )
         accepted = OWNER_SOURCES + ((API_SOURCE,) if self.binding.api else ())
         sources = ",".join(f"'{name}'" for name in accepted)
+        # The owner's reviewed legacy sessions are read whatever their source (validated ids: no quoting needed).
+        legacy = ",".join(f"'{ident}'" for ident in self.binding.legacy)
+        where = f"s.source IN ({sources})" + (
+            f" OR s.id IN ({legacy})" if legacy else ""
+        )
         return (
             f"SELECT {','.join(fields)} FROM messages m JOIN sessions s ON s.id=m.session_id "
-            f"WHERE {self.scope} AND s.source IN ({sources})"
+            f"WHERE {self.scope} AND ({where})"
         )
 
     def _record(self, row):
@@ -509,8 +582,18 @@ class Transcript:
                 row["role"] == "user"
                 and kind == "telegram"
                 and not row["platform_message_id"]
+                and str(row["session_id"]) not in self.binding.legacy
             ):
                 reason = "unverified_sender"
+            elif (
+                row["role"] == "user"
+                and str(row["session_id"]) in self.binding.legacy
+                and not row["platform_message_id"]
+                and legacy_system_line(row["content"])
+            ):
+                # In a legacy session a "user" line with no sender id that opens with a bracketed marker is the
+                # system's (a compaction summary, a note, a task list), never the owner's words.
+                reason = "legacy_system_line"
             elif row["role"] == "assistant" and silent(row["content"]):
                 reason = "silent"
             elif (
@@ -551,6 +634,7 @@ class Transcript:
                 if kind in ("api", "workspace")
                 else ""
             ),
+            str(row["session_id"]) in self.binding.legacy,
         )
 
     def forward(self, after_stamp, after_id, end_stamp, end_inclusive=True):

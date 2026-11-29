@@ -196,6 +196,8 @@ def cmd_doctor(args):
                     "COMPANION_HOME": str(c.home),
                     "COMPANION_MEMORY_READ_ONLY": "1",
                 },
+                encoding="utf-8",
+                errors="replace",
             )
             if r.returncode:
                 raise ValueError(f"hook exited {r.returncode}: {r.stderr[:200]}")
@@ -275,7 +277,12 @@ def cmd_doctor(args):
                 and spill.get("enabled", True) is not False
             ):
                 limit = int(spill.get("max_chars") or 10_000)
-                if limit < cap + c.injection_cap + SPILL_MARGIN:
+                if (
+                    limit
+                    < cap
+                    + max(c.injection_cap, c.conversation_injection_cap)
+                    + SPILL_MARGIN
+                ):
                     print(
                         f"  ! hooks.output_spill.max_chars is {limit:,}: the first turn of a session would "
                         "be spilled to disk instead of read. Run companion repair"

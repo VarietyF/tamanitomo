@@ -68,7 +68,10 @@ def test_weather_advice_missing_or_corrupt(companion):
     assert lifestyle.weather_advice(companion) == ""
 
 
-def test_ambient_context_priority_is_seven():
+def test_ambient_context_priority_and_budget_fit_conversation_mode():
     import inspect
+
     src = inspect.getsource(context)
-    assert '(7, "[Ambient context]\\n"' in src
+    assert "0 if in_conversation else 1" in src
+    assert 'max(b["ambient"], 6000)' in src
+    assert 'max(350, b["ambient"])' in src

@@ -122,6 +122,13 @@ HERMES_CONTEXT_FILE_CEILING = 500_000
 INJECTION_FRACTION = 0.03
 INJECTION_MIN = 1_200
 INJECTION_MAX = 9_000
+# A conversation is different (3.52.0): its snapshot is sent once, on the first turn, and later
+# turns re-read it from the cache and add only what changed, so it may carry everything the
+# window comfortably holds. Tamanitomo means "friend's soul": in a conversation she should have
+# all of herself, not the 9,000 characters a scheduled run gets. Scheduled runs keep the cap
+# above (each is one turn, sent whole every time).
+CONVERSATION_INJECTION_FRACTION = 0.08
+CONVERSATION_INJECTION_MAX = 80_000
 # What is known about the human is the point of the product, so it does not compete with
 # the other sections for their share: it gets a reserve of its own on top of the cap, sized
 # from the window (2% of it, in characters, up to 60,000). A 9,000-character cap once left
@@ -210,8 +217,14 @@ def soul_cap(context_tokens: int) -> int:
     )
 
 
-def injection_cap(context_tokens: int) -> int:
-    """Chars the per-turn continuity injection may occupy."""
+def injection_cap(context_tokens: int, conversation: bool = False) -> int:
+    """Chars the per-turn continuity injection may occupy (a conversation's is larger)."""
+    if conversation:
+        return _clamp(
+            context_tokens * HERMES_CHARS_PER_TOKEN * CONVERSATION_INJECTION_FRACTION,
+            INJECTION_MIN,
+            CONVERSATION_INJECTION_MAX,
+        )
     return _clamp(
         context_tokens * HERMES_CHARS_PER_TOKEN * INJECTION_FRACTION,
         INJECTION_MIN,
@@ -353,6 +366,11 @@ class Companion:
     # Minimum spacing in minutes between unprompted messages, enforced by
     # companion_dispatch. 0 disables spacing cooldown.
     outreach_spacing_minutes: int = 90
+    # Where her own messages go when they name no channel (her outbox, the outreach command, a
+    # photo kept off a watch, a "chat" alert, a watch-along reaction to the chat): a Hermes
+    # delivery platform such as telegram or matrix, which reaches that platform's home channel,
+    # or platform:chat_id (3.67.3).
+    outreach_target: str = "telegram"
     # Where the human lives, in whatever form a weather service understands
     # ("Raleigh, NC"). Empty means the weather and daylight sensors stay silent
     # rather than guessing a location.
@@ -361,6 +379,14 @@ class Companion:
     # sleep window is a description of a person's night, not a gate that should
     # ignore them being visibly awake.
     sleep_grace_minutes: int = 45
+    # Her bedtime gives way to the human's company: the wind-down that puts her to bed looks again every hour until
+    # the small hours while they are still talking to her, so she goes to bed after they do and sleeps in after a
+    # late night. Off: she goes to bed at the start of her quiet hours, as before.
+    stay_up: bool = True
+    # Where the human has been (a phone or wearable writing where.json / outings.json): "gentle" notices it lightly
+    # and never questions it; "eager" asks how it went, wonders, wants to see the places, and brings it up hours
+    # later. Eager is for someone who wants the asking: it helps them remember to share their day.
+    follow_ups: str = "gentle"
     # Per-content-type permission for unprompted sends: yes | ask | no.
     # "ask" means the companion may offer, never attach unasked.
     content_permissions: dict = dataclasses.field(default_factory=dict)
@@ -390,6 +416,12 @@ class Companion:
     timeline_budget_gb: float = 2.0
     # Computed relationship indicators, enabled by default and user-switchable.
     bars: bool = True
+    # The grain under her days (companion_grain): a mood with a reason or none, and
+    # how a session of something went. Rare and seeded; off turns it all off.
+    grain: bool = True
+    # A low two or three days about every 28 (lower energy, a little short-tempered,
+    # wanting comfort), seeded from this config. Off unless switched on.
+    mood_cycle: bool = False
     relationship_progression: str = "subtle"
     relationship_pace: str = "natural"
     # Whether adult imagery is permitted, which is a separate question from whether
@@ -455,13 +487,30 @@ class Companion:
     watchalong_reach: list = dataclasses.field(
         default_factory=lambda: ["last", "watch"]
     )
+    # Ambient sense files (their names without .md, e.g. a wearable's state with the human's
+    # heart rate) that get a short slot of their own in every turn's context instead of a share
+    # of the ambient section, which is the first thing dropped when the context is full.
+    ambient_pinned: list = dataclasses.field(default_factory=list)
+    # Session ids (from Hermes's state.db) the owner has looked at and names as their own conversations with the
+    # companion, from before Hermes recorded a chat's type or the sender's id (or from a channel no longer used): the
+    # archive, recall and chapters accept them, and `companion_archive.py backfill` copies them in (3.53.0).
+    owner_legacy_sessions: list = dataclasses.field(default_factory=list)
     watchalong_scope: str = "anything"
+    # While she follows along she keeps the story, a short note every two minutes on her
+    # background model. watchalong_sight adds a few frames of each stretch to its note (keyframes
+    # behind the playhead, read from the server, sent to that model, deleted once the note is
+    # written), so a fight or a kiss with no words in it is something she saw too.
+    watchalong_sight: bool = False
     # A bridge to the human's own devices for her short messages (a buzz on the watch, a
     # line on something they wear): POST {text, kind: tap|message|nudge, surface: auto |
     # watch | wearable | both, id} with a bearer
     # token read from device_bridge_token_file, so no secret sits in this file.
     device_bridge_url: str = ""
     device_bridge_token_file: str = ""
+    # Her photos to what they wear, while they wear it (the bridge says whether it took one: surface
+    # "wearable-worn"), and then never to the chat: shown once there and gone. Not worn, not online, or no
+    # bridge: the chat, as always.
+    wearable_photos: bool = False
     # Which sensors this profile has switched on, by name.
     sensors: list = dataclasses.field(default_factory=list)
     # Per-job model choices, written by `tamanitomo models`. Empty means "whatever
@@ -471,6 +520,24 @@ class Companion:
     models: dict = dataclasses.field(default_factory=dict)
 
     def __post_init__(self):
+        target = str(self.outreach_target or "").strip()
+        if target:
+            platform = target.split(":", 1)[0]
+            try:
+                from companion_outbox import PLATFORMS
+            except (
+                ImportError
+            ):  # the kit's scripts are not importable here: the shape alone
+                PLATFORMS = (platform,)
+            if (
+                len(target) > 80
+                or not re.fullmatch(r"[a-z][a-z0-9_]{1,19}(:\S{1,60})?", target)
+                or platform not in PLATFORMS
+            ):
+                raise ValueError(
+                    'outreach_target must be a chat platform such as "telegram" or "matrix",'
+                    " or platform:chat_id"
+                )
         if self.relationship_progression not in ("off", "subtle", "milestones"):
             raise ValueError(
                 "relationship_progression must be off, subtle, or milestones"
@@ -508,6 +575,10 @@ class Companion:
                 "owner_api_conversations must map API conversation names (up to 256 "
                 "characters) to what to call each place (up to 60 characters)"
             )
+        if not isinstance(self.wearable_photos, bool):
+            raise ValueError("wearable_photos must be true or false")
+        if not isinstance(self.watchalong_sight, bool):
+            raise ValueError("watchalong_sight must be true or false")
         if not isinstance(self.local_web_reader, bool):
             raise ValueError("local_web_reader must be true or false")
         if self.alerts not in ("app", "chat"):
@@ -587,13 +658,37 @@ class Companion:
             not isinstance(reach, list)
             or len(reach) > 5
             or any(
-                r not in ("last", "watch", "wearable", "telegram", "screen")
+                r not in ("last", "watch", "wearable", "telegram", "matrix", "screen")
                 for r in reach
             )
             or len(set(reach)) != len(reach)
         ):
             raise ValueError(
                 "watchalong_reach must list last, watch, wearable, telegram or screen, each once"
+            )
+        legacy = self.owner_legacy_sessions
+        if (
+            not isinstance(legacy, list)
+            or len(legacy) > 500
+            or any(
+                not isinstance(n, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", n)
+                for n in legacy
+            )
+        ):
+            raise ValueError(
+                "owner_legacy_sessions must list session ids (letters, digits, _ . : -)"
+            )
+        pinned = self.ambient_pinned
+        if (
+            not isinstance(pinned, list)
+            or len(pinned) > 4
+            or any(
+                not isinstance(n, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", n)
+                for n in pinned
+            )
+        ):
+            raise ValueError(
+                "ambient_pinned must list up to 4 ambient file names (letters, digits, - or _)"
             )
         if self.watchalong_scope not in ("anything", "together"):
             raise ValueError('watchalong_scope must be "anything" or "together"')
@@ -635,6 +730,10 @@ class Companion:
             or not 0 <= self.sleep_grace_minutes <= 240
         ):
             raise ValueError("sleep_grace_minutes must be between 0 and 240")
+        if not isinstance(self.stay_up, bool):
+            raise ValueError("stay_up must be true or false")
+        if self.follow_ups not in ("gentle", "eager"):
+            raise ValueError("follow_ups must be gentle or eager")
         if not isinstance(self.adaptive_quiet, bool):
             raise ValueError("adaptive_quiet must be true or false")
         if not isinstance(self.content_permissions, dict):
@@ -687,6 +786,9 @@ class Companion:
             raise ValueError("Schedule offset must be between 0 and 14 minutes")
         if not isinstance(self.bars, bool):
             raise ValueError("bars must be true or false")
+        for name in ("grain", "mood_cycle"):
+            if not isinstance(getattr(self, name), bool):
+                raise ValueError(f"{name} must be true or false")
         if (
             isinstance(self.timeline_budget_gb, bool)
             or not isinstance(self.timeline_budget_gb, (int, float))
@@ -1025,6 +1127,15 @@ class Companion:
         )
 
     @property
+    def conversation_injection_cap(self) -> int:
+        """injection_cap for a conversation turn (the largest the hook ever writes)."""
+        return (
+            injection_cap(self.context_tokens, conversation=True)
+            + facts_reserve(self.context_tokens)
+            + self.conversation_cap
+        )
+
+    @property
     def conversation_cap(self) -> int:
         """Chars for recent messages from the human's other conversations."""
         if not self.conversation_handoff:
@@ -1036,7 +1147,7 @@ class Companion:
         """Small windows get a condensed rules block instead of losing sections."""
         return self.tier in ("tiny", "small")
 
-    def budgets(self, scale: float = 1.0) -> dict:
+    def budgets(self, scale: float = 1.0, in_conversation: bool = False) -> dict:
         """Chars per injected section, scaled to the window. Rules and the lookup
         tail are reserved first and never sacrificed. On a small window whole
         sections are dropped (set to 0) in reverse priority order, because a
@@ -1048,7 +1159,10 @@ class Companion:
         tail = 260 if self.compact else 620
         reserve = int(facts_reserve(self.context_tokens) * scale)
         conversation = int(self.conversation_cap * scale)
-        total = int(self.injection_cap * scale)
+        total = int(
+            (self.conversation_injection_cap if in_conversation else self.injection_cap)
+            * scale
+        )
         free = max(0, total - reserve - conversation - rules - tail)
         keep = [
             k for i, k in enumerate(_PRIORITY) if (i + 1) * _MIN_USEFUL <= free
@@ -1229,9 +1343,6 @@ def _slug(name: str) -> str:
 # accepts. The constructor stays strict — someone passing nonsense should hear
 # about it — but a stored config is our own past output, and refusing to read it
 # would take the agent's identity, hook and jobs down with it.
-LEGACY_PRONOUNS = ("it",)
-
-
 def migrate(kwargs: dict) -> dict:
     """Corrections applied when reading a config an older kit wrote. An
     unsupported pronoun set falls back to that field's current default rather

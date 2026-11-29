@@ -74,6 +74,7 @@ def review(payload):
     import io
     import os
     from pathlib import Path
+
     try:
         import yaml
     except ImportError:
@@ -82,7 +83,11 @@ def review(payload):
     from agent.auxiliary_client import resolve_provider_client
 
     cfg = (
-        yaml.safe_load((Path(os.environ["HERMES_HOME"]) / "config.yaml").read_text())
+        yaml.safe_load(
+            (Path(os.environ["HERMES_HOME"]) / "config.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
         or {}
     )
     aux = cfg.get("auxiliary", {})
@@ -130,7 +135,8 @@ def review(payload):
                 ],
             }
         ],
-        max_tokens=400,
+        # a thinking model spends part of this before it answers; 400 could end it mid-JSON
+        max_tokens=2000,
         timeout=90,
     )
     text = reply.choices[0].message.content

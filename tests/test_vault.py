@@ -48,7 +48,11 @@ class VaultHistoryTests(unittest.TestCase):
         self.assertTrue(first["created"])
         self.assertFalse(second["created"])
         remotes = subprocess.run(
-            ["git", "-C", str(self.c.vault), "remote"], capture_output=True, text=True
+            ["git", "-C", str(self.c.vault), "remote"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         self.assertEqual(remotes.stdout.strip(), "")
 
@@ -56,6 +60,37 @@ class VaultHistoryTests(unittest.TestCase):
         vault.init(self.c)
         self.file.write_text("first", encoding="utf-8")
         self.assertTrue(vault.commit(self.c)["committed"])
+        self.assertEqual(vault.commit(self.c)["reason"], "nothing changed")
+
+    def test_hermes_memory_is_kept_in_the_vault_history(self):
+        # 3.53.0: USER.md/MEMORY.md live outside the vault; an entry a model removed used to
+        # survive only in backups. The commit job mirrors them in, so every version is kept.
+        mem = self.c.home / "memories"
+        mem.mkdir(parents=True, exist_ok=True)
+        (mem / "USER.md").write_text("Alex likes tea.", encoding="utf-8")
+        vault.init(self.c)
+        self.assertTrue(vault.commit(self.c)["committed"])
+        live = self.c.soul_dir / "memory-archive" / "live" / "USER.md"
+        self.assertEqual(live.read_text(encoding="utf-8"), "Alex likes tea.")
+        (mem / "USER.md").write_text("Alex likes coffee now.", encoding="utf-8")
+        self.assertTrue(vault.commit(self.c)["committed"])
+        log = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(self.c.vault),
+                "log",
+                "-p",
+                "--",
+                str(live.relative_to(self.c.vault)),
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        ).stdout
+        self.assertIn("Alex likes tea.", log)
+        self.assertIn("Alex likes coffee now.", log)
         self.assertEqual(vault.commit(self.c)["reason"], "nothing changed")
 
     def test_an_old_version_comes_back_beside_the_file_not_over_it(self):

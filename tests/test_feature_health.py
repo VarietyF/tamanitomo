@@ -43,7 +43,11 @@ def images(c, endpoint, provider="comfyui"):
                 "version": 1,
                 "presets": [
                     {"id": "look", "provider": provider, "endpoint": endpoint},
-                    {"id": "unused", "provider": "comfyui", "endpoint": "http://spare:8188"},
+                    {
+                        "id": "unused",
+                        "provider": "comfyui",
+                        "endpoint": "http://spare:8188",
+                    },
                 ],
                 "routes": {"portrait": "look"},
                 "default_preset": "look",
@@ -132,10 +136,14 @@ def test_nothing_to_report_is_not_broken(companion, monkeypatch):
     assert sensors.broken_senses(companion) == {}
 
 
-def test_a_sense_broken_for_hours_is_a_problem_and_a_blip_is_not(companion, monkeypatch):
+def test_a_sense_broken_for_hours_is_a_problem_and_a_blip_is_not(
+    companion, monkeypatch
+):
     companion.sensors = ["weather", "music"]
     monkeypatch.setattr(
-        sensors, "music", lambda c, now: (None, sensors.Broken("sign-in stopped working"))
+        sensors,
+        "music",
+        lambda c, now: (None, sensors.Broken("sign-in stopped working")),
     )
     sensors.run_one(companion, "music", NOW)
     assert watch.check_senses(companion, NOW + dt.timedelta(hours=1)) == []
@@ -163,9 +171,17 @@ def outbox(c, *rows):
     for n, (status, hours_ago, detail) in enumerate(rows):
         at = (NOW - dt.timedelta(hours=hours_ago)).isoformat()
         ident = f"msg-{n}"
-        lines.append({"id": ident, "kind": "outbox", "status": "queued", "queued_at": at})
         lines.append(
-            {"id": ident, "kind": "outbox_update", "status": status, "detail": detail, "at": at}
+            {"id": ident, "kind": "outbox", "status": "queued", "queued_at": at}
+        )
+        lines.append(
+            {
+                "id": ident,
+                "kind": "outbox_update",
+                "status": status,
+                "detail": detail,
+                "at": at,
+            }
         )
     path.write_text("".join(json.dumps(r) + "\n" for r in lines), encoding="utf-8")
 
@@ -184,7 +200,11 @@ def test_a_failure_followed_by_a_delivery_is_not(companion):
 def test_one_unconfirmed_photo_is_not_a_problem_but_two_are(companion):
     outbox(companion, ("unknown", 1, "upload timed out"))
     assert watch.check_delivery(companion, NOW) == []
-    outbox(companion, ("unknown", 2, "upload timed out"), ("unknown", 1, "upload timed out"))
+    outbox(
+        companion,
+        ("unknown", 2, "upload timed out"),
+        ("unknown", 1, "upload timed out"),
+    )
     assert len(watch.check_delivery(companion, NOW)) == 1
 
 
@@ -207,3 +227,43 @@ def test_the_autonomy_prompt_lets_a_find_be_shared():
     assert "do not turn them into outreach" not in text
     assert "telling {{HUMAN}} what you found" in text
     assert "not why you did not write to {{HUMAN}}" in text
+
+
+def _spotify(monkeypatch, played_at):
+    monkeypatch.setattr(sensors, "_spotify_state", lambda c: {"client_id": "x"})
+    monkeypatch.setattr(sensors, "_spotify_token", lambda c, st: "token")
+
+    def get(url, token):
+        if "currently-playing" in url:
+            return None
+        return {
+            "items": [
+                {
+                    "played_at": played_at,
+                    "track": {
+                        "name": "Harbour Lights",
+                        "artists": [{"name": "The Gulls"}],
+                    },
+                }
+            ]
+        }
+
+    monkeypatch.setattr(sensors, "_spotify_get", get)
+
+
+def test_a_track_from_this_morning_says_when(companion, monkeypatch):
+    played = (NOW - dt.timedelta(hours=2)).astimezone(dt.timezone.utc)
+    _spotify(monkeypatch, played.isoformat().replace("+00:00", "Z"))
+    text, data = sensors.music(companion, NOW)
+    local = played.astimezone(NOW.tzinfo)
+    day = "earlier today" if local.date() == NOW.date() else "yesterday"
+    assert f"on Spotify {day}, around {local:%H:%M}" in text
+    assert "recently" not in text and data["state"] == "recent"
+
+
+def test_a_track_from_two_days_ago_is_not_recent(companion, monkeypatch):
+    played = (NOW - dt.timedelta(days=2)).astimezone(dt.timezone.utc)
+    _spotify(monkeypatch, played.isoformat().replace("+00:00", "Z"))
+    text, _why = sensors.music(companion, NOW)
+    assert text is None
+    assert not (companion.soul_dir / "context-music.md").exists()

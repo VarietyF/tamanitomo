@@ -6,16 +6,16 @@ import hashlib
 import json
 
 GUIDANCE = """DAY CONTINUITY: Read previously / now / next and commitments before deciding.
-Evaluate the 5 contextual reflection gates:
+Ask yourself five things:
 1. What did I just do? (Prior activity, location, elapsed time, completed routine/care steps)
 2. What am I doing right now? (Current activity, physical setting, clothes, mood, duration)
 3. What will I do next? (Next tentative activity, logical progression)
-4. What should I do later? (Upcoming daily rhythm anchors, meals, hobbies, evening wind-down)
+4. What should I do later? (What I usually do later today, meals, hobbies, evening wind-down)
 5. What is on my calendar & commitments? (Timed commitments, promises to user, recent conversation agreements)
-Keep the current activity when it still makes sense; do not manufacture a transition each tick.
+Keep the current activity when it still makes sense; a quiet moment is one short continuation.
 Write duration_minutes as the estimated total length of the current activity, next as a tentative
 {activity, duration_minutes, reason} or null. Never claim an intention happened merely because time passed.
-FIELD LIMITS (a value over its cap is rejected and the whole tick is lost; count before writing):
+FIELD LIMITS (a value over its cap is rejected and the whole update is lost; count before writing):
 next.activity is a short phrase, at most 120 characters; next.reason at most 300; the top-level
 activity at most 120; each visual field at most 240; commitment title at most 160 and its reason at
 most 300. Put the detail in reason, never in activity.
@@ -32,17 +32,28 @@ location and an explained transition, not the previous living room. Props do not
 Preserve visual wording when nothing visible changes. Identity and wardrobe remain authoritative.
 Set activity_change to continue for rewording or a small step within the same activity; transition
 means genuinely starting a different activity. Do not reset the clock by renaming the same task.
-When the estimated duration has elapsed, reconsider next and routine anchors. Continue only with a
+When the estimated duration has elapsed, reconsider next and what you usually do now. Continue only with a
 specific reason for the delay, not another promise to finish soon. Ordinary outings are part of your
 own life and need no tools or travel evidence; real-world actions (bookings, purchases, messages to
 anyone else) are never taken to make them happen.
 Previously and started_at are supplied by code."""
 
 # How long a moment runs before it is looked at again, when the record gives no
-# estimate of its own: a bath, a shower or a towel is brief; anything else is given
-# an afternoon's length.
+# estimate of its own: a bath, a shower or a towel is brief; anything else gets two
+# hours. It was an afternoon (three hours), and with the house quiet nothing else
+# woke a run, so one quiet activity could fill an afternoon unseen, carried over
+# in the same words. Two hours is when anyone looks up from something. It costs one
+# more pulse and one more autonomy run per long moment that has no estimate, and a
+# moment with an estimate is looked at when that runs out.
 BRIEF_MINUTES = 45
-ORDINARY_MINUTES = 180
+ORDINARY_MINUTES = 120
+
+
+def brief_moment(state, closet=()):
+    """A bath, a shower, a towel or changing: a moment that is over in minutes."""
+    from companion_presence import undress
+
+    return undress(state, closet)[0] in ("bathing", "towel", "undressed")
 
 
 def expected_minutes(state, closet=()):
@@ -50,10 +61,7 @@ def expected_minutes(state, closet=()):
     minutes = state.get("duration_minutes")
     if isinstance(minutes, (int, float)) and minutes > 0:
         return minutes
-    from companion_presence import undress
-
-    brief = undress(state, closet)[0] in ("bathing", "towel", "undressed")
-    return BRIEF_MINUTES if brief else ORDINARY_MINUTES
+    return BRIEF_MINUTES if brief_moment(state, closet) else ORDINARY_MINUTES
 
 
 def schema_fields():
@@ -389,11 +397,17 @@ def render(state, now):
             lines.append(
                 f"ACTIVITY DUE FOR RECONSIDERATION: {elapsed:g} minutes elapsed. Choose the next activity or explain a concrete delay; do not restart this timer by paraphrasing."
             )
-        elif elapsed >= expected_minutes(state):
+        elif elapsed >= expected_minutes(state) and brief_moment(state):
             # With no estimate written, nothing said a shower begun mid-morning had
             # run long, and a run woken to look at it saw no reason to move.
             lines.append(
                 f"RUNNING LONG: {elapsed:.0f} minutes in, longer than a moment like this usually lasts. Decide what you are doing now: move on, or give a concrete reason you are still at it."
+            )
+        elif elapsed >= expected_minutes(state):
+            # Two hours into something ordinary is not a reason to stop it, only to
+            # say whether it goes on: staying is a real answer.
+            lines.append(
+                f"RUNNING LONG: {elapsed:.0f} minutes in, with no estimate of how long it takes. Decide what you are doing now: carry on and say how much longer (`continue --duration N`), or move on."
             )
     intent = state.get("next")
     lines.append(
@@ -405,7 +419,7 @@ def render(state, now):
         )
     )
     lines.append(
-        "[4. What should I do later?] Later today: Check upcoming daily anchors, meals, hobbies, and evening wind-down."
+        "[4. What should I do later?] Later today: what you usually do later, meals, hobbies and the evening wind-down."
     )
     lines.append("[5. What is on my calendar & commitments?]")
     for item in state.get("commitments", []):

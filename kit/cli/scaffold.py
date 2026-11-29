@@ -524,6 +524,8 @@ def _install_jobs_locked(c, m, report):
                             "HERMES_HOME": str(c.home),
                             "HERMES_TIMEZONE": c.timezone,
                         },
+                        encoding="utf-8",
+                        errors="replace",
                     )
                     if result.returncode:
                         raise ValueError("Hermes cron edit failed")
@@ -556,6 +558,8 @@ def _install_jobs_locked(c, m, report):
                 text=True,
                 timeout=30,
                 env={**os.environ, "HERMES_HOME": str(c.home)},
+                encoding="utf-8",
+                errors="replace",
             )
             if result.returncode:
                 report.append("  ! could not pause image timeline; retry repair")
@@ -649,6 +653,8 @@ def _cron_bridge(c, changes):
         capture_output=True,
         text=True,
         timeout=120,
+        encoding="utf-8",
+        errors="replace",
     )
     try:
         return json.loads(
@@ -1045,7 +1051,11 @@ def install_hook(c, m, report):
     # as well as the continuity block, so the limit has to cover both.
     import companion_vault_index as vault_index
 
-    need = vault_index.budget_chars(c) + c.injection_cap + SPILL_MARGIN
+    need = (
+        vault_index.budget_chars(c)
+        + max(c.injection_cap, c.conversation_injection_cap)
+        + SPILL_MARGIN
+    )
     spill = hooks.get("output_spill")
     spill = spill if isinstance(spill, dict) else {}
     try:
@@ -1357,7 +1367,10 @@ def scaffold(c, ans, report, soul_mode="create", raw=None):
         ("PRESENCE.md.tmpl", c.life / "PRESENCE.md"),
         ("ActiveContext.md.tmpl", c.soul_dir / "ActiveContext.md"),
     ]
-    if getattr(c, "pronoun_set", "she") == "she" and getattr(c, "agent_type", "companion") == "companion":
+    if (
+        getattr(c, "pronoun_set", "she") == "she"
+        and getattr(c, "agent_type", "companion") == "companion"
+    ):
         tmpls.append(("wardrobe.json.tmpl", c.life / "wardrobe.json"))
     for tmpl, dest in tmpls:
         write(dest, cr.render_template(tmpl, m))

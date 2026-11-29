@@ -5,6 +5,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import types
 from unittest.mock import patch
 
 import pytest
@@ -65,7 +66,7 @@ def companion(tmp_path):
     c.home.mkdir(parents=True)
     c.life.mkdir(parents=True)
     c.save()
-    (c.life / "routine.json").write_text(json.dumps(ROUTINE))
+    (c.life / "routine.json").write_text(json.dumps(ROUTINE), encoding="utf-8")
     return c
 
 
@@ -77,8 +78,39 @@ def night(c, start, end):
                 "until": end.isoformat(),
                 "hours": (end - start).total_seconds() / 3600,
             }
-        )
+        ),
+        encoding="utf-8",
     )
+
+
+def plan_at(c, at, monkeypatch, capsys, *args):
+    """`plan-tomorrow` as the command runs it, with its clock pinned to `at`. Which day
+    "tomorrow" is depends on the hour: until four in the morning she is still in the
+    day she went to bed on. Read off the real clock, these tests failed every night
+    between midnight and four (UTC)."""
+
+    class Clock(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz) if tz else at
+
+    shim = types.SimpleNamespace(
+        **{k: getattr(dt, k) for k in dir(dt) if not k.startswith("__")}
+    )
+    shim.datetime = Clock
+    monkeypatch.setattr(life, "dt", shim)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["companion_life.py", "--home", str(c.home), "plan-tomorrow", *args],
+    )
+    capsys.readouterr()
+    life.main()
+    return json.loads(capsys.readouterr().out)
+
+
+EVENING = DAY + dt.timedelta(hours=21)
+TOMORROW = (DAY + dt.timedelta(days=1)).date()
 
 
 def run_life(c, *args):
@@ -88,6 +120,8 @@ def run_life(c, *args):
         capture_output=True,
         text=True,
         check=True,
+        encoding="utf-8",
+        errors="replace",
     )
     return json.loads(out.stdout)
 
@@ -130,7 +164,8 @@ class TestHerEveningPlan:
                     {"start": "09:30", "end": "11:00", "activity": "market"},
                     {"start": "12:00", "end": "13:00", "activity": "lunch out"},
                 ]
-            )
+            ),
+            encoding="utf-8",
         )
         out = run_life(
             companion,
@@ -144,12 +179,29 @@ class TestHerEveningPlan:
         assert [i["what"] for i in items] == ["swim", "lunch out"]
         assert out["not_planned"] == ["market overlaps something earlier"]
 
-    def test_a_new_intention_keeps_tomorrows_promise(self, companion):
-        tomorrow = dt.datetime.now(UTC).date() + dt.timedelta(days=1)
+    @pytest.mark.parametrize(
+        "at",
+        [
+            DAY + dt.timedelta(hours=9),
+            EVENING,
+            DAY + dt.timedelta(days=1, hours=1, minutes=30),
+        ],
+        ids=["morning", "evening", "after-midnight"],
+    )
+    def test_a_new_intention_keeps_tomorrows_promise(
+        self, companion, monkeypatch, capsys, at
+    ):
+        tomorrow = TOMORROW
         original = plan.add(companion, tomorrow, self.PROMISE)["items"][0]
-        out = run_life(
-            companion, "plan-tomorrow", "--intent", "A slow day with a long walk"
+        out = plan_at(
+            companion,
+            at,
+            monkeypatch,
+            capsys,
+            "--intent",
+            "A slow day with a long walk",
         )
+        assert out["date"] == tomorrow.isoformat()
         written = plan.read(companion, tomorrow)
         assert written["items"] == [original]
         assert written["intent"] == out["intent"]
@@ -157,9 +209,9 @@ class TestHerEveningPlan:
         assert shape["anchors"][0]["activity"] == self.PROMISE["what"]
 
     def test_an_anchor_on_a_promise_is_left_out_and_the_rest_is_planned(
-        self, companion, tmp_path
+        self, companion, tmp_path, monkeypatch, capsys
     ):
-        tomorrow = dt.datetime.now(UTC).date() + dt.timedelta(days=1)
+        tomorrow = TOMORROW
         promise = {**self.PROMISE, "start": "18:00", "end": "19:00"}
         kept = plan.add(companion, tomorrow, promise)["items"][0]
         anchors = tmp_path / "anchors.json"
@@ -170,11 +222,14 @@ class TestHerEveningPlan:
                     {"start": "12:00", "end": "13:00", "activity": "lunch out"},
                     {"start": "18:30", "end": "19:30", "activity": "dinner"},
                 ]
-            )
+            ),
+            encoding="utf-8",
         )
-        out = run_life(
+        out = plan_at(
             companion,
-            "plan-tomorrow",
+            EVENING,
+            monkeypatch,
+            capsys,
             "--intent",
             "A full day",
             "--anchors-file",
@@ -190,9 +245,9 @@ class TestHerEveningPlan:
         assert life.read_tomorrow_plan(companion.life)["intent"] == "A full day"
 
     def test_a_refused_plan_changes_neither_promise_nor_summary(
-        self, companion, tmp_path
+        self, companion, tmp_path, monkeypatch, capsys
     ):
-        tomorrow = dt.datetime.now(UTC).date() + dt.timedelta(days=1)
+        tomorrow = TOMORROW
         plan.add(companion, tomorrow, self.PROMISE)
         original = plan.read(companion, tomorrow)
         summary = life.save_tomorrow_plan(
@@ -201,10 +256,14 @@ class TestHerEveningPlan:
         )
         # The promise restated as a passing idea, with no reason: settling refuses it.
         anchors = tmp_path / "anchors.json"
-        anchors.write_text(json.dumps([{**self.PROMISE, "kind": "idea"}]))
-        out = run_life(
+        anchors.write_text(
+            json.dumps([{**self.PROMISE, "kind": "idea"}]), encoding="utf-8"
+        )
+        out = plan_at(
             companion,
-            "plan-tomorrow",
+            EVENING,
+            monkeypatch,
+            capsys,
             "--intent",
             "Maybe a film",
             "--anchors-file",
@@ -319,7 +378,9 @@ class TestSomewhereToBe:
         import companion_presence as presence
 
         routine = dict(ROUTINE, lifestyle={"enabled": True})
-        (companion.life / "routine.json").write_text(json.dumps(routine))
+        (companion.life / "routine.json").write_text(
+            json.dumps(routine), encoding="utf-8"
+        )
         presence.update_wardrobe(
             companion, [{"id": "tee", "description": "green tee", "use": "everyday"}]
         )
@@ -360,7 +421,9 @@ class TestSomewhereToBe:
                 "setting": "the community studio",
             },
         )
-        weekly = json.loads((companion.life / "routine.json").read_text())["weekly"]
+        weekly = json.loads(
+            (companion.life / "routine.json").read_text(encoding="utf-8")
+        )["weekly"]
         assert len(weekly) == 1 and weekly[0]["commitment"] is True
         assert life.commitments(companion.life)[0]["id"].startswith("commit-tuesday")
 
@@ -410,3 +473,33 @@ class TestSomewhereToBe:
         text = companion_preread.commitments_block(companion, at(8))
         assert "Nothing in your week is a commitment yet" in text
         assert "add-commitment" in text
+
+
+class TestTheRoutineInAPreRead:
+    """The whole-day themes are the wind-down's to choose (`life themes`); sent with
+    every pulse they were most of the routine line."""
+
+    def test_a_pulse_does_not_carry_the_catalogue(self, companion):
+        import companion_preread
+
+        text = companion_preread.preread(companion, at(9), job="pulse")
+        assert companion_preread.ROUTINE_HEADING in text
+        assert "routines_catalog" not in text and "beach-day" not in text
+        assert "breakfast" in text
+        assert "beach-day" in life.themes(companion.life)
+
+    def test_a_chosen_theme_still_shapes_the_day(self, companion):
+        import companion_preread
+
+        (companion.life / "tomorrow.json").write_text(
+            json.dumps(
+                {
+                    "date": at(9).date().isoformat(),
+                    "intent": "Sun",
+                    "theme": "beach-day",
+                }
+            ),
+            encoding="utf-8",
+        )
+        text = companion_preread.preread(companion, at(9), job="pulse")
+        assert "the beach" in text and "routines_catalog" not in text

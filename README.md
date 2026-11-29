@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/demos/desktop-demo.gif" alt="Tamanitomo Desktop & Mobile Demo" width="90%">
+  <img src="docs/assets/screenshots/desktop/08-home-arlo.jpg" alt="Tamanitomo home view" width="90%">
 </p>
 
 ---
@@ -167,7 +167,7 @@ Run multiple completely independent companions side-by-side on a single install,
 <td width="50%" valign="top">
 
 ### 🎬 Watching Together
-Play something on your own Plex or Jellyfin and she follows the dialogue as it is spoken, from its subtitles or by listening, and never knows anything past where you are. Now and then she may say something on her own: a buzz and a few words on your watch, a line on the TV (Jellyfin), a message in your chat. How often is yours to choose.
+Play something on your own Plex or Jellyfin and she follows the dialogue as it is spoken, from its subtitles or by listening, and never knows anything past where you are. She keeps the story as it plays, and can glimpse the screen too, so the fight with no words in it is something she saw: talk about anything you have watched so far, or about the ending afterwards, and it becomes part of her memory of your life together. Now and then she may say something on her own: a buzz and a few words on your watch, a line on the TV (Jellyfin), a message in your chat. How often is yours to choose.
 
 </td>
 <td width="50%" valign="top">
@@ -200,7 +200,7 @@ She remembers what the two of you had on this day a year ago, notices when you s
 Tamanitomo features a sleek, mobile-optimized web interface designed to feel like a native app on iOS and Android:
 
 <p align="center">
-  <img src="docs/assets/demos/mobile-demo.gif" alt="Mobile Workspace Demo" width="340">
+  <img src="docs/assets/screenshots/mobile/02-chat-elena.png" alt="Mobile chat" width="340">
 </p>
 
 Access it on `http://localhost:8770` (or port `38439` on Termux), or over your private home Wi-Fi with a workspace PIN. A PIN does not encrypt HTTP traffic; use authenticated HTTPS or private networking for remote access.

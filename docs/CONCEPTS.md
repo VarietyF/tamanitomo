@@ -75,7 +75,7 @@ Locked means locked against *her*. You can edit any of it, in the app or in a te
 ## 9. Age is computed, never stored
 
 From a birthdate, at render time and on every turn. A companion created at 25 who is still 25 three
-years later is not really there with you. Durations work the same way: "married 13 years" is counted
+years later is not really there with you. Durations work the same way: "friends for 9 years" is counted
 from the date, because a number written down once is quietly wrong a year later.
 
 ---

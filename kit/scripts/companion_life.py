@@ -242,25 +242,35 @@ def cast(root):
     root = pathlib.Path(root)
     own = _cast_file(root)
     seen = own["last_seen"]
+    spoke = own["last_contact"]
     news = own.get("news") if isinstance(own.get("news"), dict) else {}
     removed = set(own["removed"])
     people = {x["id"]: x for x in _routine_cast(root)}
     for row in own["added"]:
         if isinstance(row, dict) and row.get("id"):
             people[row["id"]] = {**row, "hers": True, "own": True}
-    mine = [i for i in people if i not in removed]
     seeds = [
         x for x in _seed_cast().get("cast", []) if isinstance(x, dict) and x.get("id")
     ]
+    # A seeded person she has spent time with, or talked to, is someone she knows
+    # now: hers, and counted among her own, so strangers stop being offered.
+    met = {
+        x["id"]
+        for x in seeds
+        if x["id"] not in people and (seen.get(x["id"]) or spoke.get(x["id"]))
+    }
+    mine = [i for i in [*people, *met] if i not in removed]
     offered = _offered_seeds(root, seeds) if len(mine) < OWN_ENOUGH else []
     for x in seeds:
-        if x["id"] not in people and (x in offered or seen.get(x["id"])):
-            people[x["id"]] = dict(x)
+        if x["id"] not in people and (x in offered or x["id"] in met):
+            people[x["id"]] = {**x, **({"own": True} if x["id"] in met else {})}
     out = []
     for ident, person in people.items():
         if ident in removed:
             continue
         person["last_seen"] = seen.get(ident)
+        if spoke.get(ident):
+            person["last_contact"] = spoke[ident]
         latest = (news.get(ident) or [None])[-1]
         if isinstance(latest, dict):
             person["news"] = latest
@@ -306,6 +316,36 @@ def saw_people(root, ids, day):
         data["last_seen"][ident] = day
     _write_cast(root, data)
     return changed
+
+
+def spoke_to(root, ids, day):
+    """Record that she talked to these people on `day` without seeing them: a call,
+    messages. Contact, so a friend she rang last week is not someone she has not
+    been in touch with for six; writes only on change."""
+    day = day.isoformat() if hasattr(day, "isoformat") else str(day)
+    data = _cast_file(root)
+    changed = [i for i in ids if data["last_contact"].get(i) != day]
+    if not changed:
+        return []
+    for ident in changed:
+        data["last_contact"][ident] = day
+    _write_cast(root, data)
+    return changed
+
+
+def contacted(root, data):
+    """Who a presence record says she talked to without being with them, as ids
+    (`spoke_to`, by id or name). An event, not part of the scene: never carried."""
+    names = data.get("spoke_to")
+    if names in (None, "", []):
+        return []
+    if not isinstance(names, list) or len(names) > MAX_WITH:
+        raise ValueError(
+            f"spoke_to lists the people you talked to, by id or name (at most {MAX_WITH})"
+        )
+    if any(not isinstance(n, str) for n in names):
+        raise ValueError("spoke_to lists people by id or name, as text")
+    return find_people(root, names)
 
 
 def add_news(root, ident, text, day):
@@ -364,6 +404,8 @@ def _cast_file(root):
     data.setdefault("added", [])
     data.setdefault("removed", [])
     data.setdefault("last_seen", {})
+    if not isinstance(data.get("last_contact"), dict):
+        data["last_contact"] = {}
     return data
 
 
@@ -427,21 +469,50 @@ def people_due(root, day=None, count=3):
     if isinstance(day, str):
         day = dt.date.fromisoformat(day)
     spacing = {"weekly": 7, "fortnightly": 14, "monthly": 30}
+
+    def ago(value):
+        try:
+            return (day - dt.date.fromisoformat(str(value)[:10])).days
+        except ValueError:
+            return None
+
     rows = []
     for person in cast(root):
         want = spacing.get(person.get("cadence", "fortnightly"), 14)
         seen = person.get("last_seen")
-        if seen:
-            try:
-                gap = (day - dt.date.fromisoformat(seen)).days
-            except ValueError:
-                gap = want * 2
+        since_seen = ago(seen) if seen else None
+        # In touch is seeing them, talking to them, or hearing their news.
+        heard = [
+            ago(x)
+            for x in (
+                seen,
+                person.get("last_contact"),
+                (person.get("news") or {}).get("on"),
+            )
+            if x
+        ]
+        heard = [g for g in heard if g is not None]
+        if heard:
+            gap = min(heard)
+        elif person.get("own"):
+            gap = want * 2  # hers but never seen: as available as someone long overdue
         else:
-            gap = want * 2  # never seen: as available as someone long overdue
+            # A seeded stranger she has never met is not someone she has lost touch with.
+            rows.append(
+                {
+                    **person,
+                    "days_since": None,
+                    "due": False,
+                    "unmet": True,
+                    "overdue_by": 0,
+                }
+            )
+            continue
         rows.append(
             {
                 **person,
-                "days_since": None if not seen else gap,
+                "days_since": since_seen,
+                **({"days_since_contact": gap} if heard and gap != since_seen else {}),
                 "due": gap >= want,
                 "overdue_by": max(0, gap - want),
             }
@@ -452,11 +523,237 @@ def people_due(root, day=None, count=3):
     # before seeded ones when it is close.
     def pressing(row):
         want = spacing.get(row.get("cadence", "fortnightly"), 14)
-        gap = row["days_since"] if row["days_since"] is not None else want * 2
+        gap = row.get("days_since_contact", row["days_since"])
+        gap = gap if gap is not None else (0 if row.get("unmet") else want * 2)
         return -round(min(3.0, gap / want), 1), not row.get("own"), row["name"]
 
     rows.sort(key=pressing)
     return rows[:count] if count else rows
+
+
+# --- late diary pages --------------------------------------------------------
+#
+# The daily journal writes yesterday's page, once, and a provider error that
+# morning (rate limits, an outage) cost the whole page: days she lived, on record,
+# with nothing in her diary. They are listed here for the next daily run to write
+# late, a couple at a time, from that day's own records. A day with too little on
+# record is not a day to write up: nothing is backfilled.
+LATE_DAYS = 14
+LATE_PER_RUN = 2
+LATE_MIN_RECORDS = 6
+_HEADING = re.compile(r"(?m)^## (\d{4}-\d{2}-\d{2})\b")
+
+
+def _diary_days(c):
+    """Every day with a page, in the diary and its monthly archives."""
+    days = set()
+    files = [c.soul_dir / "Lifelog.md"]
+    files += sorted((c.soul_dir / "continuity" / "archive").glob("Lifelog-*.md"))
+    for path in files:
+        try:
+            days.update(_HEADING.findall(path.read_text(encoding="utf-8")))
+        except OSError:
+            continue
+    return days
+
+
+def _lived(root, day):
+    """How many awake records, confirmed by a run, the day has."""
+    count = 0
+    for row in read_events(root, day.isoformat(), limit=0):
+        state = row.get("state") or {}
+        if not state.get("asleep") and state.get("confirmed", True):
+            count += 1
+    return count
+
+
+def late_pages(c, today):
+    """Days of the last fortnight (before yesterday) she lived whose page is missing,
+    oldest first, at most LATE_PER_RUN: {"late": [...], "more": n}."""
+    if isinstance(today, str):
+        today = dt.date.fromisoformat(today)
+    written = _diary_days(c)
+    missing = []
+    for back in range(LATE_DAYS, 1, -1):
+        day = today - dt.timedelta(days=back)
+        if day.isoformat() in written:
+            continue
+        records = _lived(c.life, day)
+        if records >= LATE_MIN_RECORDS:
+            missing.append({"day": day.isoformat(), "records": records})
+    return {
+        "late": missing[:LATE_PER_RUN],
+        "more": max(0, len(missing) - LATE_PER_RUN),
+        "rule": (
+            "Each is a day you lived whose page was never written. Write it from that day's "
+            "own records only (history --day DAY --digest), headed exactly ## DAY, its first "
+            "line saying it is written late and on which day. Nothing that is not on record, "
+            "and no hindsight from the days after."
+            if missing
+            else "No late pages: every day you lived lately has its page."
+        ),
+    }
+
+
+# --- their side --------------------------------------------------------------
+#
+# Her people existed only when she went to them: nobody ever texted first, had
+# news of their own, or cancelled. A friend's side is seeded like the day's luck,
+# so every job asks and gets the same day: on about one day in five for someone
+# she sees weekly (one in ten fortnightly, one in twenty monthly) they reach out.
+# At most one person a day, so they never crowd out the human. Unanswered, it is
+# still there the next day, and then it lapses without a word.
+REACH_ODDS = {"weekly": 1 / 5, "fortnightly": 1 / 10, "monthly": 1 / 20}
+REACH_KINDS = (
+    "texted to see how you are",
+    "texted with news of their own",
+    "texted wanting to make a plan",
+    "sent you something that made them think of you",
+)
+# A plan with someone, today: about one in eight falls through on their side.
+CANCEL_ODDS = 1 / 8
+# Out of touch for this many of their usual gaps: drifting.
+DRIFT_GAPS = 3
+UNTOLD_DAYS = 7
+
+
+def _unit(*parts):
+    raw = hashlib.sha256("|".join(str(p) for p in parts).encode()).digest()
+    return int.from_bytes(raw[:4], "big") / 2**32
+
+
+def _heard_since(person, day):
+    """Whether she saw or talked to them on or after `day`."""
+    for key in ("last_seen", "last_contact"):
+        try:
+            if dt.date.fromisoformat(str(person.get(key) or "")[:10]) >= day:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def reach_out(root, day, salt=""):
+    """Someone of hers reaching out first, today or (unanswered) yesterday:
+    {"id", "name", "on", "what", "days_ago"}, or None."""
+    if isinstance(day, str):
+        day = dt.date.fromisoformat(day)
+    people = sorted(
+        (p for p in cast(root) if p.get("own")), key=lambda p: str(p.get("id"))
+    )
+    for back in (0, 1):
+        on = day - dt.timedelta(days=back)
+        hits = []
+        for p in people:
+            odds = REACH_ODDS.get(p.get("cadence", "fortnightly"), 1 / 10)
+            roll = _unit(salt, p["id"], on.isoformat(), "reach")
+            if roll < odds:
+                hits.append((roll, p))
+        if not hits:
+            continue
+        _, person = min(hits, key=lambda h: h[0])
+        if _heard_since(person, on):
+            return None
+        what = REACH_KINDS[
+            int(_unit(salt, person["id"], on.isoformat(), "kind") * len(REACH_KINDS))
+        ]
+        return {
+            "id": person["id"],
+            "name": person.get("name", "someone"),
+            "on": on.isoformat(),
+            "what": what,
+            "days_ago": back,
+        }
+    return None
+
+
+def cancelled(root, day, salt=""):
+    """Today's commitments that name someone of hers who has had to cancel."""
+    if isinstance(day, str):
+        day = dt.date.fromisoformat(day)
+    today = WEEKDAY_NAMES[day.weekday()]
+    people = [p for p in cast(root) if p.get("own") and p.get("name")]
+    out = []
+    for x in commitments(root):
+        if x.get("day") != today:
+            continue
+        text = f"{x.get('activity', '')} {x.get('setting', '')}".casefold()
+        for p in people:
+            if not re.search(r"\b" + re.escape(p["name"].casefold()) + r"\b", text):
+                continue
+            if (
+                _unit(salt, p["id"], day.isoformat(), x.get("id"), "cancel")
+                < CANCEL_ODDS
+            ):
+                out.append({"id": p["id"], "name": p["name"], "plan": x})
+    return out
+
+
+def drifting(person, day):
+    """Whether someone has been out of touch for DRIFT_GAPS of their usual gaps."""
+    spacing = {"weekly": 7, "fortnightly": 14, "monthly": 30}
+    want = spacing.get(person.get("cadence", "fortnightly"), 14)
+    gap = person.get("days_since_contact", person.get("days_since"))
+    return isinstance(gap, int) and gap >= DRIFT_GAPS * want
+
+
+def friends_lines(c, now, job=None, said=None):
+    """Their side of things for a run's pre-read: someone reaching out, a plan that
+    fell through, and (in the runs that choose whether to write) news of a friend's
+    she has not passed on to the human. A few lines at most; never raises."""
+    out = []
+    try:
+        day = now.astimezone(_tz(c)).date()
+        salt = f"{getattr(c, 'profile', '')}|{c.agent}"
+        reached = reach_out(c.life, day, salt)
+        if reached:
+            cmd_note = (
+                f"`--spoke-to {reached['id']}` on your next `transition` or `continue`"
+            )
+            when = "yesterday" if reached["days_ago"] else "today"
+            out.append(
+                f"[{reached['name']} [id={reached['id']}] {reached['what']} {when}"
+                + (" and you haven't answered yet" if reached["days_ago"] else "")
+                + ". What they said is yours to decide. Answering is contact: "
+                + cmd_note
+                + ".]"
+            )
+        for row in cancelled(c.life, day, salt):
+            out.append(
+                f"[{row['name']} had to cancel today's {row['plan'].get('activity', 'plan')}: "
+                "something came up on their side. It is your commitment to update.]"
+            )
+    except Exception:  # noqa: BLE001 -- their side is a line, never the run
+        out = []
+    if job not in ("autonomy", "window"):
+        return out
+    try:
+        untold = []
+        since = now - dt.timedelta(days=UNTOLD_DAYS)
+        for p in cast(c.life):
+            news = p.get("news") or {}
+            try:
+                heard = dt.date.fromisoformat(str(news.get("on"))[:10])
+            except ValueError:
+                continue
+            if heard < since.astimezone(_tz(c)).date():
+                continue
+            if said is None:
+                import companion_loops
+
+                said = [t for _, t in companion_loops._her_words(c, since, now)[0]]
+            name = re.compile(r"\b" + re.escape(str(p.get("name", ""))) + r"\b", re.I)
+            if not any(name.search(t) for t in said):
+                untold.append(f"{p['name']} ({news['text'][:90]})")
+        if untold:
+            out.append(
+                f"[Friend news you have not mentioned to {c.human}: "
+                + "; ".join(untold[:2])
+                + ".]"
+            )
+    except Exception:  # noqa: BLE001
+        pass
+    return out
 
 
 # --- commitments -----------------------------------------------------------
@@ -642,6 +939,11 @@ def add_idea(root, idea):
             "setting": idea.get("setting", "local"),
             "hours": idea.get("hours", 2),
             "note": str(idea.get("note") or "")[:300],
+            # When the note was written: a note left for one morning read as a standing
+            # order for weeks, because nothing said how old it was (companion_preread).
+            **(
+                {"noted_on": str(idea["noted_on"])[:10]} if idea.get("noted_on") else {}
+            ),
             "hers": True,
         }
     )
@@ -677,15 +979,23 @@ def decline_idea(root, ident):
     return data["declined"]
 
 
+# A note that closes one of her own ideas: it is finished, not something to offer again.
+CLOSED_NOTE = ("closed", "finished", "done", "abandoned", "dropped", "let go")
+
+
+def closed(idea):
+    """Whether her note on an idea of her own says it is over."""
+    note = " ".join(str((idea or {}).get("note") or "").split()).casefold()
+    return note.startswith(CLOSED_NOTE)
+
+
 def palette(root):
-    """Every idea available to her: the shipped seeds plus her own, hers winning."""
-    own = interests(root)["added"]
+    """Every idea available to her: the shipped seeds plus her own, hers winning; one
+    she has closed is not offered again (adding it anew reopens it)."""
+    own = [x for x in interests(root)["added"] if not closed(x)]
     rows = {x["id"]: x for x in _seed_ideas()}
     rows.update({x["id"]: x for x in own})
     return list(rows.values())
-
-
-SEASONS = ((3, "spring"), (6, "summer"), (9, "autumn"), (12, "winter"))
 
 
 def season_of(day):
@@ -705,12 +1015,53 @@ def season_of(day):
     }[day.month]
 
 
-def suggest(root, day=None, count=6, now=None, season=""):
-    """A few ideas for a given day, weighted away from what she has just done.
+# How today is, when the caller knows it (companion_preread.idea_conditions): every
+# idea carries its effort and where it happens, and none of it was read, so an
+# effortful outing could be offered on a sick day and a long walk in the rain. Low
+# energy leaves out the effortful ideas and favours the easy ones; rain or cold
+# leaves out plain outdoor ones unless she is dressed for it, keeping those made for
+# the weather.
+OUTDOOR_SETTINGS = frozenset({"outdoors", "nature", "water"})
+OUTDOOR_TAGS = frozenset({"outdoors", "walking", "water"})
+WEATHER_MADE = re.compile(
+    r"\b(bad weather|whatever the weather|properly dressed|wrapped up|frost\w*|"
+    r"cold|snow\w*|rain\w*|winter)\b",
+    re.I,
+)
+
+
+def _fits(idea, conditions):
+    """The weight today gives an idea: 0 when it does not fit at all."""
+    tags = {str(t) for t in (idea.get("tags") or [])}
+    setting = str(idea.get("setting") or "")
+    effort = str(idea.get("energy") or "medium")
+    told = " ".join(
+        [str(idea.get(k) or "") for k in ("id", "title", "note")] + sorted(tags)
+    ).replace("-", " ")
+    wet, cold = bool(conditions.get("wet")), bool(conditions.get("cold"))
+    made = bool(WEATHER_MADE.search(told)) or (
+        str(idea.get("season")) == "winter" and not wet
+    )
+    weight = 1.0
+    if conditions.get("low_energy"):
+        weight *= {"high": 0.0, "medium": 0.35, "low": 1.5}.get(effort, 1.0)
+    outdoor = setting in OUTDOOR_SETTINGS or bool(tags & OUTDOOR_TAGS)
+    if outdoor and (wet or cold) and not conditions.get("dressed") and not made:
+        weight = 0.0
+    if setting == "water" and conditions.get("cool") and not made:
+        weight = 0.0
+    return weight
+
+
+def suggest(root, day=None, count=6, now=None, season="", conditions=None):
+    """A few ideas for a given day, weighted away from what she has just done, and
+    fitted to how today is when `conditions` says ({low_energy, wet, cold, cool,
+    dressed}; see _fits).
 
     Deterministic for a given companion and date, so the evening's suggestions do
     not reshuffle if anything asks twice.
     """
+    conditions = conditions if isinstance(conditions, dict) else {}
     day = day or dt.date.today()
     if isinstance(day, str):
         day = dt.date.fromisoformat(day)
@@ -754,6 +1105,10 @@ def suggest(root, day=None, count=6, now=None, season=""):
             weight *= 1.4
         if done is None:
             weight *= 1.25
+        if conditions:
+            weight *= _fits(idea, conditions)
+            if weight <= 0:
+                continue
         scored.append((idea, weight))
     if not scored:
         return {
@@ -782,10 +1137,18 @@ def suggest(root, day=None, count=6, now=None, season=""):
             (idea, weight * (0.4 if tags.intersection(idea.get("tags") or []) else 1.0))
             for idea, weight in pool
         ]
+    fitted = []
+    if conditions.get("low_energy"):
+        fitted.append("low energy")
+    if (conditions.get("wet") or conditions.get("cold")) and not conditions.get(
+        "dressed"
+    ):
+        fitted.append("wet" if conditions.get("wet") else "cold")
     return {
         "day": day.isoformat(),
         "season": season,
         "weekend": weekend,
+        **({"fitted": fitted} if fitted else {}),
         "suggestions": [
             {
                 "id": x["id"],
@@ -874,7 +1237,37 @@ def save_tomorrow_plan(root, plan):
     return plan
 
 
-def read_tomorrow_plan(root, now=None):
+# A night nobody declared ends at four, the wind-down's last slot.
+NIGHT_ENDS_HOUR = 4
+
+
+def life_day(c, now):
+    """The day she is living at `now`, which is not always the calendar's: up past
+    midnight she is still in the day she woke into, until she sleeps. Read from her
+    declared night and the quiet hours (companion_needs.her_day); while she is asleep
+    the night belongs to the day she went to bed on."""
+    import companion_needs
+    import companion_sleep
+
+    day = companion_needs.her_day(c, now)
+    if day is not None:
+        return day
+    night = companion_sleep.read(c, now)
+    start = night["from"] if night and night["from"] <= now else now
+    return (start.astimezone(_tz(c)) - dt.timedelta(hours=NIGHT_ENDS_HOUR)).date()
+
+
+def planning_for(c, now):
+    """The day "tomorrow" means when she plans it: the day after the one she is
+    living. The calendar's tomorrow filed a plan made after midnight a day late, so
+    the next day read the day before's plan."""
+    return life_day(c, now) + dt.timedelta(days=1)
+
+
+def read_tomorrow_plan(root, now=None, for_day=None):
+    """The plan she made at her last wind-down. With `for_day`, only a plan for that
+    day: the routine of today must not run tomorrow's plan, which the wind-down writes
+    before midnight. Otherwise a plan for today or tomorrow."""
     root = pathlib.Path(root)
     path = root / "tomorrow.json"
     if not path.exists():
@@ -883,10 +1276,13 @@ def read_tomorrow_plan(root, now=None):
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or not data.get("intent"):
             return None
-        if now:
+        plan_date = data.get("date")
+        if for_day is not None:
+            if plan_date and plan_date != for_day.isoformat():
+                return None
+        elif now:
             today_str = now.date().isoformat()
             tomorrow_str = (now.date() + dt.timedelta(days=1)).isoformat()
-            plan_date = data.get("date")
             if plan_date and plan_date not in (today_str, tomorrow_str):
                 return None
         return data
@@ -1083,7 +1479,9 @@ def routine(root, now, agent="the companion"):
             return None
         return t.hour * 60 + t.minute
 
-    plan = read_tomorrow_plan(root, now)
+    # Today's routine runs today's plan only: between the wind-down and midnight the
+    # plan on file is already tomorrow's.
+    plan = read_tomorrow_plan(root, now, for_day=now.date())
     catalog = data.get("routines_catalog", {})
     if plan and plan.get("anchors"):
         items = [
@@ -1192,22 +1590,6 @@ def record(
     return {"written": True, "episode": episode}
 
 
-# Which session sources mean a person was actually there. Everything else is the
-# companion's own machinery talking to itself: scheduled jobs, tool runs,
-# sub-agents, and the companion-to-companion dialogues two of them hold without
-# the human present.
-HUMAN_SOURCES = (
-    "cli",
-    "tui",
-    "telegram",
-    "discord",
-    "mobile",
-    "desktop",
-    "api_server",
-    "web",
-)
-
-
 def contact(c, day=None):
     """Did the human actually speak to her on this day, per the session record.
 
@@ -1283,6 +1665,10 @@ def main():
     s.add_parser("tick")
     s.add_parser(
         "dates", help="Local today and yesterday, portable across operating systems"
+    )
+    s.add_parser(
+        "late-pages",
+        help="Days lately you lived whose diary page is missing, a couple at a time",
     )
     ct = s.add_parser(
         "contact",
@@ -1418,7 +1804,7 @@ def main():
             "timezone": c.timezone,
         }
     elif a.cmd == "plan-tomorrow":
-        target_date = (now.date() + dt.timedelta(days=1)).isoformat()
+        target_date = planning_for(c, now).isoformat()
         outfit_list = [x.strip() for x in (a.outfit or "").split(",") if x.strip()]
         custom_anchors = []
         if a.anchors_file and a.anchors_file.exists():
@@ -1522,6 +1908,7 @@ def main():
                 "setting": a.setting,
                 "hours": a.hours,
                 "note": a.note,
+                "noted_on": now.date().isoformat() if a.note else "",
             },
         )
     elif a.cmd == "chose":
@@ -1545,6 +1932,8 @@ def main():
                 "Continue unchanged scenes briefly; record meaningful transitions without sending tick messages."
             ),
         }
+    elif a.cmd == "late-pages":
+        out = late_pages(c, now.astimezone(_tz(c)).date())
     elif a.cmd == "history":
         if a.digest:
             out = history_digest(

@@ -145,14 +145,6 @@ def routes(c):
     }
 
 
-def _db(c):
-    return sqlite3.connect(
-        pathlib.Path(c.home / "state.db").resolve().as_uri() + "?mode=ro",
-        uri=True,
-        timeout=2,
-    )
-
-
 def chain_tip(con, session_id, scope="1=1", params=()):
     """The newest session a compression chain has moved to, and every open link."""
     open_links = []
@@ -253,6 +245,8 @@ def end_sessions(c, ids, python=None):
                 text=True,
                 timeout=30,
                 env=env,
+                encoding="utf-8",
+                errors="replace",
             )
             try:
                 command = json.loads(probe.stdout) if probe.returncode == 0 else None
@@ -278,6 +272,8 @@ def end_sessions(c, ids, python=None):
             text=True,
             timeout=60,
             env=env,
+            encoding="utf-8",
+            errors="replace",
         )
     if r.returncode:
         raise ValueError(

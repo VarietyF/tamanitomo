@@ -1,6 +1,7 @@
 """Recovery bundles preserve data in isolated homes and never activate delivery."""
 
-from contextlib import closing
+import ast
+from contextlib import closing, contextmanager
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import tempfile
 import threading
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 from unittest.mock import patch
 import zipfile
 
@@ -47,7 +49,9 @@ class RecoveryTests(unittest.TestCase):
             self.c.soul.symlink_to(self.c.canonical_soul)
             self.linked = True
         except OSError:
-            self.c.soul.write_text(self.c.canonical_soul.read_text(), encoding="utf-8")
+            self.c.soul.write_text(
+                self.c.canonical_soul.read_text(encoding="utf-8"), encoding="utf-8"
+            )
             self.linked = False
         self.c.life.mkdir(parents=True)
         (self.c.life / "events.jsonl").write_text(
@@ -144,7 +148,9 @@ class RecoveryTests(unittest.TestCase):
         result, restored = self.restore()
         self.assertEqual(restored.profile, "nova")
         self.assertEqual(restored.vault, self.base / "restored-life")
-        self.assertEqual(restored.soul.read_text(), "Nova's authored identity.\n")
+        self.assertEqual(
+            restored.soul.read_text(encoding="utf-8"), "Nova's authored identity.\n"
+        )
         self.assertEqual(
             (restored.life / "events.jsonl").read_bytes(),
             (self.c.life / "events.jsonl").read_bytes(),
@@ -152,18 +158,28 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse(restored.cron_active)
         self.assertEqual(restored.outreach, "never")
         self.assertFalse(outreach.decide(restored)["allowed"])
-        jobs = json.loads((restored.home / "cron/jobs.json").read_text())["jobs"]
+        jobs = json.loads(
+            (restored.home / "cron/jobs.json").read_text(encoding="utf-8")
+        )["jobs"]
         self.assertEqual(
             (jobs[0]["enabled"], jobs[0]["paused"], jobs[0]["next_run_at"]),
             (False, True, None),
         )
         self.assertIn(str(restored.canonical_soul), jobs[0]["prompt"])
-        self.assertIn(str(restored.home), (restored.home / "cron/pulse.py").read_text())
-        config = yaml.safe_load((restored.home / "config.yaml").read_text())
+        # the script's HOME literal names the restored home: compared as directories, since Windows may spell
+        # one path two ways (the runner's TEMP is an 8.3 short name; cc.load resolves it to the long one)
+        pulse = (restored.home / "cron/pulse.py").read_text(encoding="utf-8")
+        written = ast.literal_eval(pulse.split("=", 1)[1].strip())
+        self.assertEqual(Path(written).resolve(), restored.home.resolve())
+        config = yaml.safe_load(
+            (restored.home / "config.yaml").read_text(encoding="utf-8")
+        )
         self.assertEqual(config["path"], str(restored.soul))
         self.assertNotIn("platforms", config)
         self.assertTrue(
-            json.loads((restored.home / "recovery.json").read_text())["review_required"]
+            json.loads((restored.home / "recovery.json").read_text(encoding="utf-8"))[
+                "review_required"
+            ]
         )
         self.assertEqual(
             original.execute("SELECT count(*) FROM sessions").fetchone()[0], 3
@@ -199,7 +215,13 @@ class RecoveryTests(unittest.TestCase):
         with zipfile.ZipFile(self.archive) as archive:
             self.assertNotIn("home/.env", archive.namelist())
             self.assertNotIn("home/auth.json", archive.namelist())
-            text = "\n".join(archive.read(name).decode() for name in archive.namelist())
+            # Integrity hashes can contain short secret-looking substrings by chance;
+            # inspect archived file contents, not the manifest's SHA-256 values.
+            text = "\n".join(
+                archive.read(name).decode()
+                for name in archive.namelist()
+                if name != "manifest.json"
+            )
             for secret in (
                 "model-secret",
                 "oauth-secret",
@@ -220,7 +242,9 @@ class RecoveryTests(unittest.TestCase):
             self.assertIn(b"model-secret", archive.read("home/config.yaml"))
         _, restored = self.restore()
         self.assertEqual(restored.remote_pin, "")
-        self.assertIn("env-secret", (restored.home / ".env").read_text())
+        self.assertIn(
+            "env-secret", (restored.home / ".env").read_text(encoding="utf-8")
+        )
 
     def test_shared_transcript_source_preserves_selected_history(self):
         self.database(shared=True)
@@ -263,7 +287,9 @@ class RecoveryTests(unittest.TestCase):
         restored.canonical_soul.write_text(
             "Updated authored identity.", encoding="utf-8"
         )
-        self.assertEqual(restored.soul.read_text(), "Updated authored identity.")
+        self.assertEqual(
+            restored.soul.read_text(encoding="utf-8"), "Updated authored identity."
+        )
 
     def test_external_linked_memory_is_materialized_and_preserved(self):
         external = self.base / "shared-memory"
@@ -277,7 +303,8 @@ class RecoveryTests(unittest.TestCase):
         self.assertIn("home/memories", manifest["materialized_links"])
         _, restored = self.restore()
         self.assertEqual(
-            (restored.home / "memories/USER.md").read_text(), "Robin likes tea."
+            (restored.home / "memories/USER.md").read_text(encoding="utf-8"),
+            "Robin likes tea.",
         )
 
     def rewrite(self, transform):
@@ -396,7 +423,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(restored.outreach, "never")
         self.assertIn(
             response.json()["installation"],
-            json.loads((self.base / "linked.json").read_text()),
+            json.loads((self.base / "linked.json").read_text(encoding="utf-8")),
         )
         self.assertEqual(list((self.base / "app/recovery-uploads").glob("*")), [])
 
@@ -431,7 +458,10 @@ class RecoveryTests(unittest.TestCase):
         self.assertIn("do not restore", result["note"])
         self.assertIn("registry is read-only", result["registration_error"])
         restored = cc.load(Path(result["home"]))
-        self.assertEqual(restored.soul.read_text(), self.c.soul.read_text())
+        self.assertEqual(
+            restored.soul.read_text(encoding="utf-8"),
+            self.c.soul.read_text(encoding="utf-8"),
+        )
         self.assertEqual(restored.outreach, "never")
         self.assertFalse(restored.cron_active)
         self.assertEqual(client.app.state.runtimes, {})
@@ -502,7 +532,7 @@ class RecoveryTests(unittest.TestCase):
         for response in responses:
             self.assertEqual(response.status_code, 200, response.text)
             self.assertTrue(response.json()["linked"], response.text)
-        saved = json.loads((self.base / "linked.json").read_text())
+        saved = json.loads((self.base / "linked.json").read_text(encoding="utf-8"))
         self.assertEqual(len(saved), 3)
         self.assertEqual(saved["linked-111111111111"], existing["linked-111111111111"])
         for response in responses:
@@ -524,6 +554,170 @@ class RecoveryTests(unittest.TestCase):
         status = client.get("/api/backup/status").json()
         self.assertTrue(status["verified_at"])
         self.assertFalse(status["credentials_included"])
+
+    def test_rebuildable_hermes_folders_stay_out_but_her_own_are_kept(self):
+        """3.60.0: Hermes's installs, tools, caches, logs and backups are rebuilt or regenerated, not who she is; a
+        folder of the same name inside one of her skills is hers and goes with her."""
+        for name in ("installs/x.bin", "tools/bin/rg", "cache/images/i.jpg", "logs/agent.log", "backups/old.tar",
+                     "image_cache/i.png", "audio_cache/a.ogg"):  # fmt: skip
+            path = self.c.home / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x" * 10)
+        skill = self.c.home / "skills" / "porch-swing" / "tools" / "helper.py"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("print('hers')\n", encoding="utf-8")
+        manifest = self.export()
+        for name in (
+            "installs",
+            "tools",
+            "cache",
+            "logs",
+            "backups",
+            "image_cache",
+            "audio_cache",
+        ):
+            self.assertIn(f"home/{name}/", manifest["excluded"])
+        with zipfile.ZipFile(self.archive) as archive:
+            names = archive.namelist()
+        self.assertFalse(
+            [
+                n
+                for n in names
+                if n.startswith(("home/installs/", "home/cache/", "home/logs/"))
+            ]
+        )
+        self.assertTrue(
+            any(n.endswith("home/skills/porch-swing/tools/helper.py") for n in names)
+        )
+
+    def test_it_stages_beside_the_bundle_not_in_the_system_temp_folder(self):
+        """3.60.0: the system temp folder can be a RAM disk; a companion's whole vault and conversation store staged
+        there could fill memory. The bundle is staged beside where it is written."""
+        with mock.patch.object(tempfile, "tempdir", str(self.base / "no-such-temp")):
+            self.export()
+        self.assertTrue(self.archive.is_file())
+
+    def test_export_excludes_its_staging_directory_inside_profile_or_vault(self):
+        for parent in (self.c.home, self.c.vault):
+            with self.subTest(parent=parent):
+                destination = parent / "recovery.zip"
+                result = backup.export(self.c, destination)
+                self.assertFalse(
+                    any(".tamanitomo-backup-" in name for name in result["files"])
+                )
+                with zipfile.ZipFile(destination) as archive:
+                    self.assertFalse(
+                        any(
+                            ".tamanitomo-backup-" in name for name in archive.namelist()
+                        )
+                    )
+                destination.unlink()
+
+    def test_export_skips_symlink_alias_to_its_staging_directory(self):
+        real_tempdir = backup.tempfile.TemporaryDirectory
+
+        @contextmanager
+        def staging_with_alias(*args, **kwargs):
+            with real_tempdir(*args, **kwargs) as stage:
+                alias = self.c.vault / "staging-alias"
+                try:
+                    alias.symlink_to(stage, target_is_directory=True)
+                except OSError:
+                    self.skipTest("Directory symlinks are unavailable")
+                try:
+                    yield stage
+                finally:
+                    alias.unlink(missing_ok=True)
+
+        destination = self.c.vault / "recovery.zip"
+        with (
+            mock.patch.object(
+                backup.tempfile, "TemporaryDirectory", staging_with_alias
+            ),
+            mock.patch.object(backup, "MAX_FILES", 100),
+        ):
+            result = backup.export(self.c, destination)
+        self.assertNotIn("vault/staging-alias", result["links"])
+        self.assertNotIn("vault/staging-alias", result["materialized_links"])
+
+    def test_export_creates_missing_destination_parent_before_staging(self):
+        destination = self.base / "new" / "nested" / "recovery.zip"
+        result = backup.export(self.c, destination)
+        self.assertTrue(destination.is_file())
+        self.assertFalse(any(".tamanitomo-backup-" in name for name in result["files"]))
+
+    def test_export_limit_error_reports_configured_limit(self):
+        snapshot = backup._snapshot
+
+        def grow_config(source, target):
+            snapshot(source, target)
+            if source.resolve() == (self.c.home / "config.yaml").resolve():
+                target.write_bytes(b"x" * 100_001)
+
+        with (
+            patch.object(backup, "MAX_BYTES", 100_000),
+            patch.object(backup, "_snapshot", grow_config),
+        ):
+            with self.assertRaisesRegex(
+                ValueError, "configured limit of 100,000 bytes"
+            ):
+                backup.export(
+                    self.c, self.base / "limited.zip", include_credentials=True
+                )
+
+    def test_a_long_life_fits_in_a_bundle(self):
+        """3.60.0: 2 GB was less than one companion's vault and conversation store after six months."""
+        self.assertGreaterEqual(backup.MAX_BYTES, 64_000_000_000)
+
+
+class WindowsPathRebaseTests(unittest.TestCase):
+    """A restore rebases every old path to the new one, however a file spells it: plain, inside a Python or JSON
+    string literal (Windows doubles its backslashes there) or with forward slashes. Windows paths are checked on
+    every system: the rebasing is text work."""
+
+    MAPPINGS = [
+        (r"C:\Users\Robin\.hermes", r"D:\restored\home"),
+        (r"C:\Users\Robin\life", r"D:\restored\life"),
+    ]
+
+    def test_a_script_literal_is_rebased(self):
+        script = (
+            "HOME = "
+            + repr(r"C:\Users\Robin\.hermes")
+            + "\nLIFE = "
+            + repr(r"C:\Users\Robin\life\x")
+            + "\n"
+        )
+        out = backup._replace(script, self.MAPPINGS)
+        self.assertEqual(
+            out,
+            "HOME = "
+            + repr(r"D:\restored\home")
+            + "\nLIFE = "
+            + repr(r"D:\restored\life\x")
+            + "\n",
+        )
+
+    def test_plain_and_forward_slash_spellings_are_rebased(self):
+        self.assertEqual(
+            backup._replace(r"cd C:\Users\Robin\.hermes\cron", self.MAPPINGS),
+            r"cd D:\restored\home\cron",
+        )
+        self.assertEqual(backup._replace("C:/Users/Robin/life/events.jsonl", self.MAPPINGS),
+                         "D:/restored/life/events.jsonl")  # fmt: skip
+
+    def test_json_values_are_rebased_as_plain_text(self):
+        jobs = {"jobs": [{"prompt": "Read C:\\Users\\Robin\\life\\soul.md first"}]}
+        self.assertEqual(
+            backup._replace(jobs, self.MAPPINGS)["jobs"][0]["prompt"],
+            "Read D:\\restored\\life\\soul.md first",
+        )
+
+    def test_posix_paths_are_unchanged_by_the_windows_forms(self):
+        out = backup._replace(
+            "HOME = '/home/robin/.hermes'", [("/home/robin/.hermes", "/srv/new")]
+        )
+        self.assertEqual(out, "HOME = '/srv/new'")
 
 
 if __name__ == "__main__":

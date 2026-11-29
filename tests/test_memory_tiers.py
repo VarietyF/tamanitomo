@@ -54,6 +54,44 @@ class MemoryTierTests(unittest.TestCase):
         for i in range(40):
             self.assertIn(f"Server {i} ", self.read("USER.md") + archived)
 
+    def test_someone_close_outlasts_newer_entries(self):
+        family = (
+            "- Alex's partner is Sam; their kids are Robin and Jo, and the cat is Miso."
+        )
+        days = [
+            f"- Alex enjoyed walk number {i} along the river, and said it cleared his head."
+            for i in range(40)
+        ]
+        self.write("USER.md", [family] + days)  # the family is the OLDEST entry
+        result = mem.archive(self.c, "USER.md", apply=True)
+        self.assertGreater(result["moved"], 0)
+        self.assertIn("partner is Sam", self.read("USER.md"))
+        self.assertNotIn("moved_core", result)
+        archived = mem.archive_for(self.c, "USER.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "walk number 0 ", archived
+        )  # the oldest ordinary entry went instead
+
+    def test_a_core_entry_that_must_go_is_named(self):
+        close = [
+            f"- Alex's sister number {i} lives far away and calls him on Sundays."
+            for i in range(40)
+        ]
+        self.write("USER.md", close)
+        result = mem.archive(self.c, "USER.md", apply=True)
+        self.assertGreater(result["moved"], 0)
+        self.assertEqual(len(result["moved_core"]), result["moved"])
+        self.assertIn("sister number 0", result["moved_core"][0])
+
+    def test_a_working_note_is_never_core(self):
+        self.assertTrue(mem.core_entry("- Alex's dog is called Miso."))
+        self.assertFalse(
+            mem.core_entry(
+                "- The dog feeder answers at `http://192.168.1.5:8188` (`/home/x/dog.json`)."
+            )
+        )
+        self.assertFalse(mem.core_entry("- Alex likes strong coffee in the morning."))
+
     def test_a_curated_move_takes_exactly_those_entries(self):
         self.write("MEMORY.md", ["- first", "- second", "- third"])
         result = mem.archive(self.c, "MEMORY.md", move=[0, 2], apply=True)
@@ -71,19 +109,26 @@ class MemoryTierTests(unittest.TestCase):
     def test_a_topic_he_raises_finds_the_archived_note(self):
         self.write(
             "MEMORY.md",
-            ["- The lighthouse photo Alex sent arrived a couple of weeks late."]
+            ["- The trampoline photo Alex sent came out blurry on the 2nd try."]
             + [f"- Filler {i}." for i in range(900)],
         )
         mem.archive(self.c, "MEMORY.md", apply=True)
-        self.assertNotIn("lighthouse", self.read("MEMORY.md"))
-        hits = rec.search(self.c, "Did you like the lighthouse photo?", limit=3, implicit=True)
-        self.assertTrue(any("lighthouse" in r["excerpt"] for r in hits["results"]))
+        self.assertNotIn("trampoline", self.read("MEMORY.md"))
+        hits = rec.search(
+            self.c, "Did you like the trampoline photo?", limit=3, implicit=True
+        )
+        self.assertTrue(any("trampoline" in r["excerpt"] for r in hits["results"]))
         # An everyday word alone ("the photo") does not bring a note in; a specific one does.
         brush = rec.search(self.c, "Did you like the photo?", limit=3, implicit=True)
-        self.assertFalse(any("lighthouse" in r.get("excerpt", "") for r in brush["results"]))
-        specific = rec.search(self.c, "The lighthouse was foggy", limit=3, implicit=True)
-        self.assertTrue(any("lighthouse" in r.get("excerpt", "") for r in specific["results"]))
-
+        self.assertFalse(
+            any("trampoline" in r.get("excerpt", "") for r in brush["results"])
+        )
+        specific = rec.search(
+            self.c, "The trampoline was soggy", limit=3, implicit=True
+        )
+        self.assertTrue(
+            any("trampoline" in r.get("excerpt", "") for r in specific["results"])
+        )
 
     def test_her_archived_note_keeps_a_place_beside_stronger_matches(self):
         import companion_self as slf
@@ -92,39 +137,67 @@ class MemoryTierTests(unittest.TestCase):
         now = dt.datetime(2026, 10, 10, 12, tzinfo=dt.timezone.utc)
         for i in range(3):
             slf.record_fact(
-                self.c.human_dir, f"Alex built a keyboard voice note button {i}", "said so", now
+                self.c.human_dir,
+                f"Alex built a garden fountain pump {i}",
+                "said so",
+                now,
             )
         self.write(
             "MEMORY.md",
-            ["- The keyboard voice button was flashed with new firmware."]
+            ["- The garden fountain pump was cleaned with fresh vinegar."]
             + [f"- Filler {i}." for i in range(900)],
         )
         mem.archive(self.c, "MEMORY.md", apply=True)
-        hits = rec.search(self.c, "Did the keyboard voice button work?", limit=2, implicit=True)
+        hits = rec.search(
+            self.c, "Did the garden fountain pump work?", limit=2, implicit=True
+        )
         kinds = [r.get("kind") for r in hits["results"]]
         self.assertIn("memory_note_requires_provenance_check", kinds)
         self.assertEqual(len(hits["results"]), 2)
 
-
     def test_an_archived_note_needs_two_words_that_say_what_it_is_about(self):
-        generic = [f"- Favorite character {i} in a show Alex watched once." for i in range(6)]
+        generic = [
+            f"- Favorite character {i} in a show Alex watched once." for i in range(6)
+        ]
         self.write(
             "MEMORY.md",
             generic
-            + ["- Alex's favorite anime is Starfall Harbor; his favorite character is Mirelle."]
-            + ["- The pocket terminal has a working one-button voice-note control."]
+            + [
+                "- Alex's favorite anime is Starfall Harbor; his favorite character is Mirelle."
+            ]
+            + ["- The greenhouse fan has a night-mode button that finally works."]
             + [f"- Filler {i}." for i in range(900)],
         )
         mem.archive(self.c, "MEMORY.md", apply=True)
-        hits = rec.search(self.c, "Is Starfall Harbor still on Mirelle's arc?", limit=2, implicit=True)
-        notes = [r["excerpt"] for r in hits["results"] if r.get("kind") == "memory_note_requires_provenance_check"]
-        self.assertTrue(notes and "Mirelle" in notes[0])
-        hits = rec.search(self.c, "Did the pocket terminal voice note button work?", limit=2, implicit=True)
-        self.assertTrue(any("pocket terminal" in r["excerpt"] for r in hits["results"]))
-        everyday = rec.search(self.c, "Who is your favorite character in the show?", limit=2, implicit=True)
-        self.assertFalse(
-            any(r.get("kind") == "memory_note_requires_provenance_check" for r in everyday["results"])
+        hits = rec.search(
+            self.c, "Is Starfall Harbor still on Mirelle's arc?", limit=2, implicit=True
         )
+        notes = [
+            r["excerpt"]
+            for r in hits["results"]
+            if r.get("kind") == "memory_note_requires_provenance_check"
+        ]
+        self.assertTrue(notes and "Mirelle" in notes[0])
+        hits = rec.search(
+            self.c,
+            "Did the greenhouse fan night mode button work?",
+            limit=2,
+            implicit=True,
+        )
+        self.assertTrue(any("greenhouse fan" in r["excerpt"] for r in hits["results"]))
+        everyday = rec.search(
+            self.c,
+            "Who is your favorite character in the show?",
+            limit=2,
+            implicit=True,
+        )
+        self.assertFalse(
+            any(
+                r.get("kind") == "memory_note_requires_provenance_check"
+                for r in everyday["results"]
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

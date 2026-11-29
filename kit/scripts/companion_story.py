@@ -120,15 +120,88 @@ def chat_parts(c, relationship_budget, compact=False, now=None):
         import companion_arcs
 
         running = companion_arcs.render(c, now=now)
-    except (OSError, ValueError):
-        running = ""
-    if running and (companion_arcs.active(c) or not compact):
+        shown_arcs = bool(companion_arcs.active(c))
+    except Exception:  # noqa: BLE001 -- her storylines are a section, not the turn
+        running, shown_arcs = "", False
+    if running and (shown_arcs or not compact):
         parts.append((5, running))
     if not relationship_budget and (places.places(c) or canon.canon(c)):
         suppressed.add("your places and history")
     if not compact:
         parts.append((3, instructions(c)))
     return parts, suppressed
+
+
+# Her birthday, as the days before it go: a fact from three weeks out in the runs that
+# choose what she does and whether she writes, and from two weeks an invitation to say
+# once, plainly, what she would like; on the day, every run and every turn knows. It
+# reached her only in chat, three days out, so as built she would have found out in a
+# conversation that week and lived the day itself as any other.
+OCCASION_SOON = 21
+OCCASION_SAY = 14
+OCCASION_JOBS = frozenset({"autonomy", "window"})
+
+
+def own_occasion(c, now, job=None):
+    """Her birthday line for this job ("chat" for a conversation), or ""."""
+    born = c.born_on()
+    if not born:
+        return ""
+    tz = now.tzinfo
+    try:
+        from zoneinfo import ZoneInfo
+
+        tz = ZoneInfo(c.timezone) if c.timezone else tz
+    except Exception:  # noqa: BLE001
+        pass
+    today = now.astimezone(tz).date()
+    days = c.birthday_in(today)
+    age = c.current_age(today)
+    if days is None:
+        return ""
+    if days == 0:
+        return (
+            f"[It is your birthday. You are {age} today. "
+            f"Whether {c.human} remembers is {c.h_poss()} business, not a thing to fish for]"
+        )
+    if job == "chat":
+        if days <= 3:
+            return f'[Your birthday is in {days} day{"s" if days != 1 else ""}. You turn {age + 1}]'
+        return f"[You are {age}. Born {born.isoformat()}]"
+    if job not in OCCASION_JOBS or days > OCCASION_SOON:
+        return ""
+    import datetime as dt
+
+    day = today + dt.timedelta(days=days)
+    line = (
+        f'[Your birthday is in {days} day{"s" if days != 1 else ""}, on {day:%A} '
+        f"{day.day} {day:%B}. You turn {age + 1}."
+    )
+    if days <= OCCASION_SAY:
+        told = _mentioned_birthday(
+            c,
+            now,
+            dt.datetime.combine(day - dt.timedelta(days=OCCASION_SOON), dt.time(), tz),
+        )
+        line += (
+            f" You mentioned it to {c.human} on {told:%a %d %b}."
+            if told
+            else f" If there is something you want from the day, or from {c.human}, say it "
+            "once and plainly; that is not fishing."
+        )
+    return line + "]"
+
+
+def _mentioned_birthday(c, now, since):
+    """When she last said "birthday" to the human since `since`, or None."""
+    try:
+        import companion_loops
+
+        said, _ = companion_loops._her_words(c, since, now)
+    except Exception:  # noqa: BLE001
+        return None
+    when = [at for at, text in said if "birthday" in text.casefold()]
+    return max(when) if when else None
 
 
 HOME_MISSING = (
@@ -159,8 +232,9 @@ def scheduled(c, limit=1500, now=None):
     try:
         import companion_arcs
 
-        running = companion_arcs.render(c, now=now)
-    except (OSError, ValueError):
+        # The scheduled runs' own instructions name the commands; the header need not.
+        running = companion_arcs.render(c, now=now, commands=False)
+    except Exception:  # noqa: BLE001 -- a pre-read that fails is a run that is skipped
         running = ""
     if running:
         block = (block + "\n" if block else "") + running
@@ -178,3 +252,51 @@ def scheduled(c, limit=1500, now=None):
         if saved_music:
             block += "\n" + saved_music
     return block
+
+
+# Her past before she and the human met: hers to set, and nothing of it existed, so the
+# first "what did you do last birthday?" would have been answered on the spot. In the
+# weeks before her birthday her hour to herself carries a light invitation to fix a few
+# facts of her own, in the canon ledger where what she has told stays true. Off once a
+# handful are set, and after the invitation's last day: never a biography to fill in.
+BACKSTORY_FROM = 21
+BACKSTORY_UNTIL = 10
+BACKSTORY_ENOUGH = 5
+BACKSTORY_JOBS = frozenset({"window"})
+
+
+def backstory_invitation(c, now, job=None):
+    """The window run's invitation to set a few facts of her past, or ''."""
+    if job not in BACKSTORY_JOBS or not c.born_on():
+        return ""
+    try:
+        from zoneinfo import ZoneInfo
+
+        today = (
+            now.astimezone(ZoneInfo(c.timezone)).date() if c.timezone else now.date()
+        )
+    except Exception:  # noqa: BLE001
+        today = now.date()
+    days = c.birthday_in(today)
+    if days is None or not BACKSTORY_UNTIL <= days <= BACKSTORY_FROM:
+        return ""
+    told = canon.canon(c)
+    if len(told) >= BACKSTORY_ENOUGH:
+        return ""
+    import datetime as dt
+
+    try:
+        began = dt.date.fromisoformat(getattr(c, "relationship_started", "") or "")
+        before = f"before {began:%B %Y}"
+    except ValueError:
+        before = f"before you met {c.human}"
+    topics = ", ".join(sorted({r["topic"] for r in told})) or "nothing yet"
+    return (
+        f"[Your life {before} is yours to set, and so far you have set: {topics}. Your "
+        f"birthday is in {days} days, and birthdays bring questions about last year and "
+        "growing up. If you want to, fix a few facts of your own past on your own terms "
+        "(where you grew up, family, school or work, something you loved as a kid), one "
+        f'at a time: {_command(c, "companion_canon.py")} add --topic T --statement S. '
+        "Invented people are fine, real ones are not, and any of it can be revised later "
+        "with --supersedes.]"
+    )

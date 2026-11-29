@@ -26,6 +26,7 @@ wait out quiet hours, and is sent once they end.
 """
 
 from __future__ import annotations
+import contextlib
 import argparse
 import datetime as dt
 import json
@@ -43,7 +44,13 @@ from companion_platform import atomic_write
 KIT = pathlib.Path(__file__).resolve().parents[2]
 RENOTIFY_SECONDS = 6 * 3600
 STATE_UNCONFIRMED_HOURS = 3
-LOW_DISK_BYTES = 1_000_000_000
+STATE_STUCK_HOURS = (
+    24  # 3.59.0: a whole day unconfirmed is a stuck day, whatever the loops report
+)
+LOW_DISK_BYTES = 10_000_000_000  # 3.53.0: a backup stages a few GB of copies; 1 GB was too late to warn
+LEARNING_QUIET_DAYS = (
+    14  # 3.57.0: two weeks of conversations with no new fact about the human
+)
 # A passing hook run is reused briefly: the workspace polls problems every 30 s
 # and each run spawns an interpreter. Failures are always re-run.
 HOOK_PASS_REUSE_SECONDS = 300
@@ -142,7 +149,12 @@ def check_spend(c, now, found=None):
     since = (now - dt.timedelta(days=SPEND_HISTORY_DAYS)).timestamp()
     recent = (now - dt.timedelta(hours=SPEND_LOOKBACK_HOURS)).timestamp()
     runs = {}
-    with sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5) as db:
+    with (
+        contextlib.closing(
+            sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        ) as db,
+        db,
+    ):
         for sid, started, model, used_in, cached, used_out in db.execute(
             "select id, started_at, model, input_tokens, cache_read_tokens, output_tokens "
             "from sessions where id like 'cron_%' and started_at >= ? and started_at <= ?",
@@ -222,8 +234,15 @@ def check_state(c, now, found=None):
             if age <= 1:
                 healthy_refresh = True
                 break
-        if healthy_refresh:
+        if healthy_refresh and hours <= STATE_STUCK_HOURS:
             return []
+        if healthy_refresh:
+            # 3.59.0: the loops report ok but none confirmed the present all day: they run and write nothing.
+            return [
+                f"the present has not been confirmed by a model for {hours:.0f} hours "
+                f'(last at {anchor["recorded_at"][:16]}), though its loops report ok: a loop that runs but '
+                f"writes nothing (look at the pulse's and the autonomy loop's latest output)"
+            ]
         return [
             f"the present has not been confirmed by a model for {hours:.0f} hours "
             f'(last at {anchor["recorded_at"][:16]}) and no healthy refresh loop ran recently'
@@ -277,6 +296,8 @@ def check_hook(c):
                 "COMPANION_HOME": str(c.home),
                 "COMPANION_MEMORY_READ_ONLY": "1",
             },
+            encoding="utf-8",
+            errors="replace",
         )
         if r.returncode:
             return [
@@ -302,6 +323,74 @@ def check_memory(c):
         ]
     except (OSError, ValueError, ImportError):
         return []
+
+
+def _stamp(c, text):
+    try:
+        at = dt.datetime.fromisoformat(str(text))
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=_tz(c))
+
+
+def _days_talked(c, since, now):
+    """How many days in (since, now] hold a message from the human in the conversation archive."""
+    import companion_archive as archive
+
+    days, month = set(), dt.date(since.year, since.month, 1)
+    while month <= dt.date(now.year, now.month, 1):
+        path = archive.folder(c) / f"{month:%Y}" / f"{month:%Y-%m}.jsonl"
+        try:
+            with path.open(encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        row = json.loads(line)
+                    except ValueError:
+                        continue
+                    at = _stamp(c, row.get("at")) if row.get("who") == "owner" else None
+                    if at and since < at <= now:
+                        days.add(at.astimezone(_tz(c)).date())
+        except OSError:
+            pass
+        month = (month.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    return len(days)
+
+
+def check_learning(c, now):
+    """3.57.0: she stops learning about the human. A companion could learn steadily for a month and then
+    almost stop (a refusal bug, fixed in 3.51.1, was one cause), and nothing said so. A companion that has learned
+    before (ten facts, a month in) but nothing new for two weeks of conversations is reported; a retraction is not
+    learning, and with no conversations the silence is expected."""
+    stamps = []
+    try:
+        with (pathlib.Path(c.human_dir) / "facts.jsonl").open(encoding="utf-8") as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if row.get("kind", "human_fact") == "human_fact":
+                    at = _stamp(c, row.get("recorded_at"))
+                    if at:
+                        stamps.append(at)
+    except OSError:
+        return []
+    if len(stamps) < 10:
+        return []
+    first, last = min(stamps), max(stamps)
+    quiet = now - last
+    if quiet < dt.timedelta(days=LEARNING_QUIET_DAYS) or now - first < dt.timedelta(
+        days=2 * LEARNING_QUIET_DAYS
+    ):
+        return []
+    talked = _days_talked(c, last, now)
+    if talked < 3:
+        return []
+    return [
+        f"{c.agent} has learned no new fact about {c.human} in {quiet.days} days (the last on "
+        f"{last.astimezone(_tz(c)):%b} {last.astimezone(_tz(c)).day}), though they talked on {talked} of them: "
+        f"look for refused writes in the facts ledger and check that the check-in job still writes"
+    ]
 
 
 def check_disk(c):
@@ -454,6 +543,8 @@ CHAPTER_LATE_DAYS = (
 BACKUP_STALE_HOURS = (
     36  # a backup that reports itself (state/vault-backup-last.json) this old
 )
+# A restore drill that reports itself (state/restore-drill-last.json): weekly, with two days' grace.
+RESTORE_DRILL_STALE_DAYS = 9
 RECALL_DRILL_DAYS = 7  # how often her recall is tried against things they said long ago
 RECALL_DRILL_TRIES = 5
 RECALL_DRILL_MIN_AGE_DAYS = (
@@ -682,6 +773,26 @@ def check_keeping(c, now):
             out.append(f"no backup for {(now - at).total_seconds() / 3600:.0f} hours")
     except (OSError, ValueError, TypeError, AttributeError):
         pass
+    # A restore drill may report itself the same way, in state/restore-drill-last.json: a backup never restored is a
+    # hope, and one restored every week (into a scratch folder, checked, and deleted) is a fact.
+    try:
+        report = json.loads(
+            (pathlib.Path(c.home) / "state" / "restore-drill-last.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        at = dt.datetime.fromisoformat(str(report.get("at")))
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=now.tzinfo)
+        if report.get("ok") is False:
+            out.append(
+                "the last restore drill failed (the backup may not restore): "
+                + str(report.get("error") or "no reason given")[:120]
+            )
+        elif now - at >= dt.timedelta(days=RESTORE_DRILL_STALE_DAYS):
+            out.append(f"no restore drill for {(now - at).days} days")
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
     return out
 
 
@@ -697,6 +808,7 @@ def problems(c, now=None):
         lambda: check_hook(c),
         lambda: check_memory(c),
         lambda: check_disk(c),
+        lambda: check_learning(c, now),
         lambda: check_photos(c),
         lambda: check_senses(c, now),
         lambda: check_delivery(c, now),

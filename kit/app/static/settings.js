@@ -498,13 +498,18 @@ const settingsPanels=[
       </div>
     </div>
   </div>
+  <p class="small dim" style="margin-top:10px">While she follows along she keeps the story: a short note every two minutes of what was said, on her background model, so she can talk about anything you have watched so far, and for a few hours after it ends. The story goes into her memory of watching it with you.</p>
+  <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:6px">
+    <input type="checkbox" id="watchalong-sight" ${s.watchalong_sight?'checked':''}>
+    Let her see it too: a few frames of each two minutes (never ahead of where you are) go with the note, so a fight, a chase or a kiss with no words in it is something she saw. The frames are deleted once the note is written.
+  </label>
   <p class="small dim" style="margin-top:10px">Where what she says reaches you, in this order:</p>
   <div class="sensor-grid">
     ${reachRow('last','Where you last talked','On the device you wear if that is where you were talking, in the chat if that is where you were. Your other choices below still apply.')}
     ${reachRow('watch','Your watch','A buzz and a few words: a light tap, a note, or a playful nudge. Through your device bridge.')}
     ${reachRow('wearable','Something you wear','Shown on a wearable when it is on: a badge, a necklace. Through your device bridge.')}
     ${reachRow('telegram','Telegram','A chat message, so the conversation can carry on there.')}
-    ${reachRow('screen','The TV screen','Jellyfin can show her words on the playing screen. Plex has no way to.')}
+    ${reachRow('screen','The screen, always','Jellyfin can show her words on the playing screen, the TV or a laptop. Plex has no way to. Left off, you can still turn it on for a night alone from your watch (Words on screen) or by asking her; it turns itself off after six hours, so a film with family later is your watch only.')}
   </div>
 
   <div class="section-heading" style="margin-top:20px">
@@ -526,6 +531,10 @@ const settingsPanels=[
       </div>
     </div>
     <p class="small" id="bridge-status" role="status"></p>
+    <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:8px">
+      <input type="checkbox" id="wearable-photos" ${s.wearable_photos?'checked':''}>
+      Her photos go to what you wear, while you wear it: shown once there, and then never in the chat. Not worn or not online: the chat, as always.
+    </label>
   </div>
 
   <div class="section-heading" style="margin-top:20px">
@@ -536,6 +545,14 @@ const settingsPanels=[
     ${senseRow('onthisday','On this day','What you had on this date a month, a season or years ago: something you said, a film you watched together, a moment she kept. She may bring one up, once and lightly.')}
     ${senseRow('plans','Your word','When you say goodnight, brb or gotta go and the evening goes another way (still messaging, a film starting, out at the shop), she notices and may tease you about it; and she knows when you get home or head out, if something tells her where you are. Never a lecture.')}
     ${senseRow('sleep','Their sleep','From a watch or wearable that knows when you are asleep: she never messages while you sleep (a lie-in or a nap too), her good morning comes when you are really up, and she knows how you slept. Needs a device that tells her; nothing changes without one.')}
+    ${senseRow('surroundings','The sound around you','From a wearable that listens for its wake word: whether it has been quiet around you, lively (voices, music, a film) or somewhere loud, and since when. The microphone level only: no audio is kept or sent. She may wonder about it or ask; she never assumes. Needs a device that tells her.')}
+    ${senseRow('activity','Their steps','From a watch or wearable that counts steps: she knows how much you have been on your feet today and, once it knows your usual, whether it is a busy day or a quiet one. Never a goal or a lecture. Needs a device that tells her; nothing changes without one.')}
+  </div>
+  <div class="contact-row" style="margin-top:10px">
+    <label class="contact-label" for="follow-ups">When you've been out</label>
+    <div class="contact-controls">
+      <select id="follow-ups">${options([['gentle','She notices lightly and never questions it'],['eager','She asks how it went, wonders, wants to see the places, and brings it up later (helps if you forget to share)']],s.follow_ups||'gentle')}</select>
+    </div>
   </div>
   <p class="small dim" id="story-status" style="margin-top:10px"></p>
   ${settingsFooter('Save')}`;
@@ -554,9 +571,12 @@ const settingsPanels=[
     const payload={
       watchalong:host.querySelector('#watchalong').value,
       watchalong_scope:host.querySelector('#watchalong-scope').value,
+      watchalong_sight:host.querySelector('#watchalong-sight').checked,
+      follow_ups:host.querySelector('#follow-ups').value,
       watchalong_reach:[...host.querySelectorAll('[data-reach]')].filter(x=>x.checked).map(x=>x.dataset.reach),
       sensors:[...(current.sensors||[]).filter(k=>!mine.has(k)),...real.filter(x=>x.checked).map(x=>x.dataset.realsense)],
-      device_bridge_url:host.querySelector('#bridge-url').value.trim()};
+      device_bridge_url:host.querySelector('#bridge-url').value.trim(),
+      wearable_photos:host.querySelector('#wearable-photos').checked};
     const typed=host.querySelector('#bridge-token').value.trim();
     if(typed)payload.device_bridge_token=typed;
     return payload;

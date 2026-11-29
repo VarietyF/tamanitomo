@@ -413,6 +413,8 @@ class OutreachGateTests(unittest.TestCase):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
             for _ in range(8)
         ]
@@ -812,6 +814,46 @@ class SayingItAgainTests(unittest.TestCase):
                 "I followed a small curiosity about clocks this morning, it was fun."
             )
 
+    def test_opening_with_the_name_every_time_is_refused(self):
+        for n, topic in enumerate(("the tide tables", "this kite", "one bridge")):
+            self.said(
+                f"Robin — {topic} turned out to be a whole afternoon, thing {n}.", n + 1
+            )
+        with self.assertRaisesRegex(
+            ValueError, "3 of your last 3 messages open with the name"
+        ):
+            self.queue(
+                "Robin, the clock tower finally chimed on time and I clapped like a fool."
+            )
+        self.assertTrue(
+            self.queue(
+                "The clock tower finally chimed on time and I clapped like a fool."
+            )["written"]
+        )
+
+    def test_the_same_lead_twice_in_a_day_is_refused(self):
+        self.said(
+            "Caught the early ferry, and the whole deck smelled of salt.",
+            1.5 / 24,
+        )
+        with self.assertRaisesRegex(
+            ValueError, "began a message the same way at 10:30"
+        ):
+            self.queue(
+                "Robin, caught the early ferry back from the island at dawn. Worth the cold."
+            )
+
+    def test_the_same_lead_the_next_day_is_fine(self):
+        self.said(
+            "Caught the early ferry, and the whole deck smelled of salt.",
+            13 / 24,
+        )
+        self.assertTrue(
+            self.queue(
+                "Caught the early ferry back from the island at dawn. Worth the cold."
+            )["written"]
+        )
+
 
 class UnconfirmedPhotoTests(unittest.TestCase):
     """A photo whose upload timed out usually arrived; she must not read it as unsent."""
@@ -916,7 +958,11 @@ class SpacingAndRitualTests(OutboxFixture):
         with patch.object(dispatch, "deliver", return_value=(True, "sent")):
             dispatch.run(self.c, self.day)
             # Queue urgent message 15 minutes later (during 90m cooldown)
-            self.q(body="urgent update", priority="high", now=self.day + dt.timedelta(minutes=15))
+            self.q(
+                body="urgent update",
+                priority="high",
+                now=self.day + dt.timedelta(minutes=15),
+            )
             res2 = dispatch.run(self.c, self.day + dt.timedelta(minutes=15))
         self.assertEqual(res2["handled"][0]["action"], "sent")
 
@@ -1003,7 +1049,9 @@ class TouchTests(OutboxFixture):
         )  # not her outreach: the daily limit is untouched
         logged = [
             json.loads(line)
-            for line in outbox.touches_path(self.c).read_text().splitlines()
+            for line in outbox.touches_path(self.c)
+            .read_text(encoding="utf-8")
+            .splitlines()
         ]
         self.assertEqual(
             (logged[0]["text"], logged[0]["buzz"], logged[0]["reached"]),
@@ -1167,3 +1215,151 @@ class WatchTests(OutboxFixture):
             result = dispatch.run(self.c, self.night)
         self.assertEqual(result["handled"][0]["action"], "hold")
         bridge.assert_not_called()
+
+
+class WearablePhotoTests(OutboxFixture):
+    """Her photos to what they wear, while they wear it (wearable_photos): the bridge's "wearable-worn" takes a photo
+    only then, and then it never reaches the chat; not worn, not online, the switch off, or a text: the chat as ever.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.c.device_bridge_url = "http://127.0.0.1:9/knock"
+        token = self.c.home / "secrets" / "device-bridge.token"
+        token.parent.mkdir(parents=True, exist_ok=True)
+        token.write_text("t0k", encoding="utf-8")
+        self.c.device_bridge_token_file = str(token)
+        self.photo = self.c.vault / "lake.png"
+        self.photo.parent.mkdir(parents=True, exist_ok=True)
+        self.photo.write_bytes(b"\x89PNG not really")
+        self.entry = {
+            "id": "msg-1",
+            "content": "image",
+            "media_path": str(self.photo),
+            "body": "The lake at dusk",
+        }
+
+    def deliver(self, took):
+        import companion_dispatch as dispatch
+        import companion_watchalong as watchalong
+
+        asked, chat = [], []
+
+        def bridge(c, text, buzz, surface, ident, photo=None):
+            asked.append(
+                {"text": text, "surface": surface, "id": ident, "photo": photo}
+            )
+            return (["wearable"], "") if took else ([], "nothing connected")
+
+        def to_chat(c, body, target):
+            chat.append(body)
+            return {"outcome": "sent", "detail": "telegram"}
+
+        with (
+            patch("companion_media_review.ensure_delivery", lambda *a, **k: None),
+            patch.object(watchalong, "device_send", bridge),
+            patch.object(dispatch, "hermes_send_result", to_chat),
+        ):
+            out = dispatch.deliver(self.c, dict(self.entry))
+        return out, asked, chat
+
+    def test_worn_it_goes_to_the_wearable_and_never_the_chat(self):
+        self.c.wearable_photos = True
+        out, asked, chat = self.deliver(took=True)
+        self.assertEqual(out["outcome"], "sent")
+        self.assertIn("wearable", out["detail"])
+        self.assertEqual(asked, [{"text": "The lake at dusk", "surface": "wearable-worn", "id": "msg-1",
+                                  "photo": str(self.photo)}])  # fmt: skip
+        self.assertEqual(chat, [])
+
+    def test_an_intimate_photo_goes_to_the_chat_only(self):
+        import companion_media_review as review
+
+        self.c.wearable_photos = True
+        review.write_metadata(self.photo, {"intimate": True})
+        out, asked, chat = self.deliver(took=True)
+        self.assertEqual(asked, [])  # worn and online, and still never the wearable
+        self.assertEqual(len(chat), 1)
+        self.assertTrue(chat[0].startswith(f"MEDIA:{self.photo}\n"))
+
+    def test_a_photo_the_scanner_rated_adult_or_unsure_goes_to_the_chat_only(self):
+        import companion_media_review as review
+
+        self.c.wearable_photos = True
+        for rating in (
+            "nsfw",
+            "unknown",
+        ):  # as the scanner writes them: a rating and its review
+            review.write_metadata(
+                self.photo, {"rating": rating, "review": {"status": "held"}}
+            )
+            out, asked, chat = self.deliver(took=True)
+            self.assertEqual((asked, len(chat)), ([], 1), rating)
+        review.write_metadata(self.photo, {"rating": "safe"})
+        out, asked, chat = self.deliver(took=True)
+        self.assertEqual(
+            (len(asked), chat), (1, [])
+        )  # a safe one may still go to the wearable
+
+    def test_queued_for_the_watch_an_intimate_photo_goes_to_the_chat(self):
+        import companion_dispatch as dispatch
+        import companion_media_review as review
+
+        review.write_metadata(self.photo, {"intimate": True})
+        sent = []
+        with (
+            patch("companion_media_review.ensure_delivery", lambda *a, **k: None),
+            patch.object(
+                dispatch, "device_send_result", side_effect=AssertionError("a device")
+            ),
+            patch.object(
+                dispatch,
+                "hermes_send_result",
+                lambda c, body, target: sent.append(target) or {"outcome": "sent"},
+            ),
+        ):
+            dispatch.deliver(self.c, {**self.entry, "target": "watch"})
+        self.assertEqual(sent, ["telegram"])
+
+    def test_not_worn_or_not_online_it_goes_to_the_chat(self):
+        self.c.wearable_photos = True
+        out, asked, chat = self.deliver(took=False)
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(len(chat), 1)
+        self.assertTrue(chat[0].startswith(f"MEDIA:{self.photo}\n"))
+
+    def test_switched_off_the_bridge_is_never_asked(self):
+        out, asked, chat = self.deliver(took=True)
+        self.assertEqual(asked, [])
+        self.assertEqual(len(chat), 1)
+
+    def test_a_text_never_goes_this_way(self):
+        import companion_dispatch as dispatch
+        import companion_watchalong as watchalong
+
+        self.c.wearable_photos = True
+        with (
+            patch.object(
+                watchalong, "device_send", side_effect=AssertionError("asked")
+            ),
+            patch.object(
+                dispatch,
+                "hermes_send_result",
+                lambda c, body, target: {"outcome": "sent"},
+            ),
+        ):
+            out = dispatch.deliver(
+                self.c, {"id": "msg-2", "content": "text", "body": "hi"}
+            )
+        self.assertEqual(out["outcome"], "sent")
+
+    def test_the_setting_must_be_true_or_false(self):
+        root = pathlib.Path(self.tmp.name)
+        with self.assertRaisesRegex(ValueError, "wearable_photos"):
+            cc.Companion(
+                agent="Nova",
+                human="Alex",
+                hermes_root=root / "h2",
+                vault=root / "v2",
+                wearable_photos="yes",
+            )

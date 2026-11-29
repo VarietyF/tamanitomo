@@ -52,13 +52,14 @@ def test_ha_sensor_missing_token(companion, tmp_path):
 
 def test_ha_sensor_success(companion):
     mock_response = mock.MagicMock()
-    mock_response.read.return_value = json.dumps({
-        "state": "home",
-        "attributes": {"friendly_name": "Martin", "latitude": 47.23}
-    }).encode("utf-8")
+    mock_response.read.return_value = json.dumps(
+        {"state": "home", "attributes": {"friendly_name": "Martin", "latitude": 47.23}}
+    ).encode("utf-8")
     mock_response.__enter__.return_value = mock_response
 
-    with mock.patch("urllib.request.urlopen", return_value=mock_response) as mock_urlopen:
+    with mock.patch(
+        "urllib.request.urlopen", return_value=mock_response
+    ) as mock_urlopen:
         text, extra = sensors.homeassistant(companion, NOW)
         assert text == "Martin is currently home."
         assert isinstance(extra, dict)

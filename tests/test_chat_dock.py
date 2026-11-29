@@ -127,7 +127,7 @@ def workspace(tmp_path):
         json.dumps({"telegram": ["4242"]}), encoding="utf-8"
     )
     runtime.note_workspace_session(c, "web")
-    with sqlite3.connect(c.home / "state.db") as db:
+    with contextlib.closing(sqlite3.connect(c.home / "state.db")) as db, db:
         db.executescript(
             "\n            CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL,\n                profile_name TEXT, user_id TEXT, chat_id TEXT, chat_type TEXT);\n            CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT,\n                content TEXT, timestamp REAL, platform_message_id TEXT, display_kind TEXT,\n                _compressed_summary INTEGER DEFAULT 0, active INTEGER DEFAULT 1,\n                compacted INTEGER DEFAULT 0);\n        "
         )
@@ -199,7 +199,7 @@ def test_feed_sync_reports_new_rows_edits_and_removed_visibility(workspace):
     c, _, client = workspace
     page = client.get("/api/feed").json()
     known = {row["id"]: row["revision"] for row in page["messages"]}
-    with sqlite3.connect(c.home / "state.db") as db:
+    with contextlib.closing(sqlite3.connect(c.home / "state.db")) as db, db:
         db.execute("UPDATE messages SET content='corrected owner text' WHERE id=3")
         db.execute("UPDATE messages SET display_kind='internal' WHERE id=2")
         db.execute("DELETE FROM messages WHERE id=1")
@@ -233,7 +233,7 @@ def test_feed_sync_reports_new_rows_edits_and_removed_visibility(workspace):
 def test_feed_sync_paginates_equal_timestamps_and_revoked_owner_binding(workspace):
     c, _, client = workspace
     initial = client.get("/api/feed").json()
-    with sqlite3.connect(c.home / "state.db") as db:
+    with contextlib.closing(sqlite3.connect(c.home / "state.db")) as db, db:
         db.executemany(
             "INSERT INTO messages(id,session_id,role,content,timestamp) VALUES (?,'web','assistant',?,200)",
             [(i, f"message {i}") for i in range(30, 235)],
@@ -247,7 +247,9 @@ def test_feed_sync_paginates_equal_timestamps_and_revoked_owner_binding(workspac
     assert [r["id"] for r in first["messages"] + second["messages"]] == [
         str(i) for i in range(30, 235)
     ]
-    (c.home / ".tamanitomo-chat-owner.json").write_text('{"telegram": []}')
+    (c.home / ".tamanitomo-chat-owner.json").write_text(
+        '{"telegram": []}', encoding="utf-8"
+    )
     revoked = client.post(
         "/api/feed/sync", json={"after": second["after"], "known": {"3": "old"}}
     ).json()
@@ -257,7 +259,7 @@ def test_feed_sync_paginates_equal_timestamps_and_revoked_owner_binding(workspac
 
 def test_conversation_search_is_literal_unicode_and_owner_scoped(workspace):
     c, _, client = workspace
-    with sqlite3.connect(c.home / "state.db") as db:
+    with contextlib.closing(sqlite3.connect(c.home / "state.db")) as db, db:
         db.execute(
             "UPDATE messages SET content='Straße 100%_ memorable' WHERE id IN (1,3,4,5,8,20,21)"
         )
@@ -293,7 +295,7 @@ def test_search_pages_and_day_filter_use_profile_timezone(workspace):
         dt.datetime(2026, 3, 9, 3, 59, tzinfo=dt.timezone.utc).timestamp(),
         dt.datetime(2026, 3, 9, 4, 0, tzinfo=dt.timezone.utc).timestamp(),
     ]
-    with sqlite3.connect(c.home / "state.db") as db:
+    with contextlib.closing(sqlite3.connect(c.home / "state.db")) as db, db:
         db.executemany(
             "INSERT INTO messages(id,session_id,role,content,timestamp) VALUES (?,'web','assistant','old shared joke',?)",
             [(30 + index, stamp) for index, stamp in enumerate(stamps)],
@@ -309,7 +311,7 @@ def test_search_pages_and_day_filter_use_profile_timezone(workspace):
 
 def test_search_context_shows_only_public_same_session_messages(workspace):
     c, _, client = workspace
-    with sqlite3.connect(c.home / "state.db") as db:
+    with contextlib.closing(sqlite3.connect(c.home / "state.db")) as db, db:
         db.executemany(
             "INSERT INTO messages(id,session_id,role,content,timestamp) VALUES (?,'web',?,?,?)",
             [
@@ -659,6 +661,8 @@ class StreamProcessTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 check=True,
+                encoding="utf-8",
+                errors="replace",
             )
             events = [json.loads(line) for line in result.stdout.splitlines()]
             self.assertEqual(
@@ -705,6 +709,8 @@ class WarmBridgeTests(unittest.TestCase):
             capture_output=True,
             text=True,
             check=True,
+            encoding="utf-8",
+            errors="replace",
         )
         events = [json.loads(line) for line in bridge.stdout.splitlines()]
         self.assertEqual(events[0], {"event": "session", "id": "s1"})
@@ -717,6 +723,8 @@ class WarmBridgeTests(unittest.TestCase):
             env=self.env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         self.assertEqual((bridge.returncode, bridge.stdout), (0, ""))
 
@@ -853,9 +861,12 @@ class WorkspaceAssetPerformanceTests(WorkspaceFixture):
         revisit = self.client.get("/", headers={"if-none-match": page.headers["etag"]})
         assert revisit.status_code == 304
         asset = Path(self.tmp.name) / "asset.js"
-        asset.write_text("old")
+        asset.write_text("old", encoding="utf-8")
         old_version = asset_version(asset)
-        import time; time.sleep(0.01); asset.write_text("new")
+        import time
+
+        time.sleep(0.01)
+        asset.write_text("new", encoding="utf-8")
         assert asset_version(asset) != old_version
         # Private API responses are still uncached and uncompressed.
         api = self.get("/api/profiles")

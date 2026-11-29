@@ -26,7 +26,14 @@ class ActiveChatTimelineTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name)
         (self.home / "companion.json").write_text(
-            json.dumps({"name": "nell", "human": "Martin", "timezone": "Europe/London", "image_timeline": True})
+            json.dumps(
+                {
+                    "name": "nell",
+                    "human": "Martin",
+                    "timezone": "Europe/London",
+                    "image_timeline": True,
+                }
+            )
         )
         self.c = cc.load(self.home)
         self.now = dt.datetime(2026, 11, 27, 15, 0, tzinfo=ZoneInfo("Europe/London"))
@@ -52,11 +59,21 @@ class ActiveChatTimelineTests(unittest.TestCase):
     def test_timeline_not_skipped_when_chat_idle_over_30_minutes(self):
         # 45 minutes since Martin spoke (>= 0.5h)
         mock_thread = {"available": True, "hours_since_human": 0.75}
-        with patch("companion_thread.read", return_value=mock_thread),              patch("companion_sleep.status", return_value={"asleep": False}),              patch("companion_timeline.current", return_value={"state": {"activity": "reading"}}),              patch("companion_timeline.provider_down", return_value=None):
+        with (
+            patch("companion_thread.read", return_value=mock_thread),
+            patch("companion_sleep.status", return_value={"asleep": False}),
+            patch(
+                "companion_timeline.current",
+                return_value={"state": {"activity": "reading"}},
+            ),
+            patch("companion_timeline.provider_down", return_value=None),
+        ):
             refusal, _, _ = timeline._refusal(self.c, self.now)
             # Not refused by active conversation
             if refusal:
-                self.assertNotIn("Active conversation in progress", refusal.get("reason", ""))
+                self.assertNotIn(
+                    "Active conversation in progress", refusal.get("reason", "")
+                )
 
 
 class ActiveChatOutboxHoldTests(unittest.TestCase):
@@ -64,14 +81,16 @@ class ActiveChatOutboxHoldTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name)
         (self.home / "companion.json").write_text(
-            json.dumps({
-                "name": "nell",
-                "human": "Martin",
-                "timezone": "Europe/London",
-                "quiet_start": "23:00",
-                "quiet_end": "07:00",
-                "outreach_spacing_minutes": 0,
-            })
+            json.dumps(
+                {
+                    "name": "nell",
+                    "human": "Martin",
+                    "timezone": "Europe/London",
+                    "quiet_start": "23:00",
+                    "quiet_end": "07:00",
+                    "outreach_spacing_minutes": 0,
+                }
+            )
         )
         self.c = cc.load(self.home)
         self.now = dt.datetime(2026, 11, 27, 15, 0, tzinfo=ZoneInfo("Europe/London"))
@@ -102,7 +121,15 @@ class ActiveChatOutboxHoldTests(unittest.TestCase):
             "priority": "high",
         }
         mock_thread = {"available": True, "hours_since_human": 0.1}
-        with patch("companion_thread.read", return_value=mock_thread),              patch("companion_dispatch.wearable_says", return_value=(False, False)),              patch("companion_outreach.in_quiet_hours", return_value=False),              patch("companion_outreach.decide", return_value={"allowed": True, "reason": "ok"}):
+        with (
+            patch("companion_thread.read", return_value=mock_thread),
+            patch("companion_dispatch.wearable_says", return_value=(False, False)),
+            patch("companion_outreach.in_quiet_hours", return_value=False),
+            patch(
+                "companion_outreach.decide",
+                return_value={"allowed": True, "reason": "ok"},
+            ),
+        ):
             res = dispatch.verdict(self.c, entry, self.now)
             self.assertNotEqual(res["action"], "hold")
 
@@ -115,7 +142,15 @@ class ActiveChatOutboxHoldTests(unittest.TestCase):
             "priority": "normal",
         }
         mock_thread = {"available": True, "hours_since_human": 1.2}
-        with patch("companion_thread.read", return_value=mock_thread),              patch("companion_dispatch.wearable_says", return_value=(False, False)),              patch("companion_outreach.in_quiet_hours", return_value=False),              patch("companion_outreach.decide", return_value={"allowed": True, "reason": "ok"}):
+        with (
+            patch("companion_thread.read", return_value=mock_thread),
+            patch("companion_dispatch.wearable_says", return_value=(False, False)),
+            patch("companion_outreach.in_quiet_hours", return_value=False),
+            patch(
+                "companion_outreach.decide",
+                return_value={"allowed": True, "reason": "ok"},
+            ),
+        ):
             res = dispatch.verdict(self.c, entry, self.now)
             self.assertEqual(res["action"], "send")
 
@@ -137,14 +172,26 @@ class LiveSceneOverrideTests(unittest.TestCase):
 
         # Seed an existing plan with an errand from 14:30 to 16:30
         import companion_places
+
         companion_places.add(
             self.c,
-            {"home": True, "name": "home", "description": "our apartment", "rooms": ["Living room", "Kitchen", "Office"]},
+            {
+                "home": True,
+                "name": "home",
+                "description": "our apartment",
+                "rooms": ["Living room", "Kitchen", "Office"],
+            },
             self.now,
         )
         presence.update_wardrobe(
             self.c,
-            [{"id": "loungewear", "description": "cozy sweatpants and sweater", "use": "casual"}],
+            [
+                {
+                    "id": "loungewear",
+                    "description": "cozy sweatpants and sweater",
+                    "use": "casual",
+                }
+            ],
         )
         presence.update(
             self.c,
@@ -163,15 +210,17 @@ class LiveSceneOverrideTests(unittest.TestCase):
         )
         today = self.now.date()
         p = plan.empty(today)
-        p["items"].append({
-            "id": "errand-1",
-            "what": "running errands at market",
-            "setting": "downtown",
-            "start": "14:30",
-            "end": "16:30",
-            "kind": "other",
-            "status": "planned",
-        })
+        p["items"].append(
+            {
+                "id": "errand-1",
+                "what": "running errands at market",
+                "setting": "downtown",
+                "start": "14:30",
+                "end": "16:30",
+                "kind": "other",
+                "status": "planned",
+            }
+        )
         plan._write(self.c, today, p)
 
     def tearDown(self):

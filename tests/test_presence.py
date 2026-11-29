@@ -1504,6 +1504,8 @@ class ReleaseManifestTests(unittest.TestCase):
             cwd=ROOT,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         if tracked.returncode:
             self.skipTest("not a git checkout")
@@ -1587,6 +1589,37 @@ class ShortFormSceneTests(AwakeFingerprintProseTests):
             state["asleep"], "getting up must end sleep without being told twice"
         )
         self.assertEqual(state["location"], "kitchen")
+
+    def test_a_move_without_new_words_does_not_carry_the_old_location(self):
+        """3.63.0: "out and about, on the way to the post office" could ride along from a morning errand through the
+        rest of a day at home, because each transition named only the new place."""
+        import companion_places as places
+
+        places.add(self.c, {"home": True, "description": "A small house with a porch.",
+                            "rooms": ["Living room=couch and lamp", "Bedroom=quiet, a reading lamp",
+                                      "Kitchen=blue table"]}, self.now)  # fmt: skip
+        out_ = self.now + dt.timedelta(minutes=20)
+        presence.transition_scene(self.c, "heading out to the post office", "Parcel day.", "Out the door.",
+                                  location="out and about, on the way to the post office", place="out",
+                                  now=out_)  # fmt: skip
+        home = out_ + dt.timedelta(hours=3)
+        presence.transition_scene(self.c, "back home, opening the parcel", "Done there.", "Home again.",
+                                  place="home", room="Living room", now=home)  # fmt: skip
+        state = presence.current(self.c)["state"]
+        self.assertEqual(state["location"], "home, in the living room")
+        later = home + dt.timedelta(hours=1)
+        presence.transition_scene(
+            self.c, "reading in bed", "Tired.", "Lamp low.", room="bedroom", now=later
+        )
+        self.assertEqual(
+            presence.current(self.c)["state"]["location"], "home, in the bedroom"
+        )
+        words = later + dt.timedelta(hours=1)
+        presence.transition_scene(self.c, "making tea", "Thirsty.", "Kettle on.", location="the kitchen at home",
+                                  place="home", room="Kitchen", now=words)  # fmt: skip
+        self.assertEqual(
+            presence.current(self.c)["state"]["location"], "the kitchen at home"
+        )  # her words win
 
     def test_a_record_that_changes_activity_ends_sleep_unless_it_says_otherwise(self):
         bed = self.now + dt.timedelta(minutes=15)
@@ -1679,14 +1712,23 @@ class PromiseTests(AwakeFingerprintProseTests):
         said = self.now + dt.timedelta(minutes=5)
         item = presence.promise(self.c, "call back", 30, now=said)["commitment"]
         with self.assertRaisesRegex(ValueError, "--reason"):
-            presence.promise(self.c, drop=item["id"], now=said + dt.timedelta(minutes=40))
+            presence.promise(
+                self.c, drop=item["id"], now=said + dt.timedelta(minutes=40)
+            )
         presence.promise(
-            self.c, drop=item["id"], reason="Fell asleep early.", now=said + dt.timedelta(minutes=40)
+            self.c,
+            drop=item["id"],
+            reason="Fell asleep early.",
+            now=said + dt.timedelta(minutes=40),
         )
         held = presence.current(self.c)["state"]["commitments"]
-        self.assertEqual([i["status"] for i in held if i["id"] == item["id"]], ["cancelled"])
+        self.assertEqual(
+            [i["status"] for i in held if i["id"] == item["id"]], ["cancelled"]
+        )
         with self.assertRaisesRegex(ValueError, "no commitment 'nope'"):
-            presence.promise(self.c, done="nope", reason="x", now=said + dt.timedelta(minutes=41))
+            presence.promise(
+                self.c, done="nope", reason="x", now=said + dt.timedelta(minutes=41)
+            )
 
 
 class OverdueFingerprintTests(AwakeFingerprintProseTests):
@@ -1705,16 +1747,24 @@ class OverdueFingerprintTests(AwakeFingerprintProseTests):
         )
         started = self.now + dt.timedelta(minutes=15)
         within = preread.fingerprint(self.c, started + dt.timedelta(minutes=30))
-        self.assertEqual(within, preread.fingerprint(self.c, started + dt.timedelta(minutes=44)))
+        self.assertEqual(
+            within, preread.fingerprint(self.c, started + dt.timedelta(minutes=44))
+        )
         overdue = preread.fingerprint(self.c, started + dt.timedelta(minutes=46))
         self.assertNotEqual(within, overdue)
         later = preread.fingerprint(self.c, started + dt.timedelta(minutes=46 + 60))
         self.assertNotEqual(overdue, later, "and again each hour it carries on")
 
-    def test_an_ordinary_moment_is_left_alone_for_an_afternoon(self):
+    def test_an_ordinary_moment_is_left_alone_for_two_hours(self):
         first = preread.fingerprint(self.c, self.now + dt.timedelta(minutes=10))
-        self.assertEqual(first, preread.fingerprint(self.c, self.now + dt.timedelta(hours=2, minutes=50)))
-        self.assertNotEqual(first, preread.fingerprint(self.c, self.now + dt.timedelta(hours=3, minutes=5)))
+        self.assertEqual(
+            first,
+            preread.fingerprint(self.c, self.now + dt.timedelta(hours=1, minutes=50)),
+        )
+        self.assertNotEqual(
+            first,
+            preread.fingerprint(self.c, self.now + dt.timedelta(hours=2, minutes=5)),
+        )
 
     def test_its_own_estimate_decides_when_it_has_run_long(self):
         presence.transition_scene(
@@ -1746,18 +1796,31 @@ class OverdueFingerprintTests(AwakeFingerprintProseTests):
         )
         state = presence.current(self.c)["state"]
         started = self.now + dt.timedelta(minutes=15)
-        self.assertNotIn("RUNNING LONG", companion_day.render(state, started + dt.timedelta(minutes=30)))
-        self.assertIn("RUNNING LONG: 50 minutes in", companion_day.render(state, started + dt.timedelta(minutes=50)))
+        self.assertNotIn(
+            "RUNNING LONG",
+            companion_day.render(state, started + dt.timedelta(minutes=30)),
+        )
+        self.assertIn(
+            "RUNNING LONG: 50 minutes in",
+            companion_day.render(state, started + dt.timedelta(minutes=50)),
+        )
 
 
 class OutfitIdErrorTests(AwakeFingerprintProseTests):
     """A wrong outfit id is answered with the id she meant and the ones she has."""
 
     def test_a_described_towel_points_at_the_towel_id(self):
-        with self.assertRaisesRegex(ValueError, r"'soft white towel' is not a wardrobe id\. Did you mean towel\?.*tee"):
+        with self.assertRaisesRegex(
+            ValueError,
+            r"'striped beach towel' is not a wardrobe id\. Did you mean towel\?.*tee",
+        ):
             presence.transition_scene(
-                self.c, "wrapped in a towel", "Grabbed one.", "Warm.",
-                outfit=["soft white towel"], setting="private",
+                self.c,
+                "wrapped in a towel",
+                "Grabbed one.",
+                "Warm.",
+                outfit=["striped beach towel"],
+                setting="private",
                 now=self.now + dt.timedelta(minutes=5),
             )
 
@@ -1771,7 +1834,12 @@ class RoutineWakeTests(AwakeFingerprintProseTests):
                 {
                     "kind": "imagined_routine",
                     "daily": [
-                        {"start": "13:00", "end": "14:30", "activity": "a walk outside", "setting": "the park"}
+                        {
+                            "start": "13:00",
+                            "end": "14:30",
+                            "activity": "a walk outside",
+                            "setting": "the park",
+                        }
                     ],
                 }
             ),

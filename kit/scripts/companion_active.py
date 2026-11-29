@@ -189,13 +189,16 @@ def recent_conversation(c, now=None):
             text = (msg.get("text") or "").strip()
             if text:
                 lines.append(f"**{speaker}**: {text}")
+        failed = companion_thread.failed_reply_line(c, thread_data)
+        if failed:
+            lines += ["", failed]
         lines.append("")
         lines.append("CONVERSATIONAL REALITY & AGREED COMMITMENTS:")
         lines.append(
             "A suggestion, invitation, or persuasion attempt is a proposal, not an agreement. "
             "You may accept, decline, or suggest another time, according to your own wishes and commitments. "
             "Honor activities you actually agreed to and follow-ups you promised; do not infer acceptance from the human's request alone. "
-            "An agreed change takes priority over a default routine anchor. Change existing commitments explicitly, with a reason; a new proposal does not cancel them."
+            "An agreed change takes priority over what you usually do at that time. Change existing commitments explicitly, with a reason; a new proposal does not cancel them."
         )
         return "\n".join(lines)
     except Exception:
@@ -211,12 +214,21 @@ def intended_plan(c, now=None):
         if not plan:
             return ""
         lines = []
-        lines.append(f"**Intended day**: {plan.get('intent','')}")
+        local = (now or dt.datetime.now(_tz(c))).astimezone(_tz(c))
+        ahead = str(plan.get("date") or "") > local.date().isoformat()
+        lines.append(
+            f"**{'Plan for tomorrow' if ahead else 'Intended day'}**"
+            + (f" ({plan['date']})" if ahead else "")
+            + f": {plan.get('intent','')}"
+        )
         if plan.get("theme"):
             lines.append(f"**Theme / Archetype**: {plan.get('theme')}")
         outfit = plan.get("laid_out_outfit")
         if outfit:
-            lines.append(f"**Clothes laid out last night**: {', '.join(outfit)}")
+            lines.append(
+                f"**Clothes laid out{' for the morning' if ahead else ' last night'}**: "
+                + ", ".join(outfit)
+            )
         if plan.get("notes"):
             lines.append(f"**Notes**: {plan.get('notes')}")
         lines.append("")

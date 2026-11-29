@@ -277,7 +277,7 @@ def pulse(
     if phase == "morning":
         system += " This is the morning checkpoint: reflect waking, rest and the start of the day. If already awake, continue coherently; do not rewind to bed."
     elif phase == "winddown":
-        system += " This is the bedtime checkpoint: reflect how the day ends and preparations for rest, without inventing resolved feelings or finished commitments. Author your loose intended plan for tomorrow in next (e.g. walking along the beach and lunch at the pier, going to the library to research cooking ramen, shopping to surprise your human, or taking a slow rest day)."
+        system += " This is the bedtime checkpoint: reflect how the day ends and preparations for rest, without inventing resolved feelings or finished commitments. Author your loose intended plan for tomorrow in next (e.g. a long walk and lunch somewhere new, a library afternoon with a dumpling book, shopping to surprise your human, or taking a slow rest day)."
     if lifestyle.enabled(c):
         # A life checkpoint needs current facts, not a second copy of an old
         # autonomy diary that anchors a small model to yesterday's scene.
@@ -285,9 +285,10 @@ def pulse(
 
         user = (
             companion_active.build(c, now)
-            + "\nRoutine anchors:\n"
+            + "\nWhat you usually do today (invitations, not attendance):\n"
             + json.dumps(
-                companion_life.routine(c.life, now, c.agent), ensure_ascii=False
+                preread.plain_routine(companion_life.routine(c.life, now, c.agent)),
+                ensure_ascii=False,
             )
             + "\n"
             + lifestyle.render(c, now, previous)
@@ -306,7 +307,7 @@ def pulse(
         # The end of a day is the only moment anything looks past it. Without this
         # she has a rhythm and no intentions: the same seven anchors every day,
         # and nothing she did today shaping tomorrow.
-        tomorrow = now.date() + dt.timedelta(days=1)
+        tomorrow = companion_life.planning_for(c, now)
         offered = companion_life.suggest(
             c.life,
             tomorrow,
@@ -341,7 +342,9 @@ def pulse(
                 f'`tomorrow.items` with kind "idea" and ref "{lifestyle.SHOP_IDEA}":\n'
                 + shopping
             )
-        due = companion_life.people_due(c.life, (now.date() + dt.timedelta(days=1)), 3)
+        due = companion_life.people_due(
+            c.life, (companion_life.planning_for(c, now)), 3
+        )
         if due:
             user += (
                 "\nPEOPLE — who you have not seen in a while. Seeing someone is a real way to "
@@ -378,14 +381,14 @@ def pulse(
             "nothing in particular -- an ordinary day is a real answer and is better than "
             "inventing an outing. `intent` is one sentence in your own words. `theme` must be "
             'one of the listed names: pick the shape the day should take, or "custom" to keep '
-            "your ordinary anchors while still recording the intention. `outfit` is the clothes "
+            "your ordinary day while still recording the intention. `outfit` is the clothes "
             "you set out tonight, by id; leave out what you are sleeping in."
         )
     user += f"\nCHECKPOINT TO WRITE NOW: {phase}, local time {now.isoformat()}. The current record above is historical input. Reconsider its activity, time references, lighting and ongoing appliances against the elapsed time. Write this checkpoint, not another copy of the old scene."
     roll = (abs(hash((now.date().isoformat(), c.agent))) % 100) + 1
     if roll == 1:
-        user += f'\n★ SPONTANEITY ROLL: 1/100 roll triggered for today! You have natural freedom to take an unplanned detour, break your scheduled routine, follow an unexpected creative whim or leisurely impulse, and defer routine anchors (decision="defer") with your spontaneous reason.'
-    user += '\nAUTONOMY & USER INFLUENCE: If recent conversation with the human suggests an activity, or you agreed on something in chat, honoring that takes priority over routine anchors! Defer conflicting routine anchors (decision="defer") and fulfill what was agreed in chat.'
+        user += f'\n★ SPONTANEITY ROLL: 1/100 roll triggered for today! You have natural freedom to take an unplanned detour, break your scheduled routine, follow an unexpected creative whim or leisurely impulse, and defer what you usually do (decision="defer") with your spontaneous reason.'
+    user += '\nAUTONOMY & USER INFLUENCE: If recent conversation with the human suggests an activity, or you agreed on something in chat, honoring that takes priority over your usual routine! Defer what was usually on (decision="defer") and fulfill what was agreed in chat.'
     state = previous["state"]
     started = day.timestamp(state.get("started_at", previous["recorded_at"]))
     elapsed = (now - started).total_seconds() / 60
@@ -539,7 +542,7 @@ def pulse(
         # `save_tomorrow_plan` refuses a theme she did not choose from her own
         # catalog, which is the only use wording gets here: to be rejected.
         plan = data["tomorrow"]
-        target = now.date() + dt.timedelta(days=1)
+        target = companion_life.planning_for(c, now)
         rows = [r for r in (plan.get("items") or []) if isinstance(r, dict)]
         taken = [
             str(r.get("ref"))

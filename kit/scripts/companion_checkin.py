@@ -2,7 +2,7 @@
 """Reflect within minutes of a conversation, not at four in the morning.
 
 The daily job is the right place for the shape of a day. It is the wrong place
-for "he mentioned his sister is called Bee" — twelve hours later, that detail is
+for "he mentioned he is learning the cello" — twelve hours later, that detail is
 competing with everything else that happened, and the session it came from may
 already have been compacted.
 
@@ -50,7 +50,7 @@ def read(c):
         return {"pending": 0, "last_end": "", "last_reflected": ""}
 
 
-OWNER_PLATFORMS = frozenset({"cli", "desktop", "tui", "telegram"})
+OWNER_PLATFORMS = frozenset({"cli", "desktop", "tui", "telegram", "matrix"})
 
 
 def flag(c, now=None, session_id="", platform="", trusted=False):
@@ -210,6 +210,15 @@ def preread(c, now=None):
             + ".]"
         )
         out.extend(kept)
+        try:
+            import companion_notes
+
+            phrases = companion_notes.phrases_line(c, now)
+        except Exception:  # noqa: BLE001 -- a line, never the run
+            phrases = ""
+        if phrases:
+            out.append("")
+            out.append(phrases)
     try:
         import companion_asks
 

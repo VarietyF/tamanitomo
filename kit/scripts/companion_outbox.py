@@ -81,9 +81,16 @@ TOUCH_CHARS = 60
 TOUCH_PER_HOUR = 6
 
 
-def check_target(value, human="the human"):
-    """'telegram' when absent; a platform or platform:chat_id when given; else refused."""
-    target = str(value or "").strip() or "telegram"
+def default_target(c):
+    """Where her messages go when they name no channel: the companion's outreach_target, Telegram unless set
+    (3.67.3: it was always Telegram, even for someone whose home channel is elsewhere).
+    """
+    return str(getattr(c, "outreach_target", "") or "").strip() or "telegram"
+
+
+def check_target(value, human="the human", default="telegram"):
+    """`default` when absent; a platform or platform:chat_id when given; else refused."""
+    target = str(value or "").strip() or default
     platform = target.split(":", 1)[0].lower()
     if target.lower() in DEVICE_TARGETS:
         return target.lower()
@@ -109,6 +116,15 @@ OPENER_WORDS = 3
 OPENER_REPEATS = 3
 OPENER_WINDOW = 10
 EARLIER_SHOWN = 8
+# The same opening twice in one stretch of a day. Two captions a little apart that begin
+# with the same few words can share too few words overall to count as the same message,
+# and still read as a repeat.
+LEAD_WORDS = 4
+LEAD_HOURS = 12
+# What a message may start with before what it says: a greeting, an interjection, a name.
+GREETINGS = frozenset(
+    "good morning afternoon evening night hey hi hello oh so okay ok well".split()
+)
 
 RITUAL_GREETINGS = {
     "morning": (
@@ -191,7 +207,9 @@ def queue(c, entry, now=None):
     ttl = entry.get("ttl_hours", DEFAULT_TTL_HOURS)
     if not isinstance(ttl, (int, float)) or not 0 < ttl <= 168:
         raise ValueError("ttl_hours must be a positive number of hours, at most a week")
-    target = check_target(entry.get("target"), getattr(c, "human", "the human"))
+    target = check_target(
+        entry.get("target"), getattr(c, "human", "the human"), default_target(c)
+    )
     buzz = str(entry.get("buzz") or "").lower()
     if target in DEVICE_TARGETS:
         if not getattr(c, "device_bridge_url", ""):
@@ -224,7 +242,11 @@ def queue(c, entry, now=None):
                 and prior.get("body", "").strip() == body.strip()
             ):
                 return {"written": False, "entry": prior}
-        again = repeats(c, body, now, history) if priority not in ('high', 'urgent') else None
+        again = (
+            repeats(c, body, now, history)
+            if priority not in ("high", "urgent")
+            else None
+        )
         if again:
             raise ValueError(again)
 
@@ -238,22 +260,41 @@ def queue(c, entry, now=None):
                     for prior in waiting:
                         if prior.get("content") == "image":
                             try:
-                                qat = dt.datetime.fromisoformat(prior.get("queued_at", ""))
+                                qat = dt.datetime.fromisoformat(
+                                    prior.get("queued_at", "")
+                                )
                                 if qat.tzinfo is None:
                                     qat = qat.replace(tzinfo=tz)
                                 if outreach.in_quiet_hours(c, qat):
-                                    mark(c, prior["id"], "withheld", "superseded by fresher morning photo", now=now)
+                                    mark(
+                                        c,
+                                        prior["id"],
+                                        "withheld",
+                                        "superseded by fresher morning photo",
+                                        now=now,
+                                    )
                             except Exception:
                                 pass
                 elif _greeting_ritual(body) == "morning":
                     for prior in waiting:
-                        if prior.get("content") != "image" and _greeting_ritual(prior.get("body")) == "morning":
+                        if (
+                            prior.get("content") != "image"
+                            and _greeting_ritual(prior.get("body")) == "morning"
+                        ):
                             try:
-                                qat = dt.datetime.fromisoformat(prior.get("queued_at", ""))
+                                qat = dt.datetime.fromisoformat(
+                                    prior.get("queued_at", "")
+                                )
                                 if qat.tzinfo is None:
                                     qat = qat.replace(tzinfo=tz)
                                 if outreach.in_quiet_hours(c, qat):
-                                    mark(c, prior["id"], "withheld", "superseded by fresher morning greeting", now=now)
+                                    mark(
+                                        c,
+                                        prior["id"],
+                                        "withheld",
+                                        "superseded by fresher morning greeting",
+                                        now=now,
+                                    )
                             except Exception:
                                 pass
         except Exception:
@@ -357,6 +398,39 @@ def _opener(body):
     return " ".join(words[:OPENER_WORDS]) if len(words) >= OPENER_WORDS else ""
 
 
+def _bare_words(body, names=frozenset()):
+    """Its words after any greeting and names it starts with."""
+    words = re.findall(r"[\w'’]+", str(body or "").casefold())
+    while words and (words[0] in GREETINGS or words[0] in names):
+        words = words[1:]
+    return words
+
+
+def _salutation(body, names=frozenset()):
+    """The habit a message opens with: "name" when it starts with a name ("Robin —
+    the..."), "good morning" for a morning greeting, else "". The three-word opener
+    could never see a name-first habit, since the words after the name differ."""
+    words = re.findall(r"[\w'’]+", str(body or "").casefold())[:4]
+    head = []
+    for word in words:
+        if word in GREETINGS or word in names:
+            head.append(word)
+        else:
+            break
+    if not head:
+        return ""
+    if head[0] in names:
+        return "name"
+    return "good morning" if "morning" in head else ""
+
+
+def _lead(body, names=frozenset()):
+    """How a message begins once it gets going: its first LEAD_WORDS words after any
+    greeting or name, for a message long enough to have a lead at all."""
+    words = _bare_words(body, names)
+    return " ".join(words[:LEAD_WORDS]) if len(words) >= LEAD_WORDS + 2 else ""
+
+
 def _said(history, now, tz):
     """(when, entry) for what she sent, or still has on its way, in the window."""
     out = []
@@ -413,6 +487,26 @@ def repeats(c, body, now=None, history=None):
                     f"you already said nearly this on {at.astimezone(tz):%a %d %b}: "
                     f'"{entry.get("body", "")[:120]}". Say something new, or nothing.'
                 )
+    lead = _lead(body, names)
+    if lead:
+        for at, entry in reversed(said):
+            if now - at > dt.timedelta(hours=LEAD_HOURS):
+                break
+            if _lead(entry.get("body"), names) == lead:
+                return (
+                    f"you began a message the same way at {at.astimezone(tz):%H:%M}: "
+                    f'"{entry.get("body", "")[:80]}". Say it another way, or say something new.'
+                )
+    hello = _salutation(body, names)
+    if hello and len(body.split()) >= 8:
+        sent = [e for _, e in said if e.get("status") == "sent"][-OPENER_WINDOW:]
+        same = [e for e in sent if _salutation(e.get("body"), names) == hello]
+        if len(same) >= OPENER_REPEATS:
+            return (
+                f"{len(same)} of your last {len(sent)} messages open with "
+                f'{"the name" if hello == "name" else chr(34) + hello + chr(34)}; '
+                "open this one another way."
+            )
     opener = _opener(body)
     if opener and len(body.split()) >= 8:
         sent = [e for _, e in said if e.get("status") == "sent"][-OPENER_WINDOW:]
@@ -502,34 +596,6 @@ def transition(c, ident, status, attempt, run_id, expect, now=None, detail="", *
     return slf._append(path_for(c), row, dedupe_id=False, guard=guard)
 
 
-def resolve_unknown(
-    c, ident, attempt, outcome, delivery, run_id="reconciler", now=None, detail=""
-):
-    """An `unknown` outcome may be replaced only by the SAME attempt with
-    positive evidence (a message_id or an explicit platform result). Nothing is ever resent.
-    """
-    if outcome not in ("sent", "failed"):
-        raise ValueError("a late outcome is sent or failed")
-    delivery = dict(delivery or {})
-    if not (delivery.get("message_id") or delivery.get("platform_result")):
-        return {
-            "written": False,
-            "refused": "a late outcome needs evidence: a message_id or a platform result",
-        }
-    return transition(
-        c,
-        ident,
-        outcome,
-        attempt,
-        run_id,
-        "unknown",
-        now,
-        detail,
-        delivery=delivery,
-        late=True,
-    )
-
-
 def fold(c):
     """Current state of every message ever queued, oldest first."""
     latest = {}
@@ -605,7 +671,7 @@ def sent_recently(c, now=None, hours=24, limit=6):
     for entry in fold(c):
         # An unconfirmed send went out as far as anyone can tell. Left off this list,
         # a photo whose upload timed out -- and that arrived anyway -- read to her as
-        # never sent, so she waited for it in a towel and queued it twice more.
+        # never sent, so it was queued twice more.
         if entry.get("status") not in ("sent", "unknown"):
             continue
         try:

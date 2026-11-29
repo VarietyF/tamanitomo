@@ -168,6 +168,12 @@ A whole `--set` batch is validated before any of it is written, so a rejected va
 config untouched rather than half-applied. Choosing **replies only** clears the daily allowance,
 since a companion that never writes first has nothing to spend.
 
+Where her own messages go when they name no channel is `outreach_target` in `companion.json`
+(3.67.3): a Hermes delivery platform such as `"telegram"` (the default) or `"matrix"`, which
+reaches that platform's home channel, or `"platform:chat_id"`. It covers her outbox, the outreach
+command, a photo kept off a watch, a `"chat"` alert and a watch-along reaction sent to the chat.
+An entry that names its own target keeps it, and the other platforms stay connected.
+
 The timezone is picked from a list rather than typed: US zones first with Eastern as the default,
 the currently-set zone next when it is not one of those, then **Somewhere else** drills into a
 region. An IANA name typed from memory is easy to get subtly wrong, and a wrong one misdates quiet
@@ -283,8 +289,8 @@ Optional, cheap, silent when they have nothing. Chosen at setup, changeable in t
 | `daylight` | Season, moon phase, sunrise and sunset | nothing; no network |
 | `dates` | Birthdays and anniversaries, a week ahead | a `dates.md` you write |
 | `care` | Things worth asking about again | a `care.md` you write |
-| `durations` | "married 13 years", counted from the date | dated lines in `dates.md` |
-| `thread` | How long since either of you wrote, and what that gap means | nothing |
+| `durations` | "friends for 9 years", counted from the date | dated lines in `dates.md` |
+| `thread` | How long since either of you wrote (off the record too), and what that gap means | nothing |
 | `viewing` | What you watch on your own Plex or Jellyfin (or both: a second server under "Also follow", `media_also`): what is on, what you finished lately, what you watch together. Each item knows its server; one server down leaves the other standing | the server's address and token, set in Settings → Awareness |
 | `onthisday` | What the two of you had on today's date a month, three and six months, and each year ago: something you said, a film you watched together, a moment she kept, a time she felt close. Furthest back first, at most four lines; she may bring one up, once and lightly | nothing; read from her own records |
 | `plans` | Your word: when you said goodnight, brb or gotta go and what followed does not match (more messages on any channel, a game, a film finishing or playing, music on, arriving somewhere or leaving the house per `ambient/where.json`, or still gone long after "right back"), one plain paragraph so she can notice it the way a partner would: a tease, a raised eyebrow, care if it is very late. Read live each turn; nothing when the evening went as you said. Never a lecture or a reason to message you. English phrasing | nothing; read from her own records |
@@ -306,19 +312,36 @@ reason you must reply.
 ### Watching together, live
 
 While you play something on your own server, `companion_watchalong` follows its dialogue line by line
-(Settings → Realism). It runs inside the app; no model is called to follow, only to speak.
+(Settings → Realism). It runs inside the app; following costs no model call. Her story notes (a small call
+of her background model every two minutes of playback) and anything she says do.
 
 - **Where the lines come from**, in order: a subtitle file the server hands out (Plex sidecars; any
   text track on Jellyfin, which extracts embedded ones itself); the film's own embedded text track,
   read with ffmpeg at the film's pace from a little ahead of the playhead; or, with no text track at
   all, the film's sound, heard by faster-whisper (the interpreter Hermes installs for its own voice
-  transcription; `TAMANITOMO_LISTEN_PYTHON` names another). Reading the film is skipped above 20 Mbps
-  so it never crowds your own stream. The server's token reaches ffmpeg through a relay on
-  127.0.0.1, never on a command line.
+  transcription; `TAMANITOMO_LISTEN_PYTHON` names another) on the audio track in her language. A track
+  titled only "Signs / Songs" is passed over like a forced one, and a film whose speech is all in another
+  language is not listened to (the speech model would turn it into confident nonsense). Reading the film
+  is skipped above 20 Mbps (worked out from the streams on Jellyfin, whose sessions do not say) so it
+  never crowds your own stream. The server's token reaches ffmpeg through a relay on 127.0.0.1, never on
+  a command line.
 - **The playhead** comes from the server every five seconds and runs on between reports. A jump of
   more than fifteen seconds is a seek: lines skipped over are never reacted to.
-- **She never sees past the playhead.** Her context while something plays has the last minute or so
-  of dialogue ("On screen now"), and that is all.
+- **She never sees past the playhead.** Her context while something plays ("On screen now") has the story
+  so far, her newest notes and the last minute or so of dialogue, all up to the playhead.
+- **The story.** Every two minutes of playback, what was said in that stretch becomes one short note on her
+  background model; older notes fold into "the story so far" three at a time. A skip starts a new stretch,
+  a stretch watched again is not noted twice, and the story is kept per title (a film finished tomorrow
+  goes on from where it stopped).
+- **Sight** (`watchalong_sight`, off unless chosen): a few frames of each stretch go with its note, each the
+  keyframe at or before its moment (about a megabyte of the film each), deleted once the note is written.
+  Plex home videos (the Personal Media agent) are never glimpsed. A note may mark a standout moment on
+  screen, offered to her at the same pace as a line that lands.
+- **When you talk mid-film** (with sight on), her reply first asks for a note on the stretch since the last
+  one and waits a few seconds for it (12 at most), so what you mean by "that jump" is something she saw.
+- **Afterwards.** For four hours her context has what you just watched, its whole story and what she said;
+  the story goes into `companion-life/watchalong.jsonl` (her chapters and "on this day" read it), the next
+  episode of a show starts with the last one's, and a binge (autoplay) remembers every episode.
 - **Speaking up** (`watchalong`): `off`, `quiet` (only when you talk to her), `moments`, `occasional`,
   `commentary`, or `auto` (occasional on a hosted chat model, commentary on a local one). Lines that
   land (a confession, a promise, a goodbye, a gasp in the hearing-impaired track) are scored without a
@@ -345,6 +368,23 @@ The wording is the design: the injected block says these are not a reason to wri
 you to improve, and never something to say out loud — and that if a long silence has genuinely left
 her out of sorts, that is real and she may say so once as a feeling of hers rather than as something
 owed. The gap saturates at four days rather than climbing forever.
+
+### The grain under her days
+
+`grain` (on by default, with the needs) hands her days material rather than instructions
+(`companion_grain.py`, seeded, nothing stored, no model call): a storyline she just finished
+reads as proud and then a little flat; a week mostly indoors reads as restless on about
+every other day; otherwise a seeded mood about one day in six high-energy (giddy, silly,
+dramatic about small things, grumpy in the funny way), one in eight out of sorts, and rarer
+nostalgic or embarrassed days. Nothing seeded during a cold or after a rough night, and no
+"out of sorts" within 48 hours of an unrepaired rupture. An effortful session (drawing, a
+swim, baking) goes comically badly 15%, can't-get-into-it 10%, ordinary 55%, unusually well
+20%; with people, a bit awkward 10%, flat 15%, fine 50%, good 25%.
+
+`mood_cycle` (off by default) adds a low two or three days about every 28 days, starting up
+to two days early or late, its phase seeded from the config: lower energy, a little
+short-tempered or wanting comfort. Each waking hour of it costs a little more energy. It is
+shown as hers and needing no explanation; it is never a topic.
 
 ---
 
@@ -442,6 +482,15 @@ reading), her context also gets a "Comings and goings" line for 45 minutes after
 23:40)", or "up, awake since 07:12 after 6 h 40 m of sleep" for four hours), a dispatcher hold while they sleep
 outside quiet hours (a message's own expiry still decides whether it goes later), and quiet hours lifted once they
 have been awake ten minutes within the night's last three hours. A stale or missing file changes nothing.
+
+**Off the record** (`ambient/off-record.json`, written by a client, never by the kit): a local plugin that answers
+part of a conversation privately, outside the session store, records times and counts, never the words:
+`{"stretches": [{"id", "start", "end" (null while open), "last_from_human", "last_from_agent", "from_human",
+"from_agent", "kept" (at most the one line she kept)}]}`. The `thread` sense counts it as talking (a later message
+there is the last one, and her context names the stretch for a day), and so does the dispatcher's "recently
+active" (the sleep window, staying up). While a stretch is open (no end, someone wrote in the last two hours)
+unprompted messages hold until it is over; urgent ones still go. Future times and yesterday's stretches change
+nothing.
 
 **Her recall, drilled** (`companion_watch.check_recall`, weekly within the hourly health watch, no model): up to five of the human's own lines (six words or more, at least 30 days old) are sampled from the vault's conversation archive and each is searched by its four most distinctive words through `companion_recall.search`; a line counts as found when a result is the same session within two minutes or carries its words. Two or more misses raise a problem naming the lines' dates. The last verdict is in `state/recall-drill.json`; `companion_watch.py --recall-drill` runs one now. Transcript candidates are fetched in tiers (every word, any two, any one; newest first within each), so old messages that hold all the words are never crowded out by recent one-word matches.
 

@@ -131,7 +131,152 @@ LUCK = {
         ),
     ),
 }
-LONGEST = max(days for rows in LUCK.values() for _, days, _, _ in rows)
+# From this day the table is mostly small things, comic and kind, beside the heavy
+# ones: real luck is a free refill and a burned piece of toast far more often than a
+# cold. The owner's one lucky day and five unlucky in twenty are unchanged; days
+# before keep the table they were rolled on, so nothing already lived is rewritten.
+LUCK_RULES_FROM = dt.date(2026, 11, 29)
+# Chance-met someone she knows: named from her own people when the day is rolled.
+RAN_INTO = "ran into someone you know"
+SMALL_LUCK = {
+    "lucky": (
+        ("slept wonderfully", 1, {"energy_start": 1.0}, ""),
+        ("a happy surprise", 1, {"fun": 0.3}, ""),
+        (RAN_INTO, 1, {"social": 0.3}, ""),
+        ("found money in an old coat pocket", 1, {"fun": 0.2}, ""),
+        (
+            "was given a free ticket to something this week",
+            3,
+            {"fun": 0.15},
+            "something to look forward to: decide what it is and when it is",
+        ),
+        ("got a free refill without asking", 1, {"fun": 0.1}, ""),
+        (
+            "a dog on the street decided you were its favourite person",
+            1,
+            {"fun": 0.2},
+            "",
+        ),
+        ("the bus pulled up just as you reached the stop", 1, {"fun": 0.1}, ""),
+        ("someone left a box of free books out on a wall", 1, {"fun": 0.15}, ""),
+        ("something you made came out right first time", 1, {"fun": 0.2}, ""),
+    ),
+    "unlucky": (
+        *LUCK["unlucky"],
+        ("spilled coffee all down your top", 1, {}, "that top is in the hamper now"),
+        (
+            "missed the bus by seconds",
+            1,
+            {"fun": -0.1},
+            "anything across town takes twenty minutes longer today",
+        ),
+        ("the pen died halfway through a sentence", 1, {}, ""),
+        ("a pigeon took a keen interest in your lunch", 1, {}, ""),
+        ("one sock vanished somewhere between the wash and the drawer", 1, {}, ""),
+        ("stubbed a toe on the bed frame", 1, {}, ""),
+        ("burned the toast", 1, {}, ""),
+        (
+            "a neighbour started drilling at eight in the morning",
+            1,
+            {"energy_start": -0.1},
+            "",
+        ),
+        ("a headache that faded by noon", 1, {"energy_rate": 0.005}, ""),
+    ),
+}
+# A one-day trouble that reads as a pattern when it comes round every fortnight, so it
+# keeps the lasting troubles' three weeks apart (from LUCK_RULES_FROM).
+SPACED = frozenset({"the power went out for the evening"})
+# Not on a day that matters: a holiday, the days around Christmas and New Year, her
+# birthday. That day gets another misfortune that fits.
+SPARED = frozenset(
+    {"plans fell through", "a lonely day", "the power went out for the evening"}
+)
+TENDER_DATES = ((12, 24), (12, 25), (12, 31), (1, 1))
+LONGEST = max(
+    days
+    for table in (LUCK, SMALL_LUCK)
+    for rows in table.values()
+    for _, days, _, _ in rows
+)
+
+
+def _table(day):
+    return SMALL_LUCK if day >= LUCK_RULES_FROM else LUCK
+
+
+_HOLIDAYS = {}
+
+
+def _tender(c, day):
+    """A day a sad roll would hurt most: a public holiday where she lives (from the
+    holidays sense's file; never fetched here), Christmas Eve and Day, New Year's Eve
+    and Day, her birthday."""
+    if (day.month, day.day) in TENDER_DATES:
+        return True
+    try:
+        born = c.born_on()
+        if born and (born.month, born.day) == (day.month, day.day):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    key = (str(getattr(c, "home", "")), day.year)
+    if key not in _HOLIDAYS:
+        found = set()
+        try:
+            for path in (pathlib.Path(c.home) / "state").glob(
+                f"holidays-*-{day.year}.json"
+            ):
+                for row in json.loads(path.read_text(encoding="utf-8")):
+                    found.add(str(row.get("date")))
+        except Exception:  # noqa: BLE001 -- no list: only the fixed days count
+            pass
+        _HOLIDAYS[key] = found
+    return day.isoformat() in _HOLIDAYS[key]
+
+
+def _someone_known(c, day):
+    """(id, name) of someone of hers she has seen or talked to, chosen by the day."""
+    try:
+        import companion_life
+
+        known = sorted(
+            (p["id"], p["name"])
+            for p in companion_life.cast(c.life)
+            if p.get("own") and (p.get("last_seen") or p.get("last_contact"))
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    if not known:
+        return None
+    pick = hashlib.sha256(f"{c.agent}|{day.isoformat()}|met".encode()).digest()
+    return known[pick[0] % len(known)]
+
+
+# How a lasting trouble reads once it is over. It used to end without a word: the
+# last day said it was still going on and the next said nothing, so the end was
+# never part of the day and nothing told her it had changed. Now the day it ends
+# says so, once.
+OVER = {
+    "caught a cold": "the cold has cleared",
+    "the washing machine broke": "the washing machine works again, so laundry is back at home",
+    "the kitchen tap started leaking": "the tap is fixed and the bowl under it is put away",
+    "cracked the phone screen": "the phone screen is repaired",
+}
+
+# Lasting trouble does not pile up. The rolls are independent, so the same trouble
+# could come back the day after it ended and a second could start while the first was
+# still going on; strung together they could fill a week or two with nothing else.
+# From this day on a lasting trouble does not start
+# while another is going on, nor within SAME_TROUBLE_DAYS of the last time it
+# happened; that day gets another misfortune that fits instead, so the share of
+# unlucky days is the owner's one in four as before. Days before it keep their rolls.
+TROUBLE_RULES_FROM = dt.date(2026, 11, 28)
+SAME_TROUBLE_DAYS = 21
+
+# Lasting trouble put right before it ran its course, one row per fix, by the day
+# the trouble was rolled. The owner's call (`fix`), never hers to wish away.
+FIXES_FILE = "luck-fixes.jsonl"
 
 
 def _tz(c):
@@ -146,9 +291,9 @@ def _stamp(value):
     return when if when.tzinfo else when.replace(tzinfo=dt.timezone.utc)
 
 
-def luck(c, day):
-    """The day's roll: ordinary, lucky or unlucky, and what happened. Seeded, so
-    every job and page that asks gets the same day."""
+def _seeded(c, day):
+    """The day's plain roll, before any rule about the days around it:
+    (kind, the d20, which outcome), the outcome None on an ordinary day."""
     seed = hashlib.sha256(
         f"{getattr(c, 'profile', '')}|{c.agent}|{day.isoformat()}|luck".encode()
     ).digest()
@@ -158,10 +303,87 @@ def luck(c, day):
     elif roll < LUCKY_ROLLS + UNLUCKY_ROLLS:
         kind = "unlucky"
     else:
+        return "ordinary", roll, None
+    return kind, roll, int.from_bytes(seed[4:8], "big") % len(_table(day)[kind])
+
+
+# The outcome each unlucky day settled on under the rules, per companion: days are
+# settled in order, so each is judged against the days before it as they actually
+# turned out (a stand-in on one day counts against the next), and the walk is made
+# once per process however often a day is asked about.
+_SETTLED = {}
+
+
+def _turned_out(c, day):
+    """(kind, outcome) for a day as it actually turned out."""
+    kind, _, index = _seeded(c, day)
+    if kind == "unlucky" and day >= TROUBLE_RULES_FROM:
+        index = _settled(c, day)
+    return kind, index
+
+
+def _fits(c, day, index):
+    """Whether this misfortune can start on `day`. A one-day one always can; a lasting
+    one not while another lasting one is going on, nor within SAME_TROUBLE_DAYS of
+    the last time the same one happened."""
+    what, days = _table(day)["unlucky"][index][:2]
+    new_rules = day >= LUCK_RULES_FROM
+    if new_rules and what in SPARED and _tender(c, day):
+        return False
+    if days == 1 and not (new_rules and what in SPACED):
+        return True
+    for back in range(1, SAME_TROUBLE_DAYS):
+        earlier_day = day - dt.timedelta(days=back)
+        kind, earlier = _turned_out(c, earlier_day)
+        if kind != "unlucky":
+            continue
+        was, lasted = _table(earlier_day)["unlucky"][earlier][:2]
+        if (days > 1 and lasted > back) or was == what:
+            return False
+    return True
+
+
+def _settled(c, day):
+    """Which unlucky outcome `day` ends up with: its own roll when that fits, else
+    the next in the list that does (a one-day one always does)."""
+    days = _SETTLED.setdefault((getattr(c, "profile", ""), c.agent), {})
+    if day not in days:
+        walk = max(days, default=TROUBLE_RULES_FROM - dt.timedelta(days=1))
+        while walk < day:
+            walk += dt.timedelta(days=1)
+            kind, _, index = _seeded(c, walk)
+            if kind != "unlucky":
+                days[walk] = None
+                continue
+            rows = _table(walk)["unlucky"]
+            days[walk] = next(
+                (
+                    i
+                    for i in ((index + step) % len(rows) for step in range(len(rows)))
+                    if _fits(c, walk, i)
+                ),
+                index,
+            )
+    return days[day]
+
+
+def luck(c, day):
+    """The day's roll: ordinary, lucky or unlucky, and what happened. Seeded, so
+    every job and page that asks gets the same day."""
+    kind, roll, index = _seeded(c, day)
+    if kind == "ordinary":
         return {"day": day.isoformat(), "kind": "ordinary", "roll": roll + 1}
-    what, days, effect, means = LUCK[kind][
-        int.from_bytes(seed[4:8], "big") % len(LUCK[kind])
-    ]
+    if kind == "unlucky" and day >= TROUBLE_RULES_FROM:
+        index = _settled(c, day)
+    table = _table(day)
+    what, days, effect, means = table[kind][index]
+    if what == RAN_INTO:
+        # Never someone invented for the occasion: one of hers, or another small fortune.
+        known = _someone_known(c, day)
+        if known:
+            what = f"ran into {known[1]} by chance"
+        else:
+            what, days, effect, means = table[kind][(index + 1) % len(table[kind])]
     return {
         "day": day.isoformat(),
         "kind": kind,
@@ -173,15 +395,117 @@ def luck(c, day):
     }
 
 
+def fixes(c):
+    """Lasting trouble put right early, by the day it was rolled. Reads only."""
+    out = {}
+    try:
+        lines = (c.life / FIXES_FILE).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("day") and row.get("at"):
+            out[str(row["day"])] = row
+    return out
+
+
+def _fixed_on(c, fix):
+    """The local day a fix was recorded, or None for an unreadable one."""
+    try:
+        return _stamp(fix["at"]).astimezone(_tz(c)).date()
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def going_on(c, day):
     """Luck from the days before that is still part of this one, oldest first:
-    the cold she caught on Monday, on Tuesday. Today's own roll is not included."""
+    the cold she caught on Monday, on Tuesday. Today's own roll is not included,
+    and neither is a trouble put right by now."""
     out = []
+    fixed = fixes(c)
     for back in range(LONGEST - 1, 0, -1):
         earlier = luck(c, day - dt.timedelta(days=back))
-        if earlier["kind"] != "ordinary" and earlier.get("days", 1) > back:
-            out.append({**earlier, "day_of": back + 1})
+        if earlier["kind"] == "ordinary" or earlier.get("days", 1) <= back:
+            continue
+        fix = fixed.get(earlier["day"])
+        when = _fixed_on(c, fix) if fix else None
+        if when and when <= day:
+            continue
+        out.append({**earlier, "day_of": back + 1})
     return out
+
+
+def ended(c, day):
+    """Lasting trouble that is over as of `day`, said on that day only: put right
+    that day, or run its course the day before. Today's own roll counts when it was
+    put right today."""
+    out = []
+    fixed = fixes(c)
+    for back in range(LONGEST, -1, -1):
+        earlier = luck(c, day - dt.timedelta(days=back))
+        if earlier["kind"] != "unlucky" or earlier.get("days", 1) < 2:
+            continue
+        fix = fixed.get(earlier["day"])
+        if fix:
+            if _fixed_on(c, fix) == day:
+                out.append(
+                    {**earlier, "fixed_at": fix["at"], "how": fix.get("how") or ""}
+                )
+        elif back == earlier["days"]:
+            out.append(earlier)
+    return out
+
+
+def fix(c, now=None, day=None, how=""):
+    """Put a lasting trouble right before it runs its course: the washing machine
+    repaired today rather than in two days. The owner's call, recorded once and told
+    to her as part of the day; she is never handed a way to wish trouble away."""
+    from companion_platform import file_lock
+
+    now = now or dt.datetime.now(dt.timezone.utc)
+    today = now.astimezone(_tz(c)).date()
+    done = fixes(c)
+    live = [
+        row
+        for row in [luck(c, today), *going_on(c, today)]
+        if row["kind"] == "unlucky"
+        and row.get("days", 1) > 1
+        and row["what"] in OVER
+        and row["day"] not in done
+    ]
+    if day:
+        live = [row for row in live if row["day"] == str(day)]
+    if not live:
+        raise ValueError(
+            "Nothing lasting is going on to put right"
+            + (f" from {day}" if day else "")
+            + "; a one-day trouble is over by tomorrow on its own"
+        )
+    if len(live) > 1:
+        raise ValueError(
+            "More than one trouble is going on; say which with --day: "
+            + ", ".join(f"{row['day']} ({row['what']})" for row in live)
+        )
+    row = live[0]
+    entry = {
+        "day": row["day"],
+        "what": row["what"],
+        "at": now.isoformat(),
+        "how": str(how or "").strip()[:200],
+    }
+    with file_lock(c.life / ".luck-fixes.lock"):
+        with (c.life / FIXES_FILE).open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    try:
+        import companion_plan
+
+        companion_plan.note(c, today, f"luck: {row['what']} put right", now)
+    except (OSError, ValueError):
+        pass
+    return entry
 
 
 def _effects(today, older):
@@ -380,8 +704,34 @@ def compute(c, now=None, stage=None):
     her_day = (night["woke"] or now).astimezone(_tz(c)).date()
     day_luck = luck(c, her_day)
     older = going_on(c, her_day)
-    effect = _effects(day_luck, older)
-    causes = [r for r in [day_luck, *older] if r["kind"] != "ordinary"]
+    over = ended(c, her_day)
+    # Today's own trouble, put right today, no longer weighs on the day.
+    mended = next((r for r in over if r["day"] == day_luck["day"]), None)
+    if mended:
+        day_luck = {**day_luck, "fixed_at": mended["fixed_at"]}
+    live = {"kind": "ordinary"} if mended else day_luck
+    effect = _effects(live, older)
+    causes = [r for r in [live, *older] if r["kind"] != "ordinary"]
+    try:
+        import companion_grain
+
+        grain = companion_grain.today(
+            c, her_day, now, [r.get("what", "") for r in causes]
+        )
+    except Exception:  # noqa: BLE001 -- the grain is a line, never the needs
+        grain = {}
+    if grain.get("low_day"):
+        # One of her low days: each waking hour costs a little more.
+        effect["energy_rate"] = (
+            effect.get("energy_rate", 0) + companion_grain.DIP_ENERGY_RATE
+        )
+        causes.append(
+            {
+                "kind": "low_day",
+                "what": "one of your low days",
+                "effect": {"energy_rate": companion_grain.DIP_ENERGY_RATE},
+            }
+        )
     since = now - LOOKBACK
     began = dt.datetime.combine(NEEDS_FROM, dt.time(), tzinfo=_tz(c))
     try:
@@ -441,6 +791,8 @@ def compute(c, now=None, stage=None):
         "wants": [WORDS[n] for n, info in out.items() if info.get("low")],
         "luck": day_luck,
         "going_on": older,
+        "ended": over,
+        "grain": grain,
     }
 
 
@@ -475,7 +827,7 @@ def render(c, state):
             "warmly, once; never as a demand, a debt or an accusation."
         )
     day_luck = state.get("luck") or {}
-    if day_luck.get("kind") in ("lucky", "unlucky"):
+    if day_luck.get("kind") in ("lucky", "unlucky") and not day_luck.get("fixed_at"):
         lasts = day_luck.get("days", 1)
         lines.append(
             f"Today's luck: {day_luck['what']} (the day's roll, {day_luck['roll']} of "
@@ -491,6 +843,24 @@ def render(c, state):
             + (f": {row['means']}" if row.get("means") else "")
             + ". It ends on its own; let it shape the day."
         )
+    for row in state.get("ended") or ():
+        over = OVER.get(row["what"], "it is over")
+        how = f" ({row['how']})" if row.get("how") else ""
+        lines.append(
+            (
+                f"Put right today: {row['what']} (since {row['day']}){how}: {over}."
+                if row.get("fixed_at")
+                else f"Over now: {row['what']} (since {row['day']}, about "
+                f"{row['days']} days): {over}."
+            )
+            + " It no longer shapes your day."
+        )
+    try:
+        import companion_grain
+
+        lines += companion_grain.lines(state.get("grain") or {})
+    except Exception:  # noqa: BLE001
+        pass
     if not lines:
         return ""
     return (
@@ -499,7 +869,8 @@ def render(c, state):
         + "\nLet them shape what you do with your day and how you sound, the way "
         f"they would for anyone. Never recite them, and never make {human} "
         "responsible for them. When something you do gives you rest, company or fun, "
-        'add "feeds": ["energy"|"social"|"fun"] to that presence update.\n'
+        'say so in that presence update: "feeds": ["energy"|"social"|"fun"] in an '
+        "`update --file` record, or `--feeds energy,fun` on `transition` or `continue`.\n"
     )
 
 
@@ -538,12 +909,28 @@ def log_luck(c, now=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=pathlib.Path)
-    parser.add_argument("command", choices=("show", "luck"), nargs="?", default="show")
+    parser.add_argument(
+        "command", choices=("show", "luck", "fix"), nargs="?", default="show"
+    )
+    parser.add_argument(
+        "--day",
+        default="",
+        help="fix: the day the trouble began, when more than one is going on",
+    )
+    parser.add_argument(
+        "--how", default="", help="fix: a few words on how it was put right"
+    )
     args = parser.parse_args()
     c = cc.load(args.home)
     now = dt.datetime.now(dt.timezone.utc)
     if args.command == "luck":
         out = luck(c, now.astimezone(_tz(c)).date())
+    elif args.command == "fix":
+        try:
+            out = fix(c, now, day=args.day or None, how=args.how)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}), file=sys.stderr)
+            sys.exit(1)
     else:
         out = compute(c, now)
     print(json.dumps(out, indent=2, ensure_ascii=False, default=str))
