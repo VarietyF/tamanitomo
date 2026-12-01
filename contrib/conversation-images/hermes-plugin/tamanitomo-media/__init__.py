@@ -1,0 +1,197 @@
+"""Native Hermes tools for Tamanitomo structured scene image and video generation."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from typing import Any
+
+KIT_DIR = Path("/home/martin/projects/tamanitomo")
+KIT_PYTHON = KIT_DIR / ".venv/bin/python"
+FREE_SCENE = KIT_DIR / "contrib/conversation-images/free_scene.py"
+COMPANION_VIDEO = KIT_DIR / "contrib/conversation-images/companion_video.py"
+DEFAULT_HOME = Path("/home/martin/.hermes/profiles/nell")
+
+
+def _resolve_home() -> Path:
+    try:
+        from hermes_constants import get_hermes_home
+
+        home = get_hermes_home()
+        if home:
+            return Path(home)
+    except Exception:
+        pass
+    return DEFAULT_HOME
+
+
+def _run_script(script: Path, subcommand: str, request: dict[str, Any], timeout: int) -> str:
+    home = _resolve_home()
+    fd, tmp_name = tempfile.mkstemp(prefix="tamanitomo-media-", suffix=".json")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(request, handle, ensure_ascii=False)
+        clean_env = {
+            k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "VIRTUAL_ENV")
+        }
+        proc = subprocess.run(
+            [
+                str(KIT_PYTHON),
+                str(script),
+                "--home",
+                str(home),
+                subcommand,
+                "--request",
+                str(tmp_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=clean_env,
+        )
+        stdout = (proc.stdout or "").strip()
+        stderr = (proc.stderr or "").strip()
+        if proc.returncode == 0 and stdout:
+            return stdout
+        return json.dumps(
+            {
+                "status": "error",
+                "exit_code": proc.returncode,
+                "error": stderr or stdout or f"{script.name} exited with code {proc.returncode}",
+            },
+            ensure_ascii=False,
+        )
+    except subprocess.TimeoutExpired:
+        return json.dumps(
+            {
+                "status": "error",
+                "error": f"{script.name} timed out after {timeout}s",
+            },
+            ensure_ascii=False,
+        )
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+IMAGE_SCHEMA: dict[str, Any] = {
+    "name": "generate_scene_image",
+    "description": (
+        "Generate a conversation scene image (photo or anime) using Nell's saved ComfyUI MOSS "
+        "workflow with permanent appearance preserved automatically. Returns JSON including "
+        "`send: MEDIA:<path>`; include that `MEDIA:<path>` on its own line in the reply."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "camera": {"type": "string", "description": "Framing, angle, shot type, lens/depth of field."},
+            "subjects": {"type": "string", "description": "Who is in frame and their relative placement."},
+            "expression": {"type": "string", "description": "Facial expression, gaze direction, mood."},
+            "pose": {"type": "string", "description": "Body posture, hand/limb placement, head/torso angle."},
+            "action": {"type": "string", "description": "What the subject(s) are actively doing."},
+            "clothing": {"type": "string", "description": "Exact outfit, fabrics, colors, fit, or state of dress."},
+            "setting": {"type": "string", "description": "Location/room, background objects, time of day, atmosphere."},
+            "lighting": {"type": "string", "description": "Light sources, direction, shadows, color warmth."},
+            "details": {"type": "string", "description": "Optional extra nuance, textures, props, or creative touches."},
+            "category": {
+                "type": "string",
+                "enum": ["portrait", "anime", "realistic", "landscape", "other"],
+                "description": "Use 'anime' for anime/manga/2D illustrated requests; 'portrait' or omit for realistic photos.",
+            },
+            "preset": {"type": "string", "description": "Optional saved preset ID (e.g. 'moss-miaomiao')."},
+            "intimate": {"type": "boolean", "description": "Set true only for eligible romantic/sensual/erotic scenes."},
+            "width": {"type": "integer", "description": "Optional width (multiple of 64, 512..2048)."},
+            "height": {"type": "integer", "description": "Optional height (multiple of 64, 512..2048)."},
+            "seed": {"type": "integer", "description": "Optional seed (-1 for random)."},
+            "preview": {"type": "boolean", "description": "If true, dry-run without rendering. Default false."},
+        },
+        "required": [
+            "camera",
+            "subjects",
+            "expression",
+            "pose",
+            "action",
+            "clothing",
+            "setting",
+            "lighting",
+        ],
+        "additionalProperties": False,
+    },
+}
+
+VIDEO_SCHEMA: dict[str, Any] = {
+    "name": "generate_scene_video",
+    "description": (
+        "Generate a 5-second non-intimate video clip via the two-stage MOSS still + MiniMax H3 "
+        "I2V ComfyUI workflow (or animate an existing still image when `still` is provided). "
+        "Returns JSON including `send: MEDIA:<path>`; include only that returned `MEDIA:<path>` "
+        "on its own line in the reply."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "motion": {
+                "type": "string",
+                "description": "Specific subject movement, camera movement, timing, and ending.",
+            },
+            "camera": {"type": "string", "description": "Framing, angle, shot type, lens/depth of field."},
+            "subjects": {"type": "string", "description": "Who is in frame and their relative placement."},
+            "expression": {"type": "string", "description": "Facial expression, gaze direction, mood."},
+            "pose": {"type": "string", "description": "Body posture, hand/limb placement, head/torso angle."},
+            "action": {"type": "string", "description": "What the subject(s) are doing in the still."},
+            "clothing": {"type": "string", "description": "Exact outfit, fabrics, colors, fit."},
+            "setting": {"type": "string", "description": "Location/room, background objects, time of day, atmosphere."},
+            "lighting": {"type": "string", "description": "Light sources, direction, shadows, color warmth."},
+            "details": {"type": "string", "description": "Optional extra nuance, textures, props."},
+            "still": {
+                "type": "string",
+                "description": "Optional absolute path to an existing local still image to animate directly.",
+            },
+            "seed": {"type": "integer", "description": "Optional seed (-1 for random)."},
+            "width": {"type": "integer", "description": "Optional still width."},
+            "height": {"type": "integer", "description": "Optional still height."},
+            "preview": {"type": "boolean", "description": "If true, dry-run without rendering. Default false."},
+        },
+        "required": ["motion"],
+        "additionalProperties": False,
+    },
+}
+
+
+def handle_generate_scene_image(args: dict[str, Any], **_kw) -> str:
+    if not isinstance(args, dict):
+        return json.dumps({"status": "error", "error": "Tool arguments must be a JSON object"})
+    preview = bool(args.get("preview", False))
+    request = {k: v for k, v in args.items() if k != "preview" and v is not None}
+    request["require_structured"] = True
+    return _run_script(FREE_SCENE, "preview" if preview else "generate", request, timeout=300)
+
+
+def handle_generate_scene_video(args: dict[str, Any], **_kw) -> str:
+    if not isinstance(args, dict):
+        return json.dumps({"status": "error", "error": "Tool arguments must be a JSON object"})
+    preview = bool(args.get("preview", False))
+    request = {k: v for k, v in args.items() if k != "preview" and v is not None}
+    return _run_script(COMPANION_VIDEO, "preview" if preview else "generate", request, timeout=600)
+
+
+def register(ctx) -> None:
+    ctx.register_tool(
+        name="generate_scene_image",
+        toolset="tamanitomo_media",
+        schema=IMAGE_SCHEMA,
+        handler=handle_generate_scene_image,
+        description=IMAGE_SCHEMA["description"],
+        emoji="🖼️",
+    )
+    ctx.register_tool(
+        name="generate_scene_video",
+        toolset="tamanitomo_media",
+        schema=VIDEO_SCHEMA,
+        handler=handle_generate_scene_video,
+        description=VIDEO_SCHEMA["description"],
+        emoji="🎬",
+    )

@@ -21,3 +21,21 @@ Generate with the native renderer:
 Execute directly by calling the `terminal` tool function with its per-call argument `timeout=300` seconds for image rendering (not the default 60 seconds). NEVER print the shell command into chat with the human. When the command returns with `send: MEDIA:...`, include that `MEDIA:<path>` line on its own line in your reply. All 8 core parameters must be substantive (at least 2 descriptive words each; placeholders like 'none' are rejected). For anime, manga, or 2D illustrated requests, pass `--category anime` (or `--preset moss-miaomiao`); leave `--category` unset (or `--category portrait`) for realistic photos. For longer prompts or requests, use `--request` with a JSON file containing the structured fields and optional `width`, `height`, `seed`, `category` and `preset`. The helper automatically adds the entire permanent appearance unchanged; do not shorten or replace it. Other pictured people have their own appearance. Existing eligibility and review preferences apply; use `--intimate` only when eligible. A refusal is not a reason to switch generators. Never guess an output path or claim delivery without a real result. Share the returned `MEDIA:` path only when sending is authorized.
 
 Scheduled photos retain the default recorded-photo prompt and workflow. Do not replace their jobs with this conversation route or rewrite the day for a picture.
+
+## Conversation Videos (5-second clips)
+
+When asked for a **video, clip, or animation** (non-intimate only), use `companion_video.py` — **never** `free_scene.py`:
+
+Preflight check:
+`{{VIDEO_COMMAND}} preflight`
+
+Preview without rendering:
+`{{VIDEO_COMMAND}} preview --camera "..." --subjects "..." --expression "..." --pose "..." --action "..." --clothing "..." --setting "..." --lighting "..." --motion "..."`
+
+Generate a 5-second video (two-stage MOSS still + MiniMax H3 I2V):
+`{{VIDEO_COMMAND}} generate --camera "..." --subjects "..." --expression "..." --pose "..." --action "..." --clothing "..." --setting "..." --lighting "..." --motion "..."`
+
+Animate an existing still image directly:
+`{{VIDEO_COMMAND}} generate --still /path/to/image.png --motion "..."`
+
+Execute directly by calling the `terminal` tool function with `timeout=600` seconds. NEVER print the shell command into chat. Include only the returned `MEDIA:<path>` line on its own line in your reply.

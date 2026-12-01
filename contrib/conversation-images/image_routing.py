@@ -33,7 +33,7 @@ def route(profile):
         "[Current conversation image route — profile preference]\n"
         "This is a conversation turn, not the scheduled image-timeline job. "
         "When the human asks for a photo or picture, you must generate it before sending your reply.\n"
-        "1. Call the `terminal` tool function to execute `free_scene.py generate` using `--require-structured` and all 8 structured scene fields (plus optional `--details` and `--intimate` when eligible). Set the tool call's `timeout` argument to 300 seconds (renders exceed the default 60 seconds):\n"
+        "1. Call the native `generate_scene_image` tool directly with all 8 structured scene fields (plus optional `details`, `category`, and `intimate` when eligible). Fallback only if unavailable: call `terminal` to execute `free_scene.py generate` using `--require-structured` and all 8 structured scene fields with `timeout=300` seconds:\n"
         f"{cmd} generate --require-structured \\\n"
         '  --camera "framing, angle, shot type, lens/depth of field" \\\n'
         '  --subjects "who is in frame and their relative placement" \\\n'
@@ -53,14 +53,30 @@ def route(profile):
     )
 
 
+def _extract_message_text(value):
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        parts = []
+        for item in value:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict) and item.get("type") in {"text", "input_text"}:
+                txt = item.get("text")
+                if isinstance(txt, str):
+                    parts.append(txt)
+        return "\n".join(parts)
+    return ""
+
+
 def video_declined(text):
     if not isinstance(text, str):
         return False
     text = text.replace("’", "'").replace("‘", "'")
     return bool(
         re.search(
-            r"\b(?:don't|do not|not|never|cannot|can't|shouldn't|wouldn't|avoid|stop)\b.{0,100}\b(?:make|create|generate|animate|turn|convert|send|show)\b.{0,80}\b(?:video|clip|animation|moving picture|(?:this|that|the)\s+(?:photo|picture|image))\b|"
-            r"\bno\s+(?:video|clip|animation|moving picture)\b",
+            r"\b(?:don't|do not|not|never|cannot|can't|shouldn't|wouldn't|avoid|stop)\b.{0,100}\b(?:mak(?:e|ing)|creat(?:e|ing)|generat(?:e|ing)|animat(?:e|ing)|turn(?:ing)?|convert(?:ing)?|send(?:ing)?|show(?:ing)?)\b.{0,80}\b(?:videos?|clips?|animations?|moving pictures?|(?:this|that|the)\s+(?:photo|picture|image))\b|"
+            r"\bno\s+(?:videos?|clips?|animations?|moving pictures?)\b",
             text,
             re.I | re.S,
         )
@@ -71,17 +87,20 @@ def video_requested(text):
     if not isinstance(text, str) or video_declined(text):
         return False
     if re.search(
-        r"\b(?:how|why|whether|if)\b.{0,100}\b(?:make|create|generate|animate)\b.{0,80}\b(?:video|clip|animation|(?:this|that|the)\s+(?:photo|picture|image))\b|"
-        r"\b(?:what|which)\b.{0,80}\b(?:should|would|could|can|do|does|did)\b.{0,80}\b(?:use|need|make|create|generate|animate)\b.{0,80}\b(?:video|clip|animation|moving picture)\b",
+        r"\b(?:how|why|whether)\b.{0,100}\b(?:mak(?:e|ing)|creat(?:e|ing)|generat(?:e|ing)|animat(?:e|ing))\b.{0,80}\b(?:videos?|clips?|animations?|(?:this|that|the)\s+(?:photo|picture|image))\b|"
+        r"\b(?:ask|wonder|know)\s+if\b.{0,100}\b(?:mak(?:e|ing)|creat(?:e|ing)|generat(?:e|ing)|animat(?:e|ing))\b.{0,80}\b(?:videos?|clips?|animations?)\b|"
+        r"\b(?:what|which)\b.{0,80}\b(?:should|would|could|can|do|does|did)\b.{0,80}\b(?:use|need|mak(?:e|ing)|creat(?:e|ing)|generat(?:e|ing)|animat(?:e|ing))\b.{0,80}\b(?:videos?|clips?|animations?|moving pictures?)\b",
         text,
         re.I | re.S,
     ):
         return False
     return bool(
         re.search(
-            r"\b(?:make|create|generate|animate|turn|convert)\b.{0,80}\b(?:video|clip|animation|moving picture)\b|"
-            r"\b(?:animate|make|create|generate)\b.{0,80}\b(?:this|that|the)\s+(?:photo|picture|image)\b|"
-            r"\b(?:send|show)\b.{0,40}\b(?:me\s+)?(?:a|an|another)\s+(?:short\s+)?(?:video|clip|animation)\b",
+            r"\b(?:mak(?:e|ing)|creat(?:e|ing)|generat(?:e|ing)|animat(?:e|ing)|render(?:ing)?|record(?:ing)?|turn(?:ing)?|convert(?:ing)?)\b.{0,80}\b(?:videos?|clips?|animations?|moving pictures?)\b|"
+            r"\b(?:animat(?:e|ing)|mak(?:e|ing)|creat(?:e|ing)|generat(?:e|ing))\b.{0,80}\b(?:this|that|the)\s+(?:photo|picture|image)\b|"
+            r"\b(?:send(?:ing)?|show(?:ing)?)\b.{0,40}\b(?:me\s+)?(?:a|an|another)\s+(?:short\s+)?(?:videos?|clips?|animations?)\b|"
+            r"\bcompanion_video(?:\.py)?\b|"
+            r"\bvideo\s+generation\b",
             text,
             re.I | re.S,
         )
@@ -94,8 +113,9 @@ def video_route(profile):
     return (
         "[Current conversation video route — explicit video request only]\n"
         "The human explicitly asked for a video, clip or animation. Make the source still with the saved MOSS image workflow, then animate that exact returned still with the installed MiniMax H3 I2V route. "
-        "Call the `terminal` tool function once with `companion_video.py generate`, all eight substantive still-scene fields, and a concise `--motion` prompt. Set the tool call's `timeout` argument to 600 seconds.\n"
+        "Call the native `generate_scene_video` tool directly with all eight substantive still-scene fields and a concise `motion` prompt (or `still` + `motion` to animate an existing still). Fallback only if unavailable: call `terminal` once with `companion_video.py generate`, all eight substantive still-scene fields, and a concise `--motion` prompt, with the tool call's `timeout` argument to 600 seconds.\n"
         f'{cmd} generate --camera "framing, angle, shot type, lens/depth of field" --subjects "who is in frame and their relative placement" --expression "facial expression, gaze direction, mood" --pose "body posture and limb placement" --action "what the subjects are doing in the still" --clothing "exact outfit and appearance" --setting "location, background, time and atmosphere" --lighting "light sources, direction, shadows and color" --motion "specific subject motion, camera movement, timing and ending"\n'
+        "Optionally pass `--still <path>` with `--motion` to animate an existing still image directly instead of generating a new MOSS still. "
         "H3 renders its 124-frame grid at 24 fps (about 5.17 seconds); the script trims the result to a nominal 5.00 seconds and only returns it if ffprobe measures 4.95–5.05 seconds. This route is for non-intimate clips only until video eligibility/review is implemented.\n"
         "Never print the command or invent a MEDIA path. Wait for successful tool output; then reply naturally and include only its returned `MEDIA:<path>` on a separate line. A preflight or error is not a generated video."
     )
@@ -254,7 +274,7 @@ def main():
     result = json.loads(run.stdout)
     if isinstance(result, dict) and isinstance(result.get("context"), str):
         extra = payload.get("extra") or {}
-        user_message = extra.get("user_message", "") if isinstance(extra, dict) else ""
+        user_message = _extract_message_text(extra.get("user_message", "")) if isinstance(extra, dict) else ""
         result["context"] = adapt_context(
             result["context"], scope(payload, profile), profile, user_message
         )
