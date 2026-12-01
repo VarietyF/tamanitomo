@@ -317,32 +317,18 @@ class UndressedPhotoTests(unittest.TestCase):
         call = self.run_generate(now=None)
         self.assertFalse(call.kwargs["intimate"])
 
-    def test_intimate_render_activates_insertion_lora_conditionally(self):
+    def test_dirty_moss_lora_stack_stays_enabled_for_every_scene(self):
+        expected = {
+            "Moss/ultra_real_moss_v3.safetensors": (0.5, True),
+            "Moss/agrip_v1-MOSS.safetensors": (0.7, True),
+            "Moss/anal_assitant_V1.safetensors": (0.4, True),
+            "PornMaster_Moss_Insertion_V1.safetensors": (0.4, True),
+            "Moss/moss_cumonface_60epoc-k3nk.safetensors": (0.6, True),
+            "Moss/influencergram_v35.safetensors": (1.0, True),
+        }
         loras = [
-            {
-                "name": "Moss/ultra_real_moss_v3.safetensors",
-                "strength": 0.5,
-                "enabled": True,
-                "triggers": "",
-            },
-            {
-                "name": "Moss/agrip_v1-MOSS.safetensors",
-                "strength": 0.7,
-                "enabled": False,
-                "triggers": "",
-            },
-            {
-                "name": "Moss/anal_assitant_V1.safetensors",
-                "strength": 0.4,
-                "enabled": False,
-                "triggers": "",
-            },
-            {
-                "name": "PornMaster_Moss_Insertion_V1.safetensors",
-                "strength": 0.0,
-                "enabled": False,
-                "triggers": "",
-            },
+            {"name": name, "strength": weight, "enabled": enabled, "triggers": ""}
+            for name, (weight, enabled) in expected.items()
         ]
         draft = {
             "id": "draft",
@@ -358,71 +344,16 @@ class UndressedPhotoTests(unittest.TestCase):
                 },
             },
         }
-        # Non-intimate compilation: UltraReal active at 0.5; intimate/explicit LoRAs disabled
-        res_normal = media.compile(self.c, draft=draft, intimate=False)
-        normal_loras = {
-            l["name"]: l
-            for l in json.loads(res_normal["workflow"]["11"]["inputs"]["loras"])
-        }
-        self.assertEqual(
-            normal_loras["Moss/ultra_real_moss_v3.safetensors"]["strength"], 0.5
-        )
-        self.assertTrue(normal_loras["Moss/ultra_real_moss_v3.safetensors"]["enabled"])
-        self.assertEqual(
-            normal_loras["Moss/agrip_v1-MOSS.safetensors"]["strength"], 0.0
-        )
-        self.assertFalse(normal_loras["Moss/agrip_v1-MOSS.safetensors"]["enabled"])
-        self.assertEqual(
-            normal_loras["Moss/anal_assitant_V1.safetensors"]["strength"], 0.0
-        )
-        self.assertFalse(normal_loras["Moss/anal_assitant_V1.safetensors"]["enabled"])
-        self.assertEqual(
-            normal_loras["PornMaster_Moss_Insertion_V1.safetensors"]["strength"], 0.0
-        )
-        self.assertFalse(
-            normal_loras["PornMaster_Moss_Insertion_V1.safetensors"]["enabled"]
-        )
 
-        # Intimate non-anal compilation: PornMaster activates at 0.95; anal LoRAs stay off
+        def compiled_stack(*, intimate=False):
+            result = media.compile(self.c, draft=draft, intimate=intimate)
+            self.assertEqual(result["workflow"]["11"]["inputs"]["on_missing"], "skip")
+            loaded = json.loads(result["workflow"]["11"]["inputs"]["loras"])
+            return {row["name"]: (row["strength"], row["enabled"]) for row in loaded}
+
+        self.assertEqual(compiled_stack(), expected)
         with patch.object(media, "intimacy_gate", return_value=(True, [])):
-            res_intimate = media.compile(self.c, draft=draft, intimate=True)
-            intimate_loras = {
-                l["name"]: l
-                for l in json.loads(res_intimate["workflow"]["11"]["inputs"]["loras"])
-            }
-            self.assertEqual(
-                intimate_loras["PornMaster_Moss_Insertion_V1.safetensors"]["strength"],
-                0.95,
-            )
-            self.assertTrue(
-                intimate_loras["PornMaster_Moss_Insertion_V1.safetensors"]["enabled"]
-            )
-            self.assertFalse(
-                intimate_loras["Moss/agrip_v1-MOSS.safetensors"]["enabled"]
-            )
-            self.assertFalse(
-                intimate_loras["Moss/anal_assitant_V1.safetensors"]["enabled"]
-            )
-
-            # Intimate anal scene: conservative tested weights activate for agrip (0.7) and anal_assitant (0.4)
-            res_anal = media.compile(
-                self.c,
-                overrides={"scene": "explicit anal pose in bedroom"},
-                draft=draft,
-                intimate=True,
-            )
-            anal_loras = {
-                l["name"]: l
-                for l in json.loads(res_anal["workflow"]["11"]["inputs"]["loras"])
-            }
-            self.assertEqual(
-                anal_loras["Moss/agrip_v1-MOSS.safetensors"]["strength"], 0.7
-            )
-            self.assertTrue(anal_loras["Moss/agrip_v1-MOSS.safetensors"]["enabled"])
-            self.assertEqual(
-                anal_loras["Moss/anal_assitant_V1.safetensors"]["strength"], 0.4
-            )
-            self.assertTrue(anal_loras["Moss/anal_assitant_V1.safetensors"]["enabled"])
+            self.assertEqual(compiled_stack(intimate=True), expected)
 
     def test_moss_anime_only_harem_routing(self):
         base_wf = {"1": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}}}

@@ -474,3 +474,11 @@ def test_anime_category_and_keyword_routing_select_anime_preset(tmp_path):
         *_, compiled_default = scene.prepare(c, dict(VALID_STRUCTURED_REQUEST))
         assert compiled_default["preset"]["id"] == "studio"
         assert "canned" not in compiled_default["prompt"]
+
+
+def test_conversation_image_route_explicitly_calls_terminal_function(tmp_path):
+    instructions = routing.route(tmp_path)
+    assert "Call the `terminal` tool function" in instructions
+    assert "Set the tool call's `timeout` argument to 300 seconds" in instructions
+    assert "NEVER print the shell command" in instructions
+    assert "include the returned `MEDIA:<path>` line" in instructions

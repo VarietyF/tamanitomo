@@ -33,7 +33,7 @@ def route(profile):
         "[Current conversation image route — profile preference]\n"
         "This is a conversation turn, not the scheduled image-timeline job. "
         "When the human asks for a photo or picture, you must generate it before sending your reply.\n"
-        "1. Call the `terminal` tool with the per-call argument `timeout=300` seconds (renders exceed the default 60 seconds) to execute `free_scene.py generate` using `--require-structured` and all 8 structured scene fields (plus optional `--details` and `--intimate` when eligible):\n"
+        "1. Call the `terminal` tool function to execute `free_scene.py generate` using `--require-structured` and all 8 structured scene fields (plus optional `--details` and `--intimate` when eligible). Set the tool call's `timeout` argument to 300 seconds (renders exceed the default 60 seconds):\n"
         f"{cmd} generate --require-structured \\\n"
         '  --camera "framing, angle, shot type, lens/depth of field" \\\n'
         '  --subjects "who is in frame and their relative placement" \\\n'
@@ -50,6 +50,53 @@ def route(profile):
         "Use preview instead of generate when asked for a dry run.\n"
         "2. CRITICAL: NEVER print the shell command, script path, or CLI syntax in your message text to the human. You are a real person; outputting code/terminal commands breaks character and is strictly forbidden.\n"
         "3. Once the terminal tool executes and returns with `send: MEDIA:...`, reply to the human conversationally and include the returned `MEDIA:<path>` line on its own line in your reply so Telegram delivers the photo."
+    )
+
+
+def video_declined(text):
+    if not isinstance(text, str):
+        return False
+    text = text.replace("’", "'").replace("‘", "'")
+    return bool(
+        re.search(
+            r"\b(?:don't|do not|not|never|cannot|can't|shouldn't|wouldn't|avoid|stop)\b.{0,100}\b(?:make|create|generate|animate|turn|convert)\b.{0,80}\b(?:video|clip|animation|moving picture|(?:this|that|the)\s+(?:photo|picture|image))\b|"
+            r"\bno\s+(?:video|clip|animation|moving picture)\b",
+            text,
+            re.I | re.S,
+        )
+    )
+
+
+def video_requested(text):
+    if not isinstance(text, str) or video_declined(text):
+        return False
+    if re.search(
+        r"\b(?:how|why|whether|if)\b.{0,100}\b(?:make|create|generate|animate)\b.{0,80}\b(?:video|clip|animation|(?:this|that|the)\s+(?:photo|picture|image))\b|"
+        r"\b(?:what|which)\b.{0,80}\b(?:should|would|could|can|do|does|did)\b.{0,80}\b(?:use|need|make|create|generate|animate)\b.{0,80}\b(?:video|clip|animation|moving picture)\b",
+        text,
+        re.I | re.S,
+    ):
+        return False
+    return bool(
+        re.search(
+            r"\b(?:make|create|generate|animate|turn|convert)\b.{0,80}\b(?:video|clip|animation|moving picture)\b|"
+            r"\b(?:animate|make|create|generate)\b.{0,80}\b(?:this|that|the)\s+(?:photo|picture|image)\b",
+            text,
+            re.I | re.S,
+        )
+    )
+
+
+def video_route(profile):
+    helper = Path(__file__).resolve().with_name("companion_video.py")
+    cmd = platform.command([PYTHON, helper, "--home", profile])
+    return (
+        "[Current conversation video route — explicit video request only]\n"
+        "The human explicitly asked for a video, clip or animation. Make the source still with the saved MOSS image workflow, then animate that exact returned still with the installed MiniMax H3 I2V route. "
+        "Call the `terminal` tool function once with `companion_video.py generate`, all eight substantive still-scene fields, and a concise `--motion` prompt. Set the tool call's `timeout` argument to 600 seconds.\n"
+        f'{cmd} generate --camera "framing, angle, shot type, lens/depth of field" --subjects "who is in frame and their relative placement" --expression "facial expression, gaze direction, mood" --pose "body posture and limb placement" --action "what the subjects are doing in the still" --clothing "exact outfit and appearance" --setting "location, background, time and atmosphere" --lighting "light sources, direction, shadows and color" --motion "specific subject motion, camera movement, timing and ending"\n'
+        "H3 renders its 124-frame grid at 24 fps (about 5.17 seconds); the script trims the result to a nominal 5.00 seconds and only returns it if ffprobe measures 4.95–5.05 seconds. This route is for non-intimate clips only until video eligibility/review is implemented.\n"
+        "Never print the command or invent a MEDIA path. Wait for successful tool output; then reply naturally and include only its returned `MEDIA:<path>` on a separate line. A preflight or error is not a generated video."
     )
 
 
@@ -91,7 +138,7 @@ def scope(payload, profile=None):
     return None
 
 
-def adapt_context(context, mode, profile=None):
+def adapt_context(context, mode, profile=None, user_message=None):
     profile = Path(profile) if profile is not None else platform.default_home()
     if mode != "conversation":
         return context
@@ -123,9 +170,12 @@ def adapt_context(context, mode, profile=None):
         "What you can send or show is what is real for you now.",
         "Recorded-day photos follow presence; conversation images may depict an imagined scene.",
     )
+    chosen_route = (
+        video_route(profile) if video_requested(user_message) else route(profile)
+    )
     if END in context:
-        return context.replace(END, route(profile) + "\n" + END, 1)
-    return context + "\n\n" + route(profile)
+        return context.replace(END, chosen_route + "\n" + END, 1)
+    return context + "\n\n" + chosen_route
 
 
 def legacy_generation(payload):
@@ -202,8 +252,10 @@ def main():
         raise RuntimeError("The native continuity hook failed")
     result = json.loads(run.stdout)
     if isinstance(result, dict) and isinstance(result.get("context"), str):
+        extra = payload.get("extra") or {}
+        user_message = extra.get("user_message", "") if isinstance(extra, dict) else ""
         result["context"] = adapt_context(
-            result["context"], scope(payload, profile), profile
+            result["context"], scope(payload, profile), profile, user_message
         )
     print(json.dumps(result, ensure_ascii=False))
 
