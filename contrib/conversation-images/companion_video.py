@@ -32,7 +32,12 @@ if (KIT / ".venv/bin/python").is_file() and Path(
 for key in ("PYTHONPATH", "VIRTUAL_ENV"):
     os.environ.pop(key, None)
 
+import comfy_canonical  # noqa: E402 - after KIT joins sys.path
+
 COMFY = "http://192.168.100.20:8188"
+CANONICAL = "h3-eros-max_api.json"
+WIDTH = 512
+HEIGHT = 640
 MODEL = "h3ErosMax_beta7_3329966.safetensors"
 CLIP = "qwen3vl_32b_minimax_h3_bf16.safetensors"
 VIDEO_VAE = "minimax_h3_video_vae_int8_convrot.safetensors"
@@ -79,83 +84,31 @@ def get_bytes(path, max_bytes=MAX_VIDEO_BYTES, timeout=90):
     return data
 
 
-def workflow(image_name, motion, seed=None):
-    """Return a small API graph using the installed Eros/H3 model family."""
+def workflow(image_name, motion, seed=None, home=None):
+    """The canonical H3 graph from the ComfyUI host, with this run's inputs set.
+
+    The graph itself lives on the host, next to the UI copy a person edits there,
+    so a change to it is a change for every lane that renders video. Only the
+    inputs below are ours; each one is named by its node title, never by an ID.
+    """
     seed = seed if seed is not None else int.from_bytes(os.urandom(8), "big")
-    p = lambda n, out=0: [str(n), out]
-    return {
-        "1": {
-            "class_type": "UNETLoader",
-            "inputs": {"unet_name": MODEL, "weight_dtype": "default"},
+    graph = comfy_canonical.load(CANONICAL, base=COMFY, home=home)
+    comfy_canonical.inject(
+        graph,
+        {
+            ("INPUT_IMAGE", "image"): image_name,
+            ("MOTION", "prompt"): motion,
+            ("MOTION", "width"): WIDTH,
+            ("MOTION", "height"): HEIGHT,
+            ("MOTION", "length"): FRAMES,
+            ("SEED", "noise_seed"): seed,
+            ("VIDEO_OUT", "fps"): FPS,
+            ("FILENAME_PREFIX", "filename_prefix"): comfy_canonical.new_prefix(
+                "tamanitomo/nell/video"
+            ),
         },
-        "2": {
-            "class_type": "CLIPLoader",
-            "inputs": {"clip_name": CLIP, "type": "minimax", "device": "cpu"},
-        },
-        "3": {"class_type": "VAELoader", "inputs": {"vae_name": VIDEO_VAE}},
-        "4": {"class_type": "VAELoader", "inputs": {"vae_name": AUDIO_VAE}},
-        "5": {"class_type": "LoadImage", "inputs": {"image": image_name}},
-        "6": {
-            "class_type": "MiniMaxH3ImageToVideo",
-            "inputs": {
-                "clip": p(2),
-                "vae": p(3),
-                "first_frame": p(5),
-                "prompt": motion,
-                "width": 512,
-                "height": 640,
-                "length": FRAMES,
-            },
-        },
-        "7": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
-        "8": {
-            "class_type": "KSamplerSelect",
-            "inputs": {"sampler_name": "res_multistep"},
-        },
-        "9": {
-            "class_type": "BasicScheduler",
-            "inputs": {
-                "model": p(1),
-                "scheduler": "simple",
-                "steps": 8,
-                "denoise": 1.0,
-            },
-        },
-        "10": {
-            "class_type": "BasicGuider",
-            "inputs": {"model": p(1), "conditioning": p(6)},
-        },
-        "11": {
-            "class_type": "SamplerCustomAdvanced",
-            "inputs": {
-                "noise": p(7),
-                "guider": p(10),
-                "sampler": p(8),
-                "sigmas": p(9),
-                "latent_image": p(6, 1),
-            },
-        },
-        "12": {"class_type": "VAEDecode", "inputs": {"samples": p(11), "vae": p(3)}},
-        "13": {
-            "class_type": "VAEDecodeAudio",
-            "inputs": {"samples": p(11), "vae": p(4)},
-        },
-        "14": {
-            "class_type": "CreateVideo",
-            "inputs": {"images": p(12), "audio": p(13), "fps": FPS, "codec": "h264"},
-        },
-        "15": {
-            "class_type": "SaveVideo",
-            "inputs": {
-                "video": p(14),
-                "filename_prefix": "tamanitomo/nell/video/" + uuid.uuid4().hex,
-                # ComfyUI 0.44 SaveVideo takes the container key in "format" and
-                # the nested DynamicCombo codec through a dotted path.
-                "format": "mp4",
-                "format.codec": "h264",
-            },
-        },
-    }
+    )
+    return graph
 
 
 def validate_graph(graph, object_info):
@@ -196,12 +149,12 @@ def validate_graph(graph, object_info):
     return True
 
 
-def preflight(object_info=None):
+def preflight(object_info=None, home=None):
     info = object_info if object_info is not None else api_json("/object_info")
     q = api_json("/queue")
     if q.get("queue_running") or q.get("queue_pending"):
         raise ValueError("ComfyUI is busy; no still or video was started")
-    graph = workflow("preflight.png", "A brief, gentle motion test.", seed=1)
+    graph = workflow("preflight.png", "A brief, gentle motion test.", seed=1, home=home)
     validate_graph(graph, info)
     for cls, field, value in (
         ("UNETLoader", "unet_name", MODEL),
@@ -293,7 +246,15 @@ def wait_video(prompt_id, deadline):
             if videos:
                 return videos[0]
         if record.get("status", {}).get("status_str") == "error":
-            raise RuntimeError("ComfyUI reported H3 graph failure")
+            detail = ""
+            for msg in record.get("status", {}).get("messages", []):
+                if isinstance(msg, (list, tuple)) and len(msg) >= 2 and msg[0] == "execution_error":
+                    err_info = msg[1] if isinstance(msg[1], dict) else {}
+                    exc_msg = err_info.get("exception_message") or err_info.get("node_type") or ""
+                    if exc_msg:
+                        detail = ": " + str(exc_msg).strip()[:240]
+                        break
+            raise RuntimeError("ComfyUI reported H3 graph failure" + detail)
         time.sleep(2)
     raise TimeoutError("H3 generation exceeded the per-job deadline")
 
@@ -335,6 +296,8 @@ def validate_video_request(request):
         "preset",
         "width",
         "height",
+        "seed",
+        "still",
     }
     if not isinstance(request, dict) or set(request) - allowed:
         raise ValueError("Video request contains unsupported fields")
@@ -344,6 +307,10 @@ def validate_video_request(request):
         raise ValueError(
             "Intimate video generation is disabled until video eligibility and review are supported"
         )
+    if "seed" in request and request["seed"] is not None:
+        seed = request["seed"]
+        if type(seed) is not int or seed < -1 or seed >= 2**63:
+            raise ValueError("seed must be -1 or a nonnegative 63-bit integer")
     motion = request.get("motion")
     if not isinstance(motion, str) or len(motion.strip()) < 8 or len(motion) > 4000:
         raise ValueError(
@@ -359,6 +326,12 @@ def validate_video_request(request):
             raise ValueError(
                 "Intimate video content is disabled until video eligibility and review are supported"
             )
+    still = request.get("still")
+    if still is not None:
+        still_path = Path(still)
+        if not still_path.is_file():
+            raise ValueError(f"Provided --still image does not exist: {still}")
+        return motion.strip()
     import free_scene as scene
 
     errors = scene.validate_structured_fields(request)
@@ -426,21 +399,26 @@ def generate(c, request):
         raise ValueError(
             "Video delivery is paused: no video-aware review is configured"
         )
-    proof = preflight()
+    proof = preflight(home=getattr(c, "home", None))
     started = time.monotonic()
-    still_request = still_request_for(request, scene.STRUCTURED_FIELDS)
-    old_timeout = os.environ.get("COMPANION_IMAGE_TIMEOUT")
-    os.environ["COMPANION_IMAGE_TIMEOUT"] = str(STILL_TIMEOUT)
-    try:
-        still = scene.run(c, still_request, render=True)
-    finally:
-        if old_timeout is None:
-            os.environ.pop("COMPANION_IMAGE_TIMEOUT", None)
-        else:
-            os.environ["COMPANION_IMAGE_TIMEOUT"] = old_timeout
-    still_path = Path(still["path"])
-    if not still_path.is_file():
-        raise ValueError("MOSS stage did not return a local still")
+    if request.get("still") is not None:
+        still_path = Path(request["still"])
+        if not still_path.is_file():
+            raise ValueError(f"Provided --still image does not exist: {still_path}")
+    else:
+        still_request = still_request_for(request, scene.STRUCTURED_FIELDS)
+        old_timeout = os.environ.get("COMPANION_IMAGE_TIMEOUT")
+        os.environ["COMPANION_IMAGE_TIMEOUT"] = str(STILL_TIMEOUT)
+        try:
+            still = scene.run(c, still_request, render=True)
+        finally:
+            if old_timeout is None:
+                os.environ.pop("COMPANION_IMAGE_TIMEOUT", None)
+            else:
+                os.environ["COMPANION_IMAGE_TIMEOUT"] = old_timeout
+        still_path = Path(still["path"])
+        if not still_path.is_file():
+            raise ValueError("MOSS stage did not return a local still")
     deadline = started + TOTAL_TIMEOUT
     if time.monotonic() >= deadline - 30:
         raise TimeoutError(
@@ -464,7 +442,10 @@ def generate(c, request):
         upload_name = multipart_image(frame_path)
     finally:
         frame_path.unlink(missing_ok=True)
-    graph = workflow(upload_name, motion)
+    seed_val = request.get("seed")
+    if seed_val == -1:
+        seed_val = None
+    graph = workflow(upload_name, motion, seed=seed_val, home=getattr(c, "home", None))
     prompt_id = submit_video(graph)
 
     def finish_job():
@@ -479,13 +460,17 @@ def generate(c, request):
             source_path = Path(tmp.name)
         trimmed_path = source_path.with_name(source_path.stem + "-5s.mp4")
         try:
-            subprocess.run(
-                trim_command(source_path, trimmed_path),
-                capture_output=True,
-                text=True,
-                timeout=min(60, max(1, deadline - time.monotonic())),
-                check=True,
-            )
+            try:
+                subprocess.run(
+                    trim_command(source_path, trimmed_path),
+                    capture_output=True,
+                    text=True,
+                    timeout=min(60, max(1, deadline - time.monotonic())),
+                    check=True,
+                )
+            except subprocess.CalledProcessError as exc:
+                tail = (exc.stderr or "").strip()[-240:]
+                raise RuntimeError(f"ffmpeg trim failed: {tail}") from exc
             if (
                 not trimmed_path.is_file()
                 or trimmed_path.stat().st_size > MAX_VIDEO_BYTES
@@ -558,7 +543,12 @@ def parse_args():
     p.add_argument("--camera")
     p.add_argument("--lighting")
     p.add_argument("--details")
+    p.add_argument("--require-structured", action="store_true")
     p.add_argument("--intimate", action="store_true")
+    p.add_argument("--seed", type=int)
+    p.add_argument("--width", type=int)
+    p.add_argument("--height", type=int)
+    p.add_argument("--still", type=Path)
     p.add_argument(
         "--category", choices=("portrait", "anime", "realistic", "landscape", "other")
     )
@@ -588,9 +578,15 @@ def main():
                 "intimate",
                 "category",
                 "motion",
+                "seed",
+                "width",
+                "height",
+                "still",
             )
             if getattr(args, k) is not None
         }
+        if "still" in request:
+            request["still"] = str(request["still"])
     if not isinstance(request, dict) or set(request) - {
         "subjects",
         "setting",
@@ -607,6 +603,8 @@ def main():
         "preset",
         "width",
         "height",
+        "seed",
+        "still",
     }:
         raise ValueError("Video request contains unsupported fields")
     motion = request.get("motion")
@@ -619,9 +617,12 @@ def main():
         import free_scene as scene
 
         c = cc.load(args.home)
-        still_request = still_request_for(request, scene.STRUCTURED_FIELDS)
-        still_preview = scene.run(c, still_request, render=False)
-        graph = workflow("preflight.png", motion, seed=1)
+        if request.get("still") is not None:
+            still_preview = {"preset": "existing-still"}
+        else:
+            still_request = still_request_for(request, scene.STRUCTURED_FIELDS)
+            still_preview = scene.run(c, still_request, render=False)
+        graph = workflow("preflight.png", motion, seed=1, home=getattr(c, "home", None))
         print(
             json.dumps(
                 {

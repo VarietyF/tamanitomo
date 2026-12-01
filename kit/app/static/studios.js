@@ -1242,6 +1242,7 @@ workspaceHandlers['image-studio']=async()=>{
   </div>
 
   <div class="card workflow-mode-panel" id="workflow-edit-panel">
+   <p class="dim small" id="canonical-workflow-list">Reading the canonical workflows on VM205\u2026</p>
    <div class="workflow-pick">
     <label for="image-preset-select">Workflow</label>
     <div class="workflow-pick-row">
@@ -1311,11 +1312,12 @@ workspaceHandlers['image-studio']=async()=>{
  }
 
  function menus(){
-  const rows=settings.presets.filter(p=>!p.incomplete).map(p=>[p.id,p.name]);
+  const rows=settings.presets.filter(p=>!p.incomplete).map(p=>[p.id,(p.canonical?'\u2601 ':'')+p.name]);
   const draftCount=settings.presets.filter(p=>p.incomplete).length;
   const allRows=[['', 'Choose a workflow'], ...rows];
+  const canonicalLabel=p=>p.canonical?p.name+' \u00b7 '+p.canonical:p.name;
   $('image-preset-select').innerHTML=options(
-    [...settings.presets.map((p,i)=>[String(i),p.name+(p.incomplete?' \u00b7 draft':'')]),
+    [...settings.presets.map((p,i)=>[String(i),canonicalLabel(p)+(p.incomplete?' \u00b7 draft':'')]),
      ['__new_mistral__','\u002b Connect Mistral AI (FLUX)\u2026'],
      ['__new_api__','\u002b Connect OpenAI-compatible API\u2026'],
      ['__new__','\u002b Create a new ComfyUI workflow\u2026']],String(presetIndex));
@@ -1395,6 +1397,7 @@ workspaceHandlers['image-studio']=async()=>{
         <small class="dim">Assign it to a lane once you have tested it.</small>
       </label>
       ${p.provider!=='hermes'&&p.provider!=='mistral'?`<p class="dim small endpoint-note">Renders on <code>${esc(p.endpoint||'the address in Preferences')}</code></p>`:''}
+      ${p.canonical?`<p class="dim small canonical-note">Canonical workflow: <code>${esc(p.canonical)}</code> on VM205 \u2014 edit it there, not here.${p.canonical_error?` <strong>${esc(p.canonical_error)}</strong>`:''}</p>`:''}
       ${p.provider==='hermes'?`<p class="dim">Hermes provider: ${esc(p.hermes_provider||'Follow current Hermes default')} · ${esc(p.model||'Provider default')}${p.available===false?' · Reconnect this provider in Hermes settings':''}</p>`:''}
       ${p.provider==='mistral'?`<p class="dim">Mistral AI (FLUX 1.1 Pro Ultra via Conversations API)</p>
         <label>API-key environment variable<input id="preset-key-env" value="${esc(p.api_key_env||'MISTRAL_API_KEY')}"></label>`:''}
@@ -1511,8 +1514,8 @@ workspaceHandlers['image-studio']=async()=>{
 
     <details class="studio-advanced">
       <summary>The raw workflow</summary>
-      <p class="dim small">ComfyUI's Export (API) format. The controls above write into this.</p>
-      <label>API workflow<textarea id="preset-workflow" class="code-editor">${esc(JSON.stringify(p.workflow,null,2))}</textarea></label>
+      <p class="dim small">${p.canonical?`This graph is the copy served by VM205 as <code>${esc(p.canonical)}</code>. Change it there; saving here never writes a second copy.`:`ComfyUI's Export (API) format. The controls above write into this.`}</p>
+      <label>API workflow<textarea id="preset-workflow" class="code-editor"${p.canonical?' readonly':''}>${esc(JSON.stringify(p.workflow,null,2))}</textarea></label>
       <label>Input mappings<textarea id="preset-mappings" class="code-editor">${esc(JSON.stringify(p.mappings,null,2))}</textarea></label>
     </details>`
     :`<div class="card studio-block">
@@ -2004,6 +2007,20 @@ workspaceHandlers['image-studio']=async()=>{
  $('save-assignments-btn').onclick=()=>saveSettings('Lane assignments and fallback saved!');
  $('image-install-comfy').onclick=()=>action('/images/install',{});
  $('image-start-comfy').onclick=()=>action('/images/start',{cpu:$('comfy-cpu').checked});
+
+ /* The workflows that actually exist, read from the host rather than assumed:
+    a rename or a new graph on VM205 shows up here without a code change. */
+ const loadCanonicalWorkflowList=async()=>{
+  const el=$('canonical-workflow-list');if(!el)return;
+  try{
+   const data=await api('/images/canonical-workflows');
+   if(!data.online){el.textContent='Canonical workflows on VM205: unreachable \u2014 '+(data.error||'no answer');return;}
+   if(!(data.workflows||[]).length){el.textContent='No canonical workflow is published on VM205 yet.';return;}
+   el.innerHTML='Canonical workflows on VM205: '+data.workflows.map(w=>
+     `<code>${esc(w.name)}</code>${w.error?` <span class="dim">(${esc(w.error)})</span>`:''}`).join(' \u00b7 ');
+  }catch(error){el.textContent='Canonical workflow list unavailable \u2014 '+error.message;}
+ };
+ loadCanonicalWorkflowList();
 
  const categoryTestPrompts = {
   portrait: [

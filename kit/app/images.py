@@ -65,8 +65,8 @@ def register(app, select, load):
         return {
             "connected_providers": connected,
             "provider_warning": warning,
-            "settings": data,
-            "effective": media.effective(c),
+            "settings": with_canonical_graphs(data, c.home),
+            "effective": with_canonical_graphs(media.effective(c), c.home),
             "installation_presets": root_settings.get("presets", []),
             "revision": media.revision(c),
             "identity": portrait.identity_block(c),
@@ -78,8 +78,75 @@ def register(app, select, load):
             "safety_floor": list(media.SAFETY_FLOOR),
         }
 
+    def with_canonical_graphs(data, home=None):
+        """Hand the editor each canonical graph, without making it the stored copy.
+
+        A preset that runs from a file on the ComfyUI host holds no nodes of its
+        own, so the workflow editor would otherwise open on nothing. The graph is
+        fetched here for display only; save() drops it again, so the canonical
+        file stays the single copy.
+        """
+        for preset in (data or {}).get("presets", []) or []:
+            if not media.canonical_name(preset):
+                continue
+            try:
+                preset["workflow"] = media.preset_workflow(preset, home)
+            except ValueError as exc:
+                preset["canonical_error"] = str(exc)
+        return data
+
+    @app.get("/api/images/canonical-workflows")
+    def canonical_workflows():
+        """The canonical workflows the ComfyUI host serves right now."""
+        import comfy_canonical
+        import urllib.request
+
+        preset_data = media.effective(load())
+        base = next(
+            (
+                preset.get("endpoint")
+                for preset in preset_data.get("presets", [])
+                if preset.get("provider") == "comfyui" and preset.get("endpoint")
+            ),
+            "",
+        )
+        if not base:
+            return {"online": False, "error": "No ComfyUI endpoint is set", "workflows": []}
+        try:
+            url = base.rstrip("/") + "/api/userdata?dir=workflows"
+            with urllib.request.urlopen(url, timeout=4) as response:
+                listing = json.load(response)
+            names = sorted(
+                name
+                for name in listing
+                if isinstance(name, str) and name.endswith("_api.json")
+            )
+        except Exception as exc:
+            return {"online": False, "error": str(exc), "base": base, "workflows": []}
+        rows = []
+        for name in names:
+            try:
+                rows.append(
+                    {
+                        "name": name,
+                        "inputs": [title for title, _, _ in comfy_canonical.status(
+                            comfy_canonical.load(name, base=base)
+                        )],
+                    }
+                )
+            except ValueError as exc:
+                rows.append({"name": name, "error": str(exc), "inputs": []})
+        return {"online": True, "base": base, "workflows": rows}
+
     @app.post("/api/images")
     def save(payload: dict):
+        # The editor shows a canonical preset's graph, but the file on the
+        # ComfyUI host is the copy that runs. Dropping it here stops a save from
+        # forking a second copy into this profile.
+        for preset in ((payload.get("settings") or {}).get("presets") or []):
+            if isinstance(preset, dict) and media.canonical_name(preset):
+                preset.pop("workflow", None)
+                preset.pop("canonical_error", None)
         try:
             media.save(load(), payload.get("settings"), payload.get("revision"))
         except FileExistsError as exc:
@@ -695,6 +762,12 @@ def register(app, select, load):
 
         preset = payload.get("preset") or {}
         graph = preset.get("workflow")
+        if media.canonical_name(preset):
+            # A canonical preset holds no nodes; its host copy is what opens.
+            try:
+                graph = media.preset_workflow(preset)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
         if preset.get("provider", "comfyui") != "comfyui":
             raise HTTPException(400, "Only ComfyUI workflows have an editor graph")
         if not isinstance(graph, dict) or not graph:

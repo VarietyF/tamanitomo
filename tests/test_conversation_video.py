@@ -1,8 +1,11 @@
 """Non-delivering coverage for Nell's explicit two-stage video route."""
 
+import copy
 import importlib.util
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,10 +22,84 @@ video = load("companion_video")
 routing = load("image_routing")
 
 
-def test_h3_graph_uses_installed_eros_and_five_second_frame_grid():
-    graph = video.workflow(
-        "still.png", "A slow pan, hair and curtains move gently.", seed=7
+HOST_GRAPH = {
+    "1": {"class_type": "UNETLoader", "inputs": {"unet_name": video.MODEL}},
+    "5": {
+        "class_type": "LoadImage",
+        "inputs": {"image": "template.png"},
+        "_meta": {"title": "INPUT_IMAGE"},
+    },
+    "6": {
+        "class_type": "MiniMaxH3ImageToVideo",
+        "inputs": {
+            "first_frame": ["5", 0],
+            "prompt": "",
+            "width": 512,
+            "height": 640,
+            "length": 124,
+        },
+        "_meta": {"title": "MOTION"},
+    },
+    "7": {
+        "class_type": "RandomNoise",
+        "inputs": {"noise_seed": 1},
+        "_meta": {"title": "SEED"},
+    },
+    "14": {
+        "class_type": "CreateVideo",
+        "inputs": {"images": ["12", 0], "fps": 24, "codec": "h264"},
+        "_meta": {"title": "VIDEO_OUT"},
+    },
+    "15": {
+        "class_type": "SaveVideo",
+        "inputs": {
+            "video": ["14", 0],
+            "filename_prefix": "template",
+            "format": "mp4",
+            "format.codec": "h264",
+        },
+        "_meta": {"title": "FILENAME_PREFIX"},
+    },
+}
+
+
+def titled(graph):
+    return {
+        node["_meta"]["title"]: node["inputs"]
+        for node in graph.values()
+        if node.get("_meta")
+    }
+
+
+def test_each_video_input_lands_on_the_node_the_host_titled():
+    with patch.object(
+        video.comfy_canonical, "load", return_value=copy.deepcopy(HOST_GRAPH)
+    ) as load:
+        graph = video.workflow(
+            "still.png", "A slow pan, hair and curtains move gently.", seed=7
+        )
+    assert load.call_args.args[0] == video.CANONICAL
+    assert load.call_args.kwargs["base"] == video.COMFY
+    nodes = titled(graph)
+    assert nodes["INPUT_IMAGE"]["image"] == "still.png"
+    assert nodes["MOTION"]["prompt"] == "A slow pan, hair and curtains move gently."
+    assert nodes["MOTION"]["length"] == 124
+    assert nodes["SEED"]["noise_seed"] == 7
+    assert nodes["VIDEO_OUT"]["fps"] == 24
+    assert nodes["FILENAME_PREFIX"]["filename_prefix"].startswith(
+        "tamanitomo/nell/video/"
     )
+    assert not any(
+        node["class_type"] == "LoraLoaderModelOnly" for node in graph.values()
+    )
+
+
+def test_the_host_serves_the_canonical_h3_pair():
+    base = video.COMFY
+    try:
+        graph = video.comfy_canonical.load(video.CANONICAL, base=base, timeout=5)
+    except Exception as exc:
+        pytest.skip("ComfyUI host unreachable: " + str(exc))
     nodes = {node["class_type"]: node["inputs"] for node in graph.values()}
     assert nodes["UNETLoader"]["unet_name"] == video.MODEL
     assert nodes["CLIPLoader"]["clip_name"] == video.CLIP
@@ -31,9 +108,9 @@ def test_h3_graph_uses_installed_eros_and_five_second_frame_grid():
     assert nodes["CreateVideo"]["fps"] == 24
     assert nodes["SaveVideo"]["format"] == "mp4"
     assert nodes["SaveVideo"]["format.codec"] == "h264"
-    assert not any(
-        node["class_type"] == "LoraLoaderModelOnly" for node in graph.values()
-    )
+    assert {"INPUT_IMAGE", "MOTION", "SEED", "VIDEO_OUT", "FILENAME_PREFIX"} <= {
+        node["_meta"]["title"] for node in graph.values() if node.get("_meta")
+    }
 
 
 def test_graph_preflight_is_read_only_and_rejects_missing_nodes():
@@ -334,3 +411,41 @@ def test_send_me_a_video_phrasing_selects_the_video_route():
     assert routing.video_requested("can you show me a short clip of the rain")
     assert not routing.video_requested("Please don't send a video")
     assert not routing.video_requested("Send me that video from yesterday")
+
+
+def test_martin_video_phrasings_select_video_route():
+    assert routing.video_requested(
+        "i just added a tool for you to work with, you should be able to generate small, 5 seconds videos too, not just pictures. can you try it for me please?"
+    )
+    assert routing.video_requested(
+        "but, if my calculations are right, now you can really generate videos if you want"
+    )
+    assert routing.video_requested(
+        "ok, take your time, but try it, generating whatever video you want"
+    )
+    assert routing.video_requested(
+        "you should have access to a script named companion_video.py, if my informations are correct you need to use that to create videos(first a starting picture, than the 5 second video from it)"
+    )
+    assert routing.video_requested(
+        "yes, definitely, call that script directly ... I just hope we can work out this video generation"
+    )
+    assert not routing.video_requested("Please don't generate videos")
+    assert not routing.video_requested("I wonder if making a video is hard")
+
+
+def test_video_cli_accepts_require_structured_seed_and_still(tmp_path):
+    still = tmp_path / "still.png"
+    still.write_bytes(b"fake-png")
+    req = {
+        "still": str(still),
+        "motion": "Gentle hair movement and slow warm smile.",
+        "seed": 42,
+    }
+    assert video.validate_video_request(req) == "Gentle hair movement and slow warm smile."
+    bad_still = {"still": str(tmp_path / "missing.png"), "motion": "Gentle hair movement."}
+    try:
+        video.validate_video_request(bad_still)
+    except ValueError as exc:
+        assert "does not exist" in str(exc)
+    else:
+        raise AssertionError("missing --still was accepted")

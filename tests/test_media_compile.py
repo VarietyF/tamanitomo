@@ -1,5 +1,6 @@
 """Which moment each structured box describes when a picture is compiled."""
 
+import copy
 import io
 import json
 import pathlib
@@ -468,3 +469,127 @@ class WaitingRenderTests(unittest.TestCase):
         body = media.prompt_payload({"1": {}}, "c1", waiting=True)
         self.assertEqual(body["extra_data"], {"tamanitomo": {"waiting": True}})
         self.assertEqual((body["prompt"], body["client_id"]), ({"1": {}}, "c1"))
+
+
+class CanonicalPresetTests(unittest.TestCase):
+    """A preset with no nodes of its own renders the host's copy of the graph."""
+
+    HOST_GRAPH = {
+        "3": {
+            "class_type": "AUSBOSS_NODES_Text",
+            "inputs": {"text": ""},
+            "_meta": {"title": "PROMPT_POS"},
+        },
+        "39_77": {
+            "class_type": "AUSBOSS_NODES_Text",
+            "inputs": {"text": ""},
+            "_meta": {"title": "PROMPT_NEG"},
+        },
+        "4": {
+            "class_type": "AUSBOSS_NODES_Seed",
+            "inputs": {"seed": 1},
+            "_meta": {"title": "SEED"},
+        },
+        "5": {
+            "class_type": "AUSBOSS_NODES_Resolution",
+            "inputs": {"width": 832, "height": 1216},
+            "_meta": {"title": "RESOLUTION"},
+        },
+        "39_29": {
+            "class_type": "KSampler",
+            "inputs": {"steps": 18, "cfg": 5, "denoise": 1, "seed": ["4", 0]},
+            "_meta": {"title": "SAMPLER"},
+        },
+    }
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = pathlib.Path(self.tmp.name)
+        self.c = cc.Companion(
+            agent="Nova", human="Alex", hermes_root=root / "home", vault=root / "vault"
+        )
+        self.c.home.mkdir(parents=True, exist_ok=True)
+        patcher = patch.object(portrait, "recorded_parts", return_value=dict(RECORDED))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.preset = {
+            "id": "moss",
+            "name": "Moss",
+            "category": "realistic",
+            "provider": "comfyui",
+            "endpoint": "http://192.168.100.20:8188",
+            "canonical": "dirty-moss_api.json",
+            "parts": {"quality": "best quality"},
+            "mappings": {
+                "prompt": ["PROMPT_POS", "text"],
+                "negative": ["PROMPT_NEG", "text"],
+                "seed": ["SEED", "seed"],
+                "width": ["RESOLUTION", "width"],
+                "height": ["RESOLUTION", "height"],
+                "steps": ["SAMPLER", "steps"],
+            },
+        }
+
+    def test_the_preset_holds_no_nodes_of_its_own_when_it_names_the_hosts_copy(self):
+        with patch.object(
+            media.comfy_canonical,
+            "load",
+            return_value=copy.deepcopy(self.HOST_GRAPH),
+        ) as load:
+            result = media.compile(self.c, draft=dict(self.preset))
+        self.assertEqual(load.call_args.args[0], "dirty-moss_api.json")
+        self.assertEqual(load.call_args.kwargs["base"], "http://192.168.100.20:8188")
+        self.assertNotIn("workflow", self.preset)
+
+    def test_each_input_lands_on_the_node_the_host_titled(self):
+        preset = {**self.preset, "width": 1024, "height": 1536, "steps": 30}
+        with patch.object(
+            media.comfy_canonical,
+            "load",
+            return_value=copy.deepcopy(self.HOST_GRAPH),
+        ):
+            compiled = media.compile(self.c, draft=preset)
+        titled = {
+            node["_meta"]["title"]: node["inputs"]
+            for node in compiled["workflow"].values()
+            if node.get("_meta")
+        }
+        self.assertEqual(titled["PROMPT_POS"]["text"], compiled["prompt"])
+        self.assertEqual(titled["RESOLUTION"]["width"], 1024)
+        self.assertEqual(titled["RESOLUTION"]["height"], 1536)
+        self.assertEqual(titled["SAMPLER"]["steps"], 30)
+        self.assertTrue(titled["PROMPT_NEG"]["text"])
+
+    def test_a_title_the_host_does_not_expose_is_refused_before_anything_renders(self):
+        preset = {
+            **self.preset,
+            "mappings": {"prompt": ["PROMPT_POSITIVE", "text"]},
+        }
+        with patch.object(
+            media.comfy_canonical,
+            "load",
+            return_value=copy.deepcopy(self.HOST_GRAPH),
+        ):
+            with self.assertRaises(ValueError) as caught:
+                media.compile(self.c, draft=preset)
+        self.assertIn("PROMPT_POSITIVE", str(caught.exception))
+
+    def test_a_canonical_preset_is_valid_without_a_graph_and_refuses_a_path(self):
+        media.validate(
+            {
+                "version": 1,
+                "presets": [dict(self.preset)],
+                "routes": {},
+                "default_preset": "moss",
+            }
+        )
+        with self.assertRaises(ValueError):
+            media.validate(
+                {
+                    "version": 1,
+                    "presets": [{**self.preset, "canonical": "../etc/passwd_api.json"}],
+                    "routes": {},
+                    "default_preset": "moss",
+                }
+            )

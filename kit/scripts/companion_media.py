@@ -17,6 +17,7 @@ import urllib.parse
 
 import companion_platform as cp
 import uuid
+import comfy_canonical
 import companion_config as cc
 from companion_platform import atomic_write, file_lock
 
@@ -35,6 +36,36 @@ CATEGORIES = ("portrait", "anime", "realistic", "landscape", "other")
 # Unset, an intimate render follows its category as before.
 ROUTES = CATEGORIES + ("intimate",)
 CONFIG = "companion-images.json"
+
+
+def canonical_name(preset):
+    """The API workflow this preset runs from, when it runs from the host's copy.
+
+    One copy of a graph, on the ComfyUI host, is the whole point: a preset that
+    names a canonical file holds no nodes of its own, so the host's edit is the
+    lane's edit too.
+    """
+    name = (preset or {}).get("canonical")
+    if name in (None, ""):
+        return ""
+    if (
+        not isinstance(name, str)
+        or "/" in name
+        or not name.endswith("_api.json")
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name)
+    ):
+        raise ValueError("A canonical workflow is an *_api.json file name on the ComfyUI host")
+    return name
+
+
+def preset_workflow(preset, home=None):
+    """The graph a preset renders: the host's canonical file, else its own copy."""
+    name = canonical_name(preset)
+    if not name:
+        return copy.deepcopy(preset.get("workflow", {}))
+    return comfy_canonical.load(
+        name, base=preset.get("endpoint") or None, home=home
+    )
 
 # Negatives that hold on every render, in every lane, at every relationship
 # stage. They are not a preset field, not a setting and not editable from the
@@ -555,8 +586,14 @@ def validate(data):
             if not isinstance(p.get(key, ""), str) or len(p.get(key, "")) > 20000:
                 raise ValueError("Invalid " + label)
         if p["provider"] == "comfyui":
-            workflow = p.get("workflow", {})
-            if not isinstance(workflow, dict) or not workflow or "nodes" in workflow:
+            canonical = canonical_name(p)
+            # A canonical preset keeps its graph on the host, so there are no
+            # nodes here to check. Its titles are checked against the live file
+            # when it renders, which is where a stale title would matter.
+            workflow = {} if canonical else p.get("workflow", {})
+            if not canonical and (
+                not isinstance(workflow, dict) or not workflow or "nodes" in workflow
+            ):
                 raise ValueError(
                     "Import a ComfyUI API-format workflow, not the visual editor format. Use Export (API) in ComfyUI."
                 )
@@ -589,7 +626,13 @@ def validate(data):
                 if (
                     not isinstance(target, list)
                     or len(target) != 2
-                    or str(target[0]) not in workflow
+                    or not isinstance(target[1], str)
+                ):
+                    raise ValueError(
+                        "Each mapping must name a node title and an input"
+                    )
+                if not canonical and (
+                    str(target[0]) not in workflow
                     or target[1] not in workflow[str(target[0])]["inputs"]
                 ):
                     raise ValueError(
@@ -913,10 +956,11 @@ def compile(
             ]
         },
     }
-    workflow = copy.deepcopy(p.get("workflow", {}))
+    workflow = preset_workflow(p, getattr(c, "home", None))
     for key, (node, field) in p.get("mappings", {}).items():
         if key in values:
-            workflow[str(node)]["inputs"][field] = values[key]
+            node_id = comfy_canonical.resolve(workflow, node)
+            workflow[node_id]["inputs"][field] = values[key]
     if p.get("provider") == "comfyui":
         for node in workflow.values():
             if node.get("class_type") == "AUSBOSS_NODES_LoraLoader":

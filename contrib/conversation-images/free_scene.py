@@ -32,6 +32,7 @@ sys.path.insert(0, str(KIT))
 
 import companion_config as cc
 import companion_media as media
+import comfy_canonical
 import companion_media_review as review
 import companion_portrait as portrait
 from companion_platform import atomic_write
@@ -347,7 +348,8 @@ def prepare(c, request):
             "The installed compiler changed the scene/identity prompt; nothing was submitted"
         )
     node, field = draft["mappings"]["prompt"]
-    if compiled["workflow"][str(node)]["inputs"][field] != submitted_prompt:
+    node_id = comfy_canonical.resolve(compiled["workflow"], node)
+    if compiled["workflow"][node_id]["inputs"][field] != submitted_prompt:
         raise ValueError(
             "The scene and permanent identity did not reach the workflow input"
         )
