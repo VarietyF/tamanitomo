@@ -59,7 +59,7 @@ def video_declined(text):
     text = text.replace("’", "'").replace("‘", "'")
     return bool(
         re.search(
-            r"\b(?:don't|do not|not|never|cannot|can't|shouldn't|wouldn't|avoid|stop)\b.{0,100}\b(?:make|create|generate|animate|turn|convert)\b.{0,80}\b(?:video|clip|animation|moving picture|(?:this|that|the)\s+(?:photo|picture|image))\b|"
+            r"\b(?:don't|do not|not|never|cannot|can't|shouldn't|wouldn't|avoid|stop)\b.{0,100}\b(?:make|create|generate|animate|turn|convert|send|show)\b.{0,80}\b(?:video|clip|animation|moving picture|(?:this|that|the)\s+(?:photo|picture|image))\b|"
             r"\bno\s+(?:video|clip|animation|moving picture)\b",
             text,
             re.I | re.S,
@@ -80,7 +80,8 @@ def video_requested(text):
     return bool(
         re.search(
             r"\b(?:make|create|generate|animate|turn|convert)\b.{0,80}\b(?:video|clip|animation|moving picture)\b|"
-            r"\b(?:animate|make|create|generate)\b.{0,80}\b(?:this|that|the)\s+(?:photo|picture|image)\b",
+            r"\b(?:animate|make|create|generate)\b.{0,80}\b(?:this|that|the)\s+(?:photo|picture|image)\b|"
+            r"\b(?:send|show)\b.{0,40}\b(?:me\s+)?(?:a|an|another)\s+(?:short\s+)?(?:video|clip|animation)\b",
             text,
             re.I | re.S,
         )

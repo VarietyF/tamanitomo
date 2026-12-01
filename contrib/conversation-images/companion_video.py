@@ -149,7 +149,10 @@ def workflow(image_name, motion, seed=None):
             "inputs": {
                 "video": p(14),
                 "filename_prefix": "tamanitomo/nell/video/" + uuid.uuid4().hex,
-                "format": {"format": "mp4", "codec": {"codec": "h264"}},
+                # ComfyUI 0.44 SaveVideo takes the container key in "format" and
+                # the nested DynamicCombo codec through a dotted path.
+                "format": "mp4",
+                "format.codec": "h264",
             },
         },
     }
@@ -174,8 +177,19 @@ def validate_graph(graph, object_info):
             schema.get("input", {}).get("optional", {})
         )
         for field in node["inputs"]:
-            if field not in accepted:
-                raise ValueError(f"ComfyUI {cls} does not accept input {field}")
+            # Nested DynamicCombo values use dotted paths (e.g. "format.codec").
+            if field in accepted or field.split(".")[0] in accepted:
+                continue
+            raise ValueError(f"ComfyUI {cls} does not accept input {field}")
+    save_video = next(
+        (n for n in graph.values() if n["class_type"] == "SaveVideo"), None
+    )
+    if save_video is not None:
+        fmt = save_video["inputs"].get("format")
+        if not isinstance(fmt, str) or fmt not in {"auto", "mp4", "mkv", "webm", "mov"}:
+            raise ValueError("SaveVideo format must be a container name, not a dict")
+        if not isinstance(save_video["inputs"].get("format.codec"), str):
+            raise ValueError("SaveVideo needs a format.codec selection")
     names = {node["inputs"].get("unet_name") for node in graph.values()}
     if MODEL not in names:
         raise ValueError("Configured H3 checkpoint is missing")
@@ -273,7 +287,9 @@ def wait_video(prompt_id, deadline):
         record = history.get(prompt_id) or {}
         outputs = record.get("outputs") or {}
         for output in outputs.values():
-            videos = output.get("videos") or []
+            # ComfyUI's core SaveVideo node reports its result under "images"
+            # (PreviewVideo ui payload); other video nodes may use "videos".
+            videos = output.get("videos") or output.get("images") or []
             if videos:
                 return videos[0]
         if record.get("status", {}).get("status_str") == "error":

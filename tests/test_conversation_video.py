@@ -29,7 +29,8 @@ def test_h3_graph_uses_installed_eros_and_five_second_frame_grid():
     assert nodes["MiniMaxH3ImageToVideo"]["first_frame"] == ["5", 0]
     assert nodes["MiniMaxH3ImageToVideo"]["length"] == 124
     assert nodes["CreateVideo"]["fps"] == 24
-    assert nodes["SaveVideo"]["format"] == {"format": "mp4", "codec": {"codec": "h264"}}
+    assert nodes["SaveVideo"]["format"] == "mp4"
+    assert nodes["SaveVideo"]["format.codec"] == "h264"
     assert not any(
         node["class_type"] == "LoraLoaderModelOnly" for node in graph.values()
     )
@@ -304,3 +305,32 @@ def test_video_output_is_trimmed_to_five_seconds_and_120_frames():
     assert command[command.index("-t") + 1] == "5.000"
     assert command[command.index("-frames:v") + 1] == "120"
     assert command[command.index("-map", command.index("-map") + 1) + 1] == "0:a?"
+
+
+def test_wait_video_reads_core_savevideo_images_output():
+    history = {
+        "p1": {
+            "outputs": {
+                "15": {
+                    "images": [
+                        {
+                            "filename": "clip_00001_.mp4",
+                            "subfolder": "tamanitomo/nell/video",
+                            "type": "output",
+                        }
+                    ]
+                }
+            }
+        }
+    }
+    with patch.object(video, "api_json", return_value=history):
+        item = video.wait_video("p1", video.time.monotonic() + 5)
+    assert item["filename"] == "clip_00001_.mp4"
+    assert item["subfolder"] == "tamanitomo/nell/video"
+
+
+def test_send_me_a_video_phrasing_selects_the_video_route():
+    assert routing.video_requested("Send me a video of you dancing")
+    assert routing.video_requested("can you show me a short clip of the rain")
+    assert not routing.video_requested("Please don't send a video")
+    assert not routing.video_requested("Send me that video from yesterday")
