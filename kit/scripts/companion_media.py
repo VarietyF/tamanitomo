@@ -1070,6 +1070,7 @@ def generate(
     draft=None,
     intimate=False,
     purpose="creation",
+    origin=None,
 ):
     """Render an image, optionally as an intimate one the companion has chosen.
 
@@ -1078,6 +1079,8 @@ def generate(
     an image the companion deliberately asked for would only strand it. The
     scanner still rates and records it; the safety floor still applies; and
     `compile` refuses the whole thing unless the closeness gate is open.
+    `origin` names the calling route in the pending record, so a reconcile can
+    tell its own renders apart from other submissions on the same queue.
     """
     # Asking for adult content is not the same as being cleared for it: the one gate
     # decides, whether the request came from a caller, a flag or an intimate render.
@@ -1098,6 +1101,7 @@ def generate(
             draft,
             intimate,
             purpose,
+            origin,
         )
     except ImageHeld as held:
         # 'unknown' is the detector's uncertain band, and it earns the same one clothed retry as
@@ -1126,7 +1130,7 @@ def generate(
         review.write_metadata(held.path, {"replacement_status": "retrying"})
         try:
             replacement = _generate(
-                c, preset_id, category, retry, report, False, draft, False, purpose
+                c, preset_id, category, retry, report, False, draft, False, purpose, origin
             )
             target = Path(replacement["path"])
             meta = review.metadata(target)
@@ -1320,36 +1324,47 @@ def _pending_path(c):
     return c.data / PENDING_FILE
 
 
-def _record_pending(c, base, prompt_id, preset, result, purpose, allow_nsfw):
+def _record_pending(
+    c, base, prompt_id, preset, result, purpose, allow_nsfw, origin=None
+):
     """Remember a just-submitted ComfyUI prompt.
 
     If the waiting client dies before the picture exists (a tool timeout, a
     disconnect), `reconcile_pending` can still find, fetch and deliver that
-    exact render instead of losing it or queueing a duplicate. Bookkeeping
-    only: any failure here must never fail the render itself.
+    exact render instead of losing it or queueing a duplicate. `origin` names
+    the submitting route and how its prompt is filed: the record is shared by
+    every ComfyUI submission this data dir makes (free scenes, scheduled
+    portraits, timeline captures), so a reconcile must be able to tell whose
+    render it is looking at. Bookkeeping only: any failure here must never
+    fail the render itself.
     """
+    origin = origin or {}
     try:
         c.data.mkdir(parents=True, exist_ok=True)
-        atomic_write(
-            _pending_path(c),
-            json.dumps(
-                {
-                    "prompt_id": prompt_id,
-                    "endpoint": base,
-                    "recorded_at": time.time(),
-                    "preset_id": preset.get("id"),
-                    "preset_name": preset.get("name"),
-                    "purpose": purpose,
-                    "allow_nsfw": bool(allow_nsfw),
-                    "seed": result.get("seed"),
-                    "intimate": bool(result.get("intimate")),
-                    "prompt": result.get("prompt"),
-                    "prompts": result.get("prompts"),
-                    "parts": result.get("parts"),
-                },
-                indent=2,
-            ),
-        )
+        record = {
+            "prompt_id": prompt_id,
+            "endpoint": base,
+            "recorded_at": time.time(),
+            "preset_id": preset.get("id"),
+            "preset_name": preset.get("name"),
+            "purpose": purpose,
+            "allow_nsfw": bool(allow_nsfw),
+            "seed": result.get("seed"),
+            "intimate": bool(result.get("intimate")),
+            "prompt": result.get("prompt"),
+            "prompts": result.get("prompts"),
+            "parts": result.get("parts"),
+            # Where this submission came from ("free-scene" for the
+            # conversation-image route, None for every other caller) and how
+            # its prompt is filed ("prose" for a caption render). Auto-reconcile
+            # delivers only records that belong to the reconciling path.
+            "route": origin.get("route"),
+            "active_prompt_type": origin.get("active_prompt_type"),
+        }
+        # One record per data dir: a concurrent submission and a reconcile must
+        # not interleave their read-modify-write and drop each other's entry.
+        with file_lock(_pending_path(c).with_suffix(".json.lock")):
+            atomic_write(_pending_path(c), json.dumps(record, indent=2))
     except OSError:
         pass
 
@@ -1360,45 +1375,72 @@ def _clear_pending(c, prompt_id=None):
         path = _pending_path(c)
         if not path.is_file():
             return
-        if prompt_id is not None:
-            try:
-                record = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                record = {}
-            if record.get("prompt_id") not in (None, prompt_id):
-                # A newer submission owns the record now; leave it alone.
-                return
-        path.unlink()
+        with file_lock(path.with_suffix(".json.lock")):
+            if prompt_id is not None:
+                try:
+                    record = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    record = {}
+                if record.get("prompt_id") not in (None, prompt_id):
+                    # A newer submission owns the record now; leave it alone.
+                    return
+            path.unlink()
     except OSError:
         pass
 
 
-def reconcile_pending(c, max_age_seconds=None):
+def reconcile_pending(c, max_age_seconds=None, route=None, purpose=None):
     """Deliver a completed ComfyUI render whose client gave up before fetching it.
 
     Polls ComfyUI history for the recorded prompt_id; when the picture exists it
     is downloaded, validated and saved exactly as a live render would be, and
-    the record is cleared. Never submits anything new. Returns a result dict
-    shaped like `generate`'s (with `reconciled: True`), or a status dict:
-    `nothing_pending`, `stale_pending`, `still_queued`, or `failed`.
+    the record is cleared. Never submits anything new. `route` and `purpose`,
+    when given, restrict the delivery to a record that origin-matches them: a
+    pending scheduled portrait or timeline capture is left for its own path
+    (or an explicit reconcile) instead of being delivered here. Returns a
+    result dict shaped like `generate`'s (with `reconciled: True`), or a
+    status dict: `nothing_pending`, `other_route_pending`, `other_purpose_pending`,
+    `stale_pending`, `still_queued`, or `failed`.
     """
     path = _pending_path(c)
     if not path.is_file():
         return {"status": "nothing_pending"}
     try:
-        record = json.loads(path.read_text(encoding="utf-8"))
+        with file_lock(path.with_suffix(".json.lock")):
+            record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"status": "nothing_pending"}
     prompt_id = record.get("prompt_id")
     base = record.get("endpoint") or ""
     if not prompt_id or not base:
         return {"status": "nothing_pending"}
+    # Whose render is this? A record without a route (submitted before origin
+    # was recorded) belongs to no auto-reconcile: the explicit reconcile
+    # command may still deliver it.
+    if route is not None and record.get("route") != route:
+        return {
+            "status": "other_route_pending",
+            "route": record.get("route"),
+            "purpose": record.get("purpose", "creation"),
+            "prompt_id": prompt_id,
+        }
+    if purpose is not None and record.get("purpose", "creation") != purpose:
+        return {
+            "status": "other_purpose_pending",
+            "route": record.get("route"),
+            "purpose": record.get("purpose", "creation"),
+            "prompt_id": prompt_id,
+        }
     if max_age_seconds is not None:
         recorded_at = record.get("recorded_at") or 0
         if time.time() - recorded_at > max_age_seconds:
             # Too old to assume it is this conversation's retry; leave the
             # record for an explicit reconcile instead of surprising the caller.
-            return {"status": "stale_pending", "prompt_id": prompt_id}
+            return {
+                "status": "stale_pending",
+                "prompt_id": prompt_id,
+                "purpose": record.get("purpose", "creation"),
+            }
     try:
         history = request_json(base + "/history/" + str(prompt_id)).get(
             str(prompt_id), {}
@@ -1407,6 +1449,7 @@ def reconcile_pending(c, max_age_seconds=None):
         return {
             "status": "still_queued",
             "prompt_id": prompt_id,
+            "purpose": record.get("purpose", "creation"),
             "detail": str(exc)[:200],
         }
     if history.get("status", {}).get("status_str") == "error":
@@ -1414,6 +1457,7 @@ def reconcile_pending(c, max_age_seconds=None):
         return {
             "status": "failed",
             "prompt_id": prompt_id,
+            "purpose": record.get("purpose", "creation"),
             "detail": json.dumps(history.get("status"))[:2000],
         }
     images = [
@@ -1423,7 +1467,11 @@ def reconcile_pending(c, max_age_seconds=None):
         if im.get("type") == "output"
     ]
     if not images:
-        return {"status": "still_queued", "prompt_id": prompt_id}
+        return {
+            "status": "still_queued",
+            "prompt_id": prompt_id,
+            "purpose": record.get("purpose", "creation"),
+        }
     url = base + "/view?" + urllib.parse.urlencode(images[0])
     with urllib.request.urlopen(url, timeout=60) as response:
         raw = response.read(40_000_001)
@@ -1454,17 +1502,24 @@ def reconcile_pending(c, max_age_seconds=None):
     ident = uuid.uuid4().hex
     path = folder / (ident + ext)
     path.write_bytes(raw)
-    prompts = record.get("prompts") or {
-        "structured": record.get("prompt", ""),
-        "tags": record.get("prompt", ""),
-    }
+    # How the submitted prompt is filed travels with the record, so a
+    # caption-mode (prose) render keeps its prose semantics instead of being
+    # misfiled as a tag bag. Records from before origin was recorded file as
+    # tags, exactly as the previous hardcoded value did.
+    active_type = str(record.get("active_prompt_type") or "tags")
+    prompts = dict(
+        record.get("prompts")
+        or {"structured": record.get("prompt", ""), "tags": record.get("prompt", "")}
+    )
+    if active_type == "prose":
+        prompts.setdefault("prose", record.get("prompt", ""))
     atomic_write(
         folder / (ident + ".json"),
         json.dumps(
             {
                 "prompt": record.get("prompt", ""),
                 "prompts": prompts,
-                "active_prompt_type": "tags",
+                "active_prompt_type": active_type,
                 "parts": record.get("parts"),
                 "preset": record.get("preset_name"),
                 "seed": record.get("seed"),
@@ -1486,7 +1541,7 @@ def reconcile_pending(c, max_age_seconds=None):
             "preset_id": record.get("preset_id"),
             "seed": record.get("seed"),
             "rendered_with": generation,
-            "active_prompt_type": "tags",
+            "active_prompt_type": active_type,
             "prompts": prompts,
             "intimate": bool(record.get("intimate")),
             "reconciled": True,
@@ -1512,7 +1567,7 @@ def reconcile_pending(c, max_age_seconds=None):
         "provider": generation,
         "prompt": record.get("prompt", ""),
         "prompts": prompts,
-        "active_prompt_type": "tags",
+        "active_prompt_type": active_type,
         "seed": record.get("seed"),
         "rating": meta["rating"],
         "blur": review.should_blur(review.preferences(c), meta),
@@ -1534,6 +1589,7 @@ def _generate(
     draft=None,
     intimate=False,
     purpose="creation",
+    origin=None,
 ):
     result = compile(c, preset_id, category, overrides, draft, intimate)
     p = result["preset"]
@@ -1618,7 +1674,9 @@ def _generate(
         ident = queued.get("prompt_id")
         if not ident:
             raise ValueError("ComfyUI did not return a prompt ID")
-        _record_pending(c, base, str(ident), p, result, purpose, allow_nsfw)
+        _record_pending(
+            c, base, str(ident), p, result, purpose, allow_nsfw, origin=origin
+        )
         _comfy_progress(base, client_id, str(ident), report)
         deadline = time.monotonic() + image_timeout(c, comfyui=True)
         history = {}

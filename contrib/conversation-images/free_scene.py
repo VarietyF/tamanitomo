@@ -100,8 +100,13 @@ CAPTION_SOFT_WORD_RANGE = (80, 250)
 CAPTION_HARD_WORD_RANGE = (60, 300)
 
 # (word:1.2) and ((word)) weighting is ignored by the MOSS Qwen3.5 encoder,
-# so it must not be in a prose caption.
+# so it must not be in a prose caption. The unclosed form — '(soft:' with no
+# closing paren — reaches the encoder just the same, so it is rejected too:
+# the lookahead demands a colon with no ')' between it and the end, so a
+# closed weight '(word:1.2)' matches only the first pattern, and a closed
+# non-weight parenthetical '(a quiet smile)' matches neither.
 _CAPTION_WEIGHT_SYNTAX_RE = re.compile(r"\([^()]*:[^()]*\)")
+_CAPTION_UNCLOSED_WEIGHT_RE = re.compile(r"\((?=[^)]*:[^)]*$)[^()]*:")
 
 # Label headers such as 'Lighting:' are tag-bag grammar, not prose grammar.
 _CAPTION_LABEL_HEADERS = (
@@ -262,7 +267,12 @@ def caption_style_review(c, caption):
             "VERBATIM into the caption as one unbroken subject sentence "
             "(whitespace differences tolerated, wording not)"
         )
-    weight_hits = _CAPTION_WEIGHT_SYNTAX_RE.findall(caption)
+    weight_hits = list(
+        dict.fromkeys(
+            _CAPTION_WEIGHT_SYNTAX_RE.findall(caption)
+            + _CAPTION_UNCLOSED_WEIGHT_RE.findall(caption)
+        )
+    )
     if weight_hits:
         errors.append(
             "weight syntax: the MOSS encoder ignores (word:1.2) weighting — "
@@ -313,16 +323,25 @@ def caption_coverage_errors(request, caption):
     The 8 structured fields (plus optional details when provided) are the
     coverage checklist: each field's value must appear in the caption,
     compared case/whitespace/punctuation-tolerantly, so nothing Nell
-    authored is forgotten in her own prose.
+    authored is forgotten in her own prose. The comparison is word-boundary
+    aware — the field's words must appear as the caption's own words — so
+    'man aging gracefully' is not counted as covered by a caption saying
+    'woman aging gracefully' (a plain substring match used to count it).
     """
     fields = list(STRUCTURED_FIELDS)
     if isinstance(request.get("details"), str) and request["details"].strip():
         fields.append("details")
-    loose_caption = _normalize_loose(caption)
+    # Normalization collapses every punctuation run to a single space, so
+    # padding both sides with one space makes the comparison land on token
+    # edges: hyphens, apostrophes, commas and quotes all end at boundaries
+    # ('cream-colored' matches 'cream colored', 'soft, warm light' matches
+    # 'soft warm light'), while a needle that starts or ends inside another
+    # word ('man' inside 'woman') cannot match.
+    loose_caption = f" {_normalize_loose(caption)} "
     missing = [
         field
         for field in fields
-        if _normalize_loose(request[field]) not in loose_caption
+        if f" {_normalize_loose(request[field])} " not in loose_caption
     ]
     return missing
 
@@ -644,7 +663,16 @@ def prepare(c, request):
         # as its token head; the quality-tag stack is dropped (the MOSS
         # encoder reads prose, and the triggers are what fire the LoRAs).
         submitted_prompt = caption_trigger_head(preset) + submitted_prompt
-        extend_caption_negative(draft)
+        # The caption negative extension carries community terms that repel
+        # photorealism ("photorealistic", "3d render", "real person").
+        # Free-scene routing is intentionally all-anime right now (every
+        # saved route targets the anime MOSS preset), so the extension is
+        # gated on the preset actually being that style: only a preset that
+        # explicitly names a non-anime category skips it. A preset that names
+        # no category — the historical default — keeps the extension, the
+        # current behavior.
+        if preset.get("category", "anime") == "anime":
+            extend_caption_negative(draft)
     else:
         anime_quality = (
             preset.get("parts", {}).get("quality", "").strip().rstrip(",")
@@ -683,16 +711,29 @@ def _reconciled(c, delivered):
     """Apply free-scene provenance to a pending render reconcile_pending fetched."""
     prompt = delivered.get("prompt", "")
     path = Path(delivered["path"])
+    # How the prompt is filed travels with the pending record, so a
+    # caption-mode render is filed as prose exactly like a live caption
+    # render; records from before origin was recorded file as tags.
+    prompt_type = str(delivered.get("active_prompt_type") or "tags")
+    prompts = dict(
+        delivered.get("prompts")
+        or {"structured": prompt, "tags": prompt}
+    )
+    if prompt_type == "prose":
+        prompts.setdefault("prose", prompt)
     provenance = {
         "image_mode": "conversation-scene-reconcile",
         "prompt_author": c.agent,
         "authored_prompt": prompt,
         "prompt": prompt,
-        "active_prompt_type": "tags",
+        "prompts": prompts,
+        "active_prompt_type": prompt_type,
         "presence_written": False,
         "identity_preserved": True,
         "reconciled": True,
     }
+    if prompt_type == "prose":
+        provenance["caption_mode"] = True
     metadata_path = path.with_suffix(".json")
     if metadata_path.is_file():
         original = json.loads(metadata_path.read_text())
@@ -721,7 +762,13 @@ def run(c, request, render=False):
     if render:
         # A previous submission may have finished after its client gave up.
         # Delivering it beats queueing a duplicate render of the same scene.
-        delivered = media.reconcile_pending(c, max_age_seconds=1800)
+        # Only this route's own creation renders are delivered here: a
+        # scheduled portrait (another route, purpose creation) or a timeline
+        # capture (purpose capture) pending on the same ComfyUI queue stays
+        # pending for its own path — or an explicit reconcile — to fetch.
+        delivered = media.reconcile_pending(
+            c, max_age_seconds=1800, route="free-scene", purpose="creation"
+        )
         if delivered.get("path"):
             return _reconciled(c, delivered)
         if not request.get("require_structured") and not any(
@@ -754,6 +801,13 @@ def run(c, request, render=False):
         return result
     # Rendering, normal eligibility checks, review preferences, file validation
     # and any existing held-image retry remain owned by the official renderer.
+    # The pending record is tagged with this route (and the prompt filing), so
+    # a reconcile can tell this submission apart from a scheduled portrait or
+    # a timeline capture on the same ComfyUI queue.
+    origin = {
+        "route": "free-scene",
+        "active_prompt_type": "prose" if compiled["caption_mode"] else "tags",
+    }
     result = media.generate(
         c,
         ident,
@@ -762,6 +816,7 @@ def run(c, request, render=False):
         draft=draft,
         intimate=intimate,
         purpose=request.get("purpose", "creation"),
+        origin=origin,
     )
     path = Path(result["path"])
     actual = result["prompt"]

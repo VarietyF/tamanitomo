@@ -25,12 +25,34 @@ IMAGE_TOOL_TIMEOUT = 660
 IMAGE_TOOL_TIMEOUT_MARGIN = 60
 
 
+def _configured_image_timeout() -> int:
+    """The companion's own render ceiling (companion.json image_timeout_seconds)."""
+    try:
+        config = json.loads(
+            (_resolve_home() / "companion.json").read_text(encoding="utf-8")
+        )
+        value = int(config.get("image_timeout_seconds") or 0)
+    except Exception:
+        return 0
+    return value if value > 0 else 0
+
+
 def _image_tool_timeout() -> int:
     try:
         env = int(os.environ.get("COMPANION_IMAGE_TIMEOUT", "").strip())
     except ValueError:
         env = 0
-    return max(IMAGE_TOOL_TIMEOUT, env + IMAGE_TOOL_TIMEOUT_MARGIN)
+    # Guard against the timeout relationship inverting again: without the env
+    # var, a companion-config render ceiling (allowed up to 7200) would drive
+    # media.image_timeout past this fixed tool ceiling, so the tool could die
+    # before the renderer it spawned. The tool therefore waits at least as
+    # long as whichever ceiling the renderer will use, plus this margin.
+    config = _configured_image_timeout()
+    return max(
+        IMAGE_TOOL_TIMEOUT,
+        env + IMAGE_TOOL_TIMEOUT_MARGIN,
+        config + IMAGE_TOOL_TIMEOUT_MARGIN,
+    )
 
 
 def _resolve_home() -> Path:

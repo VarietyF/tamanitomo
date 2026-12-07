@@ -572,10 +572,99 @@ def test_run_delivers_a_completed_pending_render_first(profile, tmp_path):
     ):
         result = scene.run(profile, {"prompt": "a new bare scene"}, render=True)
     generate.assert_not_called()
-    reconcile.assert_called_once()
+    # Only this route's own creation renders are auto-delivered.
+    reconcile.assert_called_once_with(
+        profile, max_age_seconds=1800, route="free-scene", purpose="creation"
+    )
     assert result["send"] == "MEDIA:" + str(path)
     assert result["reconciled"] is True
     assert result["status"] == "generated"
+    review_meta.assert_called_once()
+
+
+def test_run_leaves_other_routes_and_captures_pending(profile, tmp_path):
+    # A scheduled portrait (another route, purpose creation) or a timeline
+    # capture (purpose capture) pending on the same ComfyUI queue is not
+    # delivered by run() and is not swallowed: this scene renders normally.
+    path = tmp_path / "fresh.png"
+    path.with_suffix(".json").write_text(json.dumps({}))
+
+    def generate(c, ident, category, overrides, **kwargs):
+        return {"path": str(path), "prompt": overrides["scene"]}
+
+    for status in ("other_route_pending", "other_purpose_pending"):
+        with (
+            patch.object(
+                media, "reconcile_pending", return_value={"status": status}
+            ) as reconcile,
+            patch.object(scene.review, "write_metadata") as review_meta,
+            patch.object(media, "generate", side_effect=generate) as generate_mock,
+        ):
+            result = scene.run(profile, dict(VALID_STRUCTURED_REQUEST), render=True)
+        reconcile.assert_called_once_with(
+            profile, max_age_seconds=1800, route="free-scene", purpose="creation"
+        )
+        generate_mock.assert_called_once()
+        assert result["status"] == "generated"
+        assert result["send"] == "MEDIA:" + str(path)
+        assert "reconciled" not in result
+
+
+def test_reconciled_caption_render_is_filed_as_prose(profile, tmp_path):
+    # A caption-mode render delivered via reconcile files its prompt as prose
+    # with caption metadata, exactly like a live caption render does — not
+    # misfiled as a tag bag.
+    path = tmp_path / "reconciled-caption.png"
+    path.with_suffix(".json").write_text(json.dumps({}))
+    delivered = {
+        "path": str(path),
+        "prompt": "the prose caption from the timed-out attempt",
+        "prompts": {
+            "structured": "the prose caption from the timed-out attempt",
+            "tags": "the prose caption from the timed-out attempt",
+        },
+        "active_prompt_type": "prose",
+        "purpose": "creation",
+        "status": "generated",
+    }
+    with (
+        patch.object(media, "reconcile_pending", return_value=delivered),
+        patch.object(scene.review, "write_metadata") as review_meta,
+    ):
+        result = scene.run(profile, {"prompt": "a new bare scene"}, render=True)
+    assert result["active_prompt_type"] == "prose"
+    assert result["caption_mode"] is True
+    assert result["prompts"]["prose"] == "the prose caption from the timed-out attempt"
+    sidecar = json.loads(path.with_suffix(".json").read_text())
+    assert sidecar["active_prompt_type"] == "prose"
+    assert sidecar["caption_mode"] is True
+    assert sidecar["prompts"]["prose"] == "the prose caption from the timed-out attempt"
+    review_meta.assert_called_once()
+
+
+def test_reconciled_render_defaults_to_tags_filing(profile, tmp_path):
+    # Records from before origin travelled with the record file as tags,
+    # exactly as the previous hardcoded value did.
+    path = tmp_path / "reconciled-tags.png"
+    path.with_suffix(".json").write_text(json.dumps({}))
+    delivered = {
+        "path": str(path),
+        "prompt": "the scene from the timed-out attempt",
+        "purpose": "creation",
+        "status": "generated",
+    }
+    with (
+        patch.object(media, "reconcile_pending", return_value=delivered),
+        patch.object(scene.review, "write_metadata") as review_meta,
+    ):
+        result = scene.run(profile, {"prompt": "a new bare scene"}, render=True)
+    assert result["active_prompt_type"] == "tags"
+    assert "caption_mode" not in result
+    assert result["prompts"] == {
+        "structured": "the scene from the timed-out attempt",
+        "tags": "the scene from the timed-out attempt",
+    }
+    review_meta.assert_called_once()
 
 
 def test_run_ignores_a_stale_pending_record(profile):
@@ -667,10 +756,102 @@ def test_caption_mode_lists_every_missing_field(profile):
         assert f", {covered}" not in message.split("coverage checklist")[1]
 
 
+def test_caption_mode_coverage_checklist_needs_word_boundaries(profile):
+    # Regression (probe F): 'man aging ...' counted as covered inside a
+    # caption saying 'woman aging ...' because the old comparison was a
+    # plain substring match. A field's words must appear as the caption's
+    # own words.
+    request = {
+        **VALID_STRUCTURED_REQUEST,
+        "subjects": "man aging gracefully in the frame",
+    }
+    caption = valid_caption(request).replace(
+        "man aging gracefully in the frame", "woman aging gracefully in the frame"
+    )
+    assert scene.caption_coverage_errors(request, caption) == ["subjects"]
+    with patch.object(media, "generate") as generate:
+        with pytest.raises(ValueError, match="coverage checklist"):
+            scene.run(profile, {**request, "caption": caption}, render=True)
+    generate.assert_not_called()
+
+
+def test_caption_mode_coverage_checklist_still_matches_across_punctuation(profile):
+    # The other direction: boundary-aware matching must not miss real
+    # coverage. Hyphens, commas and quotes are word boundaries after
+    # normalization, so a field held with different punctuation still counts
+    # as covered.
+    request = {
+        **VALID_STRUCTURED_REQUEST,
+        "clothing": "Soft, cream-colored ribbed knit turtleneck sweater",
+        "lighting": "Natural morning sunlight streaming through a large, south-facing window",
+    }
+    caption = " ".join(
+        [
+            CAPTION_MEDIUM,
+            CAPTION_IDENTITY,
+            "Nova sitting alone, centered in the frame",
+            request["action"],
+            request["pose"],
+            "soft cream colored ribbed-knit turtleneck sweater",
+            request["setting"],
+            "natural morning sunlight streaming through a large south facing window",
+            request["expression"],
+            request["camera"],
+            "The whole mood stays calm cozy and quietly content.",
+        ]
+    )
+    assert scene.caption_coverage_errors(request, caption) == []
+    *_, compiled = scene.prepare(profile, {**request, "caption": caption})
+    assert compiled["caption_mode"] is True
+
+
+def test_caption_mode_coverage_checklist_cuts_inside_words(profile):
+    # Neither end of a word is a boundary: 'engaging' inside 'engagingly'
+    # and 'window' inside 'windows' do not cover the field's own wording.
+    request = {
+        **VALID_STRUCTURED_REQUEST,
+        "expression": "Warm engaging smile with gentle gaze directly at the camera",
+        "lighting": "Natural morning sunlight streaming through a large window",
+    }
+    swapped = valid_caption(request).replace(
+        "Warm engaging smile with gentle gaze directly at the camera",
+        "Warm engagingly sweet smile with gentle gaze directly at the camera",
+    )
+    assert scene.caption_coverage_errors(request, swapped) == ["expression"]
+    plural = valid_caption(request).replace(
+        "streaming through a large window", "streaming through two large windows"
+    )
+    assert scene.caption_coverage_errors(request, plural) == ["lighting"]
+
+
 def test_caption_mode_rejects_weight_syntax(profile):
     caption = valid_caption() + " Her sweater reads (soft:1.3) knit in close-up."
     with pytest.raises(ValueError, match="weight syntax"):
         scene.prepare(profile, {**VALID_STRUCTURED_REQUEST, "caption": caption})
+
+
+def test_caption_mode_rejects_unclosed_weight_syntax(profile):
+    # '(soft:' never closes: the encoder sees the same weighting, so it is
+    # rejected even though the old closed-paren-only regex ignored it.
+    caption = valid_caption() + " Her sweater reads (soft: knit in close-up."
+    with pytest.raises(ValueError, match="weight syntax.*soft"):
+        scene.prepare(profile, {**VALID_STRUCTURED_REQUEST, "caption": caption})
+    assert scene._CAPTION_UNCLOSED_WEIGHT_RE.findall(
+        "an unclosed (word: weight here"
+    )
+
+
+def test_caption_mode_allows_parentheticals_without_weight_colons(profile):
+    # Plain parentheticals carry no weight colon and stay legal prose: the
+    # unclosed-weight pattern must not fire on every parenthesis.
+    caption = (
+        valid_caption()
+        + " She keeps (a quiet smile) while the window sits (open to the garden)."
+    )
+    *_, compiled = scene.prepare(
+        profile, {**VALID_STRUCTURED_REQUEST, "caption": caption}
+    )
+    assert compiled["caption_mode"] is True
 
 
 def test_caption_mode_rejects_label_headers(profile):
@@ -843,6 +1024,55 @@ def test_caption_mode_trigger_head_and_negative_wiring(tmp_path):
         assert compiled["workflow"]["1"]["inputs"]["text"] == compiled["prompt"]
         assert compiled["workflow"]["2"]["inputs"]["text"] == compiled["negative"]
     assert PRESET == before
+
+
+def test_caption_negative_extension_is_gated_on_anime_preset(tmp_path):
+    # The community negatives repel photorealism ("photorealistic", "3d
+    # render", "real person"). Free-scene routing is all-anime today, but a
+    # preset that explicitly names a non-anime category must not be
+    # negative-conditioned against its own style; a preset without a
+    # category keeps the extension (the current behavior).
+    c = cc.Companion(
+        agent="Nova",
+        human="Alex",
+        hermes_root=tmp_path / "home",
+        vault=tmp_path / "vault",
+    )
+    c.home.mkdir(parents=True)
+    photo_preset = {
+        **copy.deepcopy(PRESET),
+        "id": "photo-studio",
+        "category": "realistic",
+        "negative": "extra toes",
+    }
+    before = copy.deepcopy(PRESET)
+    recipe = {"routes": {"portrait": "photo-studio"}, "presets": [photo_preset]}
+    recorded = {key: "recorded " + key for key in media.PARTS}
+    with (
+        patch.object(media, "effective", return_value=recipe),
+        patch.object(portrait, "identity_block", return_value=IDENTITY),
+        patch.object(portrait, "recorded_parts", return_value=recorded),
+    ):
+        *_, compiled = scene.prepare(
+            c, {**VALID_STRUCTURED_REQUEST, "caption": valid_caption()}
+        )
+    terms = [t.lower() for t in media.split_terms(compiled["negative"])]
+    for photoreal_term in ("photorealistic", "3d render", "real person", "lowres", "blurry"):
+        assert photoreal_term not in terms
+    assert "extra toes" in terms  # the preset's own negatives stay
+    assert "child" in terms  # SAFETY_FLOOR stays additive
+    assert PRESET == before
+
+
+def test_caption_negative_extension_keeps_unset_category_presets(profile):
+    # The historical default: a preset that names no category keeps the
+    # caption negative extension.
+    *_, compiled = scene.prepare(
+        profile, {**VALID_STRUCTURED_REQUEST, "caption": valid_caption()}
+    )
+    terms = [t.lower() for t in media.split_terms(compiled["negative"])]
+    assert "photorealistic" in terms
+    assert "bad anatomy" in terms
 
 
 def test_fallback_assembly_golden_output_without_caption(profile):
