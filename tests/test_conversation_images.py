@@ -592,7 +592,7 @@ def test_run_leaves_other_routes_and_captures_pending(profile, tmp_path):
     def generate(c, ident, category, overrides, **kwargs):
         return {"path": str(path), "prompt": overrides["scene"]}
 
-    for status in ("other_route_pending", "other_purpose_pending"):
+    for index, status in enumerate(("other_route_pending", "other_purpose_pending")):
         with (
             patch.object(
                 media, "reconcile_pending", return_value={"status": status}
@@ -600,7 +600,20 @@ def test_run_leaves_other_routes_and_captures_pending(profile, tmp_path):
             patch.object(scene.review, "write_metadata") as review_meta,
             patch.object(media, "generate", side_effect=generate) as generate_mock,
         ):
-            result = scene.run(profile, dict(VALID_STRUCTURED_REQUEST), render=True)
+            result = scene.run(
+                profile,
+                {
+                    **VALID_STRUCTURED_REQUEST,
+                    # Distinct scenes: the repeat-render loop guard refuses a
+                    # second creation render of the same scene within its
+                    # cooldown, and these two calls are two different renders.
+                    "setting": (
+                        "Sunlit cafe interior with plants and rustic wooden tables"
+                        f", take {index}"
+                    ),
+                },
+                render=True,
+            )
         reconcile.assert_called_once_with(
             profile, max_age_seconds=1800, route="free-scene", purpose="creation"
         )
@@ -1169,3 +1182,265 @@ def test_context_note_teaches_the_caption_style(profile):
     assert result["optional_caption_field"] == "caption"
     assert "coverage checklist" in result["note"]
     assert "no/not/without" in result["note"]
+
+
+# ---------------------------------------------------------------------------
+# Repeat-render loop guard (2026-12-07 quad-image incident: after ONE success
+# the model re-issued generate 3 more times within seconds and only the last
+# image reached Telegram). See homelab/cache/reports/nell-quad-image-investigation-2026-12-07.md.
+# ---------------------------------------------------------------------------
+
+
+def rendered(profile, tmp_path, name="image.png"):
+    """A media.generate mock whose success looks exactly like a live render."""
+    path = tmp_path / name
+    path.with_suffix(".json").write_text(json.dumps({"native": True}))
+
+    def generate(c, ident, category, overrides, **kwargs):
+        return {"path": str(path), "prompt": overrides["scene"], "seed": 12345}
+
+    return path, generate
+
+
+def render_call(profile, generate, request, session=None):
+    """One scene.run render with the guard's optional conversation hint."""
+    with (
+        patch.object(media, "generate", side_effect=generate),
+        patch.object(scene.review, "write_metadata"),
+    ):
+        return scene.run(
+            profile,
+            {**request, **({"loopguard_session": session} if session else {})},
+            render=True,
+        )
+
+
+def test_loopguard_blocks_an_immediate_repeat_of_the_same_scene(profile, tmp_path):
+    path, generate = rendered(profile, tmp_path)
+    request = dict(VALID_STRUCTURED_REQUEST)
+    first = render_call(profile, generate, request)
+    assert first["send"] == "MEDIA:" + str(path)
+    with (
+        patch.object(media, "generate") as generate_mock,
+        pytest.raises(ValueError, match="Already rendered this scene"),
+    ):
+        render_call(profile, generate_mock, request)
+    generate_mock.assert_not_called()
+    # The rejection names what to do instead: deliver, don't re-render.
+    record = json.loads(scene._loopguard_path(profile).read_text())
+    last = record["sessions"][scene.LOOPGUARD_DEFAULT_KEY]["last"]
+    with (
+        patch.object(media, "generate") as generate_mock,
+        pytest.raises(ValueError) as exc,
+    ):
+        render_call(profile, generate_mock, request)
+    message = str(exc.value)
+    assert str(last["seed"]) in message
+    assert last["path"] in message
+    assert "deliver it, or change the prompt" in message
+
+
+def test_loopguard_blocks_the_incident_s_one_word_micro_edit(profile, tmp_path):
+    # The incident's render #2 differed from #1 by one word in --camera
+    # ('depth of field' → 'depth in field'). That is not a material change:
+    # it is the same scene and must be refused like a byte-identical re-issue.
+    path, generate = rendered(profile, tmp_path)
+    request = dict(VALID_STRUCTURED_REQUEST)
+    render_call(profile, generate, request)
+    micro_edit = {
+        **request,
+        "camera": request["camera"].replace("soft bokeh", "soft bokeh haze"),
+    }
+    with (
+        patch.object(media, "generate") as generate_mock,
+        pytest.raises(ValueError, match="Already rendered this scene"),
+    ):
+        render_call(profile, generate_mock, micro_edit)
+    generate_mock.assert_not_called()
+
+
+def test_loopguard_allows_a_materially_changed_prompt(profile, tmp_path):
+    path, generate = rendered(profile, tmp_path)
+    first = dict(VALID_STRUCTURED_REQUEST)
+    changed = {
+        **first,
+        "setting": "A snowy mountain lookout under a sky full of stars",
+        "clothing": "A heavy red winter parka with a fur-lined hood",
+    }
+    render_call(profile, generate, first)
+    second = render_call(profile, generate, changed)
+    assert second["status"] == "generated"
+
+
+def test_loopguard_allows_after_the_cooldown_window(profile, tmp_path):
+    path, generate = rendered(profile, tmp_path)
+    request = dict(VALID_STRUCTURED_REQUEST)
+    render_call(profile, generate, request)
+    # Rewind the recorded render past the cooldown instead of sleeping.
+    record = json.loads(scene._loopguard_path(profile).read_text())
+    record["sessions"][scene.LOOPGUARD_DEFAULT_KEY]["last"]["recorded_at"] = (
+        json_time() - scene.LOOPGUARD_COOLDOWN_SECONDS - 5
+    )
+    scene._loopguard_path(profile).write_text(json.dumps(record))
+    second = render_call(profile, generate, request)
+    assert second["status"] == "generated"
+
+
+def json_time():
+    import time
+
+    return time.time()
+
+
+def test_loopguard_allows_the_retry_after_a_gate_rejection(profile, tmp_path):
+    # The incident's own shape: attempt #1 is refused (here: the intimacy
+    # gate inside media.generate, which raises before anything is recorded),
+    # the corrected attempt #2 must render.
+    path, generate = rendered(profile, tmp_path)
+    request = dict(VALID_STRUCTURED_REQUEST)
+
+    calls = []
+
+    def gate_then_success(c, ident, category, overrides, **kwargs):
+        calls.append(overrides["scene"])
+        if len(calls) == 1:
+            raise ValueError("An intimate render is not available yet: not eligible")
+        return {"path": str(path), "prompt": overrides["scene"], "seed": 7}
+
+    with (
+        patch.object(media, "generate", side_effect=gate_then_success),
+        pytest.raises(ValueError, match="not available yet"),
+    ):
+        render_call(profile, gate_then_success, request)
+    second = render_call(profile, gate_then_success, request)
+    assert second["status"] == "generated"
+    assert len(calls) == 2
+
+
+def test_loopguard_is_per_conversation(profile, tmp_path):
+    path, generate = rendered(profile, tmp_path)
+    request = dict(VALID_STRUCTURED_REQUEST)
+    render_call(profile, generate, request, session="conv-one")
+    # A different conversation renders the same scene freely.
+    second = render_call(profile, generate, request, session="conv-two")
+    assert second["status"] == "generated"
+    # ...while its own conversation stays guarded.
+    with (
+        patch.object(media, "generate") as generate_mock,
+        pytest.raises(ValueError, match="Already rendered this scene"),
+    ):
+        render_call(profile, generate_mock, request, session="conv-one")
+    generate_mock.assert_not_called()
+
+
+def test_loopguard_never_touches_capture_or_reconcile_paths(profile, tmp_path):
+    # A scheduled capture (purpose capture) renders the same scene twice in a
+    # row unguarded, and a reconcile delivery is never refused.
+    path, generate = rendered(profile, tmp_path)
+    request = {**dict(VALID_STRUCTURED_REQUEST), "purpose": "capture"}
+    first = render_call(profile, generate, request)
+    second = render_call(profile, generate, request)
+    assert first["status"] == second["status"] == "generated"
+    delivered = {
+        "path": str(tmp_path / "pending.png"),
+        "prompt": "the scene from the timed-out attempt",
+        "purpose": "creation",
+        "status": "generated",
+        "reconciled": True,
+    }
+    (tmp_path / "pending.png").with_suffix(".json").write_text(json.dumps({}))
+    with (
+        patch.object(media, "reconcile_pending", return_value=delivered),
+        patch.object(scene.review, "write_metadata"),
+        patch.object(media, "generate") as generate_mock,
+    ):
+        result = scene.run(profile, {"prompt": "a new bare scene"}, render=True)
+    generate_mock.assert_not_called()
+    assert result["reconciled"] is True
+
+
+def test_loopguard_state_bookkeeping_never_fails_a_render(profile, tmp_path):
+    path, generate = rendered(profile, tmp_path)
+    with (
+        patch.object(scene, "file_lock", side_effect=OSError("lock busy")),
+        patch.object(media, "generate", side_effect=generate),
+        patch.object(scene.review, "write_metadata"),
+    ):
+        result = scene.run(profile, dict(VALID_STRUCTURED_REQUEST), render=True)
+    assert result["status"] == "generated"
+
+
+def test_loopguard_delivery_line_and_prior_render_note(profile, tmp_path):
+    first_path, first_generate = rendered(profile, tmp_path, name="first.png")
+    second_path, second_generate = rendered(profile, tmp_path, name="second.png")
+    first = render_call(profile, first_generate, dict(VALID_STRUCTURED_REQUEST))
+    assert first["delivery"] == (
+        "image delivered: " + str(first_path)
+        + " — put the send MEDIA line above on its own line in your reply now, "
+        "then stop: one render per request, never re-render this scene"
+    )
+    assert "delivery_note" not in first
+    second = render_call(
+        profile,
+        second_generate,
+        {
+            **VALID_STRUCTURED_REQUEST,
+            "setting": "A snowy mountain lookout under a sky full of stars",
+        },
+    )
+    assert second["delivery_note"].startswith("Earlier render(s) this conversation: ")
+    assert str(first_path) in second["delivery_note"]
+
+
+def test_loopguard_one_render_rule_is_consistent_across_copies():
+    rule = (
+        "One render per request: after ONE successful render in a turn, deliver "
+        "that image in your reply and stop — never re-render the same scene; if the "
+        "human wants a change, they ask again (and you change the prompt "
+        "materially). A rejected call (an eligibility gate or the caption "
+        "checklist) may be corrected ONCE per turn; every further render needs a "
+        "new request from the human."
+    )
+    assert rule in routing.route(Path("/tmp"))
+    skill = (
+        Path(__file__).parents[1] / "contrib/conversation-images/SKILL.md.tmpl"
+    ).read_text()
+    assert rule in skill
+    plugin_spec = importlib.util.spec_from_file_location(
+        "tamanitomo_media_rule",
+        ROOT
+        / "contrib/conversation-images/hermes-plugin/tamanitomo-media/__init__.py",
+    )
+    plugin = importlib.util.module_from_spec(plugin_spec)
+    plugin_spec.loader.exec_module(plugin)
+    # The tool description is single-sourced off ONE_RENDER_RULE.
+    assert plugin.ONE_RENDER_RULE == rule
+    assert rule in plugin.IMAGE_SCHEMA["description"]
+
+
+def test_plugin_wrapper_forwards_the_conversation_id_to_the_guard():
+    spec = importlib.util.spec_from_file_location(
+        "tamanitomo_media_loopguard",
+        ROOT
+        / "contrib/conversation-images/hermes-plugin/tamanitomo-media/__init__.py",
+    )
+    plugin = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plugin)
+    calls = []
+
+    def fake_run_script(script, subcommand, request, timeout):
+        calls.append(request)
+        return json.dumps({"status": "generated", "path": "/tmp/x.png"})
+
+    with patch.object(plugin, "_run_script", side_effect=fake_run_script):
+        plugin.handle_generate_scene_image(
+            dict(VALID_STRUCTURED_REQUEST),
+            conversation_id="20261207_121047_1c805cf7",
+            session_id="physical-segment",
+        )
+    assert (
+        calls[0]["loopguard_session"] == "20261207_121047_1c805cf7"
+    ), "conversation_id wins over the physical session id"
+    with patch.object(plugin, "_run_script", side_effect=fake_run_script):
+        plugin.handle_generate_scene_image(dict(VALID_STRUCTURED_REQUEST))
+    assert "loopguard_session" not in calls[1]

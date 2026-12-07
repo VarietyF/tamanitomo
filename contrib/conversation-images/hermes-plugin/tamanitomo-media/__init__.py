@@ -24,6 +24,18 @@ DEFAULT_HOME = Path("/home/martin/.hermes/profiles/nell")
 IMAGE_TOOL_TIMEOUT = 660
 IMAGE_TOOL_TIMEOUT_MARGIN = 60
 
+# The one-render-per-request rule, kept byte-identical in all three instruction
+# surfaces (this tool description, image_routing.py's conversation route and
+# SKILL.md.tmpl) so no surface teaches a different discipline.
+ONE_RENDER_RULE = (
+    "One render per request: after ONE successful render in a turn, deliver "
+    "that image in your reply and stop — never re-render the same scene; if the "
+    "human wants a change, they ask again (and you change the prompt "
+    "materially). A rejected call (an eligibility gate or the caption "
+    "checklist) may be corrected ONCE per turn; every further render needs a "
+    "new request from the human."
+)
+
 
 def _configured_image_timeout() -> int:
     """The companion's own render ceiling (companion.json image_timeout_seconds)."""
@@ -67,6 +79,23 @@ def _resolve_home() -> Path:
     return DEFAULT_HOME
 
 
+def _loopguard_session_hint(kwargs: dict[str, Any]) -> str | None:
+    """The conversation this tool call belongs to, for free_scene's repeat guard.
+
+    Hermes hands plugin handlers the ``conversation_id`` (stable across
+    compression rotation and shared with delegated children) alongside
+    ``session_id``; the helper keys its per-session repeat-render guard on
+    whichever it can see, so two conversations never block each other.
+    """
+    for name in ("conversation_id", "session_id"):
+        value = (kwargs or {}).get(name)
+        if isinstance(value, str):
+            token = value.strip()
+            if token and len(token) <= 128:
+                return token
+    return None
+
+
 def _run_script(script: Path, subcommand: str, request: dict[str, Any], timeout: int) -> str:
     home = _resolve_home()
     fd, tmp_name = tempfile.mkstemp(prefix="tamanitomo-media-", suffix=".json")
@@ -96,11 +125,22 @@ def _run_script(script: Path, subcommand: str, request: dict[str, Any], timeout:
         stderr = (proc.stderr or "").strip()
         if proc.returncode == 0 and stdout:
             return stdout
+        # free_scene exits 1 with {"status": "failed", "error": "..."} on
+        # stdout (a rejected render, a validation failure). Surface its own
+        # message directly instead of double-encoding the JSON blob — the
+        # loop guard's rejection text is the instruction, not an incident.
+        error = stderr or stdout or f"{script.name} exited with code {proc.returncode}"
+        try:
+            parsed = json.loads(stdout)
+            if isinstance(parsed, dict) and isinstance(parsed.get("error"), str):
+                error = parsed["error"]
+        except (ValueError, TypeError):
+            pass
         return json.dumps(
             {
                 "status": "error",
                 "exit_code": proc.returncode,
-                "error": stderr or stdout or f"{script.name} exited with code {proc.returncode}",
+                "error": error,
             },
             ensure_ascii=False,
         )
@@ -139,8 +179,8 @@ IMAGE_SCHEMA: dict[str, Any] = {
         "rejected with the missing-field list — the auto-injected clothing wording counts like "
         "any field, so name today's outfit (or her undressed state) in the caption. The caption "
         "is never edited, it stands or the call fails. Without a caption the fields assemble as "
-        "before. Returns JSON including `send: MEDIA:<path>`; include that `MEDIA:<path>` on its "
-        "own line in the reply."
+        "before. Returns JSON including `send: MEDIA:<path>` and an `image delivered: <path>` "
+        "line; include that `MEDIA:<path>` on its own line in the reply. " + ONE_RENDER_RULE
     ),
     "parameters": {
         "type": "object",
@@ -260,6 +300,9 @@ def handle_generate_scene_image(args: dict[str, Any], **_kw) -> str:
     preview = bool(args.get("preview", False))
     request = {k: v for k, v in args.items() if k != "preview" and v is not None}
     request["require_structured"] = True
+    hint = _loopguard_session_hint(_kw)
+    if hint:
+        request["loopguard_session"] = hint
     raw = _run_script(
         FREE_SCENE, "preview" if preview else "generate", request, timeout=_image_tool_timeout()
     )

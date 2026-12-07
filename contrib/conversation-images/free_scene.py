@@ -24,8 +24,11 @@ sys.path = [p for p in sys.path if not ("site-packages" in p and _current_py not
 
 import argparse
 import copy
+import difflib
+import hashlib
 import json
 import re
+import time
 
 KIT = Path(__file__).resolve().parents[2] / "kit/scripts"
 sys.path.insert(0, str(KIT))
@@ -36,7 +39,7 @@ import companion_platform as platform
 import comfy_canonical
 import companion_media_review as review
 import companion_portrait as portrait
-from companion_platform import atomic_write
+from companion_platform import atomic_write, file_lock
 
 STRUCTURED_FIELDS = (
     "subjects",
@@ -986,7 +989,186 @@ def prepare(c, request):
     return prompt, ident, draft, overrides, intimate, compiled
 
 
-def _reconciled(c, delivered):
+# ---------------------------------------------------------------------------
+# Repeat-render loop guard. The 2026-12-07 quad-image incident: after ONE
+# successful render the model re-issued generate_scene_image within seconds
+# (two 1-word micro-edits, one byte-identical re-issue) and three renders
+# never reached Telegram. Instructions alone could not stop it, so a
+# successful creation render is remembered per conversation for a short
+# cooldown, and a new generate of the same (or trivially-edited) scene inside
+# that window is rejected with delivery guidance instead of queueing a GPU
+# job. The guard never touches preview, capture renders, or the
+# reconcile-delivery path (which submits nothing) — it only refuses
+# redundant new submissions.
+# ---------------------------------------------------------------------------
+
+LOOPGUARD_FILE = "scene-loopguard.json"
+# Renders take ~54 s, so a same-scene generate arriving within this window is
+# always the loop case, never a new request worth a render.
+LOOPGUARD_COOLDOWN_SECONDS = 90.0
+# "Differs only trivially" — the same normalization the caption coverage
+# checklist uses (case/punctuation/whitespace-insensitive), then a similarity
+# ratio: the incident's 1-word micro-edits sit at ~0.999, a genuinely changed
+# scene falls far below. A change must move at least 2% of the normalized
+# scene text to count as material.
+LOOPGUARD_SIMILARITY = 0.98
+LOOPGUARD_HISTORY_SECONDS = 1800.0
+LOOPGUARD_STATE_TTL_SECONDS = 3600.0
+LOOPGUARD_MAX_SESSIONS = 64
+LOOPGUARD_HISTORY_LEN = 5
+# The session key used when no conversation id reaches the script (the
+# terminal-fallback route has none): one guard bucket per companion home.
+LOOPGUARD_DEFAULT_KEY = "default"
+
+
+def _loopguard_key(hint):
+    """A conversation's bucket name, from the wrapper's conversation id."""
+    if isinstance(hint, str):
+        token = hint.strip()
+        if token and len(token) <= 128 and re.fullmatch(r"[\w.:@-]+", token):
+            return token
+    return LOOPGUARD_DEFAULT_KEY
+
+
+def _loopguard_scene_text(compiled_prompt):
+    """The checklist's own normalization of the submitted scene prompt."""
+    return _normalize_loose(compiled_prompt)
+
+
+def _loopguard_hash(scene_text):
+    return hashlib.sha256(scene_text.encode("utf-8")).hexdigest()
+
+
+def _loopguard_path(c):
+    return c.data / LOOPGUARD_FILE
+
+
+def _loopguard_load(c):
+    try:
+        record = json.loads(_loopguard_path(c).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def _loopguard_save(c, state):
+    # Same bookkeeping discipline as comfy-pending.json: the state must
+    # never fail a render, and a concurrent save must not clobber another.
+    try:
+        with file_lock(_loopguard_path(c).with_suffix(".json.lock")):
+            atomic_write(_loopguard_path(c), json.dumps(state, indent=2))
+    except OSError:
+        pass
+
+
+def _loopguard_reject(c, key, scene_text):
+    """Why this generate must not render again, or None when it may."""
+    sessions = _loopguard_load(c).get("sessions")
+    record = sessions.get(key) if isinstance(sessions, dict) else None
+    last = record.get("last") if isinstance(record, dict) else None
+    if not isinstance(last, dict):
+        return None
+    age = time.time() - float(last.get("recorded_at") or 0)
+    if age < 0 or age > LOOPGUARD_COOLDOWN_SECONDS:
+        return None
+    previous = str(last.get("normalized") or "")
+    if not previous:
+        return None
+    if last.get("hash") != _loopguard_hash(scene_text) and difflib.SequenceMatcher(
+        None, previous, scene_text
+    ).ratio() < LOOPGUARD_SIMILARITY:
+        # A materially different scene: the cooldown resets for it.
+        return None
+    return (
+        f"Already rendered this scene {int(age)}s ago (seed {last.get('seed')}, "
+        f"path {last.get('path')}) — deliver it, or change the prompt to "
+        "re-render. One successful render per request: reply with the MEDIA "
+        "line and stop; never re-render the same scene. This request was "
+        f"refused without a new render; wait {int(LOOPGUARD_COOLDOWN_SECONDS)}s "
+        "or change the prompt materially."
+    )
+
+
+def _loopguard_prior(c, key, current_path):
+    """Guidance about earlier renders this conversation may not have delivered."""
+    sessions = _loopguard_load(c).get("sessions")
+    record = sessions.get(key) if isinstance(sessions, dict) else None
+    history = record.get("history") if isinstance(record, dict) else None
+    if not isinstance(history, list):
+        return None
+    now = time.time()
+    earlier = [
+        entry
+        for entry in history
+        if isinstance(entry, dict)
+        and entry.get("path")
+        and entry.get("path") != str(current_path)
+        and 0 <= now - float(entry.get("recorded_at") or 0)
+        <= LOOPGUARD_HISTORY_SECONDS
+    ]
+    if not earlier:
+        return None
+    listed = ", ".join(
+        f"{entry['path']} (seed {entry.get('seed')}, "
+        f"{int(now - float(entry['recorded_at']))}s ago)"
+        for entry in earlier
+    )
+    return (
+        "Earlier render(s) this conversation: " + listed
+        + ". Every image rendered for the human this turn must reach the "
+        "reply — the mid-turn tool results are not delivered by themselves, "
+        "only your final message is; do not leave one behind."
+    )
+
+
+def _loopguard_record(c, key, scene_text, seed, path):
+    try:
+        now = time.time()
+        entry = {
+            "recorded_at": now,
+            "hash": _loopguard_hash(scene_text),
+            "seed": seed,
+            "path": str(path),
+        }
+        sessions = _loopguard_load(c).get("sessions")
+        sessions = sessions if isinstance(sessions, dict) else {}
+        old = sessions.get(key)
+        history = old.get("history") if isinstance(old, dict) else None
+        history = [
+            item
+            for item in (history or [])
+            if isinstance(item, dict)
+            and now - float(item.get("recorded_at") or 0)
+            <= LOOPGUARD_HISTORY_SECONDS
+            and item.get("path") != entry["path"]
+        ]
+        history.append(entry)
+        sessions = {
+            name: kept
+            for name, kept in sessions.items()
+            if isinstance(kept, dict)
+            and isinstance(kept.get("last"), dict)
+            and now - float(kept["last"].get("recorded_at") or 0)
+            <= LOOPGUARD_STATE_TTL_SECONDS
+        }
+        sessions[key] = {
+            "last": {**entry, "normalized": scene_text},
+            "history": history[-LOOPGUARD_HISTORY_LEN:],
+        }
+        while len(sessions) > LOOPGUARD_MAX_SESSIONS:
+            oldest = min(
+                sessions,
+                key=lambda name: float(
+                    sessions[name].get("last", {}).get("recorded_at") or 0
+                ),
+            )
+            del sessions[oldest]
+        _loopguard_save(c, {"sessions": sessions})
+    except (OSError, ValueError):
+        pass
+
+
+def _reconciled(c, delivered, guard_key=LOOPGUARD_DEFAULT_KEY):
     """Apply free-scene provenance to a pending render reconcile_pending fetched."""
     prompt = delivered.get("prompt", "")
     path = Path(delivered["path"])
@@ -1021,6 +1203,15 @@ def _reconciled(c, delivered):
     result = {**delivered, **provenance, "status": "generated", "submitted": True}
     if delivered.get("purpose", "creation") == "creation":
         result["send"] = "MEDIA:" + str(path)
+        # The delivered render counts for the loop guard too: it is exactly
+        # the scene the repeated generate would otherwise queue again.
+        _loopguard_record(
+            c,
+            guard_key,
+            _loopguard_scene_text(prompt),
+            delivered.get("seed"),
+            path,
+        )
     return result
 
 
@@ -1038,6 +1229,10 @@ def reconcile(c):
 
 
 def run(c, request, render=False):
+    # The native tool wrapper forwards the conversation id when it has one, so
+    # the guard below is per conversation; without it (the terminal-fallback
+    # route) every generate in this companion home shares one bucket.
+    guard_key = _loopguard_key(request.pop("loopguard_session", None))
     if render:
         # A previous submission may have finished after its client gave up.
         # Delivering it beats queueing a duplicate render of the same scene.
@@ -1049,7 +1244,7 @@ def run(c, request, render=False):
             c, max_age_seconds=1800, route="free-scene", purpose="creation"
         )
         if delivered.get("path"):
-            return _reconciled(c, delivered)
+            return _reconciled(c, delivered, guard_key)
         if not request.get("require_structured") and not any(
             k in request for k in STRUCTURED_FIELDS
         ):
@@ -1082,6 +1277,19 @@ def run(c, request, render=False):
         if wardrobe_info:
             result["wardrobe"] = wardrobe_info
         return result
+    purpose = request.get("purpose", "creation")
+    guard_scene = None
+    guard_prior = None
+    if purpose == "creation":
+        # The repeat-render loop guard: a creation render of the same (or
+        # trivially-edited) scene this conversation already delivered moments
+        # ago is refused here, before anything is queued. Scheduled captures
+        # keep their own submission semantics and are never guarded.
+        guard_scene = _loopguard_scene_text(compiled["prompt"])
+        refusal = _loopguard_reject(c, guard_key, guard_scene)
+        if refusal:
+            raise ValueError(refusal)
+        guard_prior = _loopguard_prior(c, guard_key, None)
     # Rendering, normal eligibility checks, review preferences, file validation
     # and any existing held-image retry remain owned by the official renderer.
     # The pending record is tagged with this route (and the prompt filing), so
@@ -1098,10 +1306,14 @@ def run(c, request, render=False):
         overrides,
         draft=draft,
         intimate=intimate,
-        purpose=request.get("purpose", "creation"),
+        purpose=purpose,
         origin=origin,
     )
     path = Path(result["path"])
+    if guard_scene is not None:
+        _loopguard_record(
+            c, guard_key, guard_scene, result.get("seed"), path
+        )
     actual = result["prompt"]
     if "caption" in request:
         # Caption mode: the submitted prompt is Nell's prose caption (plus the
@@ -1141,12 +1353,21 @@ def run(c, request, render=False):
     atomic_write(metadata_path, json.dumps({**original, **provenance}, indent=2))
     review.write_metadata(path, provenance)
     # No messaging client or outbox call: the caller decides whether to share.
+    # The delivery line is spelled out in words too: mid-turn tool results are
+    # not delivered by themselves, and the 2026-12-07 incident showed a model
+    # dropping all but the last render's MEDIA line from its final message.
+    reply_fields = {}
+    if purpose == "creation":
+        reply_fields["send"] = "MEDIA:" + str(path)
+        reply_fields["delivery"] = (
+            "image delivered: " + str(path)
+            + " — put the send MEDIA line above on its own line in your reply "
+            "now, then stop: one render per request, never re-render this scene"
+        )
+        if guard_prior:
+            reply_fields["delivery_note"] = guard_prior
     return {
-        **(
-            {"send": "MEDIA:" + str(path)}
-            if request.get("purpose", "creation") == "creation"
-            else {}
-        ),
+        **reply_fields,
         **result,
         **provenance,
         "status": "generated",

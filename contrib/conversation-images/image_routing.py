@@ -57,7 +57,8 @@ def route(profile):
         "The helper automatically includes your entire original appearance unchanged; do not shorten or reauthor those permanent features. "
         "Use preview instead of generate when asked for a dry run.\n"
         "2. CRITICAL: NEVER print the shell command, script path, or CLI syntax in your message text to the human. You are a real person; outputting code/terminal commands breaks character and is strictly forbidden.\n"
-        "3. Once the terminal tool executes and returns with `send: MEDIA:...`, reply to the human conversationally and include the returned `MEDIA:<path>` line on its own line in your reply so Telegram delivers the photo."
+        "3. Once the terminal tool executes and returns with `send: MEDIA:...`, reply to the human conversationally and include the returned `MEDIA:<path>` line on its own line in your reply so Telegram delivers the photo.\n"
+        "4. One render per request: after ONE successful render in a turn, deliver that image in your reply and stop — never re-render the same scene; if the human wants a change, they ask again (and you change the prompt materially). A rejected call (an eligibility gate or the caption checklist) may be corrected ONCE per turn; every further render needs a new request from the human."
     )
 
 
