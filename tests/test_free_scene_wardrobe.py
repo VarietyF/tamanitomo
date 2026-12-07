@@ -371,6 +371,14 @@ def test_outfit_without_structured_fields_is_rejected(profile):
         "panties only",
         "in her underwear",
         "undressed",
+        "not wearing her top",
+        "not wearing her dress",
+        "not wearing a shirt",
+        "not wearing any clothes",
+        "not wearing anything",
+        "not wearing anything but a smile",
+        "in her birthday suit",
+        "wearing her birthday suit",
     ],
 )
 def test_detector_flags_undressed_and_partial_phrases(text):
@@ -393,6 +401,11 @@ def test_detector_flags_undressed_and_partial_phrases(text):
         "soft modal camisole and cheeky sleep booty shorts",
         "wearing her favorite day outfit",
         "towel rack beside the door, a denim jacket over her dress",
+        "wearing her favorite sweater",
+        "not wearing her favorite sweater",
+        "not wearing her jacket today",
+        "not wearing her fuzzy socks",
+        "not wearing makeup",
     ],
 )
 def test_detector_leaves_innocent_clothing_alone(text):
@@ -408,6 +421,26 @@ def test_today_outfit_text_never_triggers_the_detector(profile):
         "olive green soft tencel-twill relaxed cargo pants with ankle ties, "
         "slate grey soft cushioned cotton ankle socks"
     ) is False
+
+
+def test_detector_never_triggers_on_wardrobe_items():
+    # Every closet description is everyday garment wording: idioms join the
+    # trigger side only — the word list must keep leaving her clothes alone.
+    for item in CLOSET:
+        assert scene.clothing_is_undressed(item["description"]) is False
+    for piece in TODAY_OUTFIT:
+        assert scene.clothing_is_undressed(piece["description"]) is False
+
+
+def test_not_wearing_idiom_on_explicit_clothing_requires_the_gate(profile):
+    # Natural 'not wearing …' phrasings must reach the intimate gate exactly
+    # like the documented wordings do.
+    with pytest.raises(ValueError) as exc:
+        scene.prepare(
+            profile, structured_request(clothing="not wearing her dress")
+        )
+    assert "--intimate" in str(exc.value)
+    assert "undressed or partially dressed" in str(exc.value)
 
 
 def test_detector_on_explicit_clothing_requires_the_gate(profile):

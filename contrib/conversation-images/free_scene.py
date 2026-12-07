@@ -140,6 +140,17 @@ _UNDRESSED_TEXT_PATTERNS = (
     r"\b(?:in|dressed in|left in) (?:only|just)\b",
     r"\b(?:underwear|panties|bra|lingerie|stockings) only\b",
     r"\bin (?:just |only )?her (?:underwear|bra|panties|lingerie|stockings)\b",
+    # Natural 'not wearing …' negations, same garment list as the 'no …'
+    # rule: 'not wearing her top' says exactly what 'no top' says, and
+    # 'not wearing anything (but …)' is the everyday phrasing of nudity.
+    # Any other object stays innocent — 'not wearing her jacket', 'not
+    # wearing her fuzzy socks', 'not wearing makeup' are not states of
+    # undress — so, as everywhere above, the garment word list (never a
+    # bare 'not wearing') is what keeps these patterns honest.
+    r"\bnot wearing (?:her |his |the |my |any |a |an )?(?:top|bottom|bottoms|bra|panties|underwear|clothes|clothing|shirt|pants|skirt|dress)\b",
+    r"\bnot wearing anything\b",
+    # Fixed idiom for the same state: 'in her birthday suit'.
+    r"\bbirthday suit\b",
     r"\btowel\b(?!\s*(?:suit|costume|top|bottoms|trunks|rack|bar))",
     r"\bbathing\b(?!\s*(?:suit|costume|top|bottoms|trunks))",
 )
@@ -1185,7 +1196,7 @@ def context(c, capture_id=None):
             "recorded state (the result marks it auto-injected); pass --clothing when the scene "
             "dresses her differently, or --outfit none when she decides to wear nothing. "
             "An undressed or partially dressed scene (--outfit none, or clothing wording like "
-            "nude, topless, missing her top, wearing only his shirt) requires --intimate: the same "
+            "nude, topless, missing her top, not wearing her dress, in her birthday suit, wearing only his shirt) requires --intimate: the same "
             "intimate eligibility gate as every render, hard-failing with the reason when it does "
             "not allow it; only then are the modesty negatives set aside. Phrase undressed states "
             "positively in captions — 'completely nude', 'wearing nothing but her lace panties', "
