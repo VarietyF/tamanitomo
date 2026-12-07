@@ -120,16 +120,26 @@ IMAGE_SCHEMA: dict[str, Any] = {
     "name": "generate_scene_image",
     "description": (
         "Generate a conversation scene image (photo or anime) using Nell's saved ComfyUI MOSS "
-        "workflow with permanent appearance preserved automatically. Optionally pass `caption`: "
+        "workflow with permanent appearance preserved automatically. Clothing defaults to "
+        "today's outfit automatically: leave `clothing` out and her recorded state dresses the "
+        "scene (the result marks it auto-injected); say it explicitly with `clothing` when the "
+        "scene dresses her differently, or set `outfit` to 'none' when she decides to wear "
+        "nothing. An undressed or partially dressed scene (outfit 'none', or clothing wording "
+        "like nude, topless, missing her top, wearing only his shirt) requires `intimate: true` "
+        "— the same eligibility gate as every render, hard-failing with the reason when it does "
+        "not allow it. Phrase undressed captions positively ('completely nude', 'wearing nothing "
+        "but her lace panties'), never 'no top'. Optionally pass `caption`: "
         "your own MOSS-native prose prompt — plain present-tense English (one paragraph, 80-250 "
         "words), subject and action before camera and lighting, your entire permanent appearance "
         "pasted verbatim as one unbroken subject sentence, no labels ('Lighting:', 'Camera:'), no "
         "(word:1.2) weights, never the words no/not/without (the helper adds the LoRA triggers as "
         "the token head and composes the negative itself). The 8 structured fields are then the "
         "coverage checklist: each field's wording must appear in the caption or the call is "
-        "rejected with the missing-field list; the caption is never edited, it stands or the call "
-        "fails. Without a caption the fields assemble as before. Returns JSON including "
-        "`send: MEDIA:<path>`; include that `MEDIA:<path>` on its own line in the reply."
+        "rejected with the missing-field list — the auto-injected clothing wording counts like "
+        "any field, so name today's outfit (or her undressed state) in the caption. The caption "
+        "is never edited, it stands or the call fails. Without a caption the fields assemble as "
+        "before. Returns JSON including `send: MEDIA:<path>`; include that `MEDIA:<path>` on its "
+        "own line in the reply."
     ),
     "parameters": {
         "type": "object",
@@ -139,7 +149,12 @@ IMAGE_SCHEMA: dict[str, Any] = {
             "expression": {"type": "string", "description": "Facial expression, gaze direction, mood."},
             "pose": {"type": "string", "description": "Body posture, hand/limb placement, head/torso angle."},
             "action": {"type": "string", "description": "What the subject(s) are actively doing."},
-            "clothing": {"type": "string", "description": "Exact outfit, fabrics, colors, fit, or state of dress."},
+            "clothing": {"type": "string", "description": "Optional. Exact outfit, fabrics, colors, fit, or state of dress. Leave out to dress her in today's outfit automatically."},
+            "outfit": {
+                "type": "string",
+                "enum": ["auto", "day", "active", "sleep", "underwear", "none"],
+                "description": "Optional wardrobe source for clothing: auto (default) uses today's outfit when clothing is omitted; day/active/sleep/underwear pick that category from her recorded outfit; none renders her undressed (requires intimate). An explicit clothing always wins verbatim.",
+            },
             "setting": {"type": "string", "description": "Location/room, background objects, time of day, atmosphere."},
             "lighting": {"type": "string", "description": "Light sources, direction, shadows, color warmth."},
             "details": {"type": "string", "description": "Optional extra nuance, textures, props, or creative touches."},
@@ -169,7 +184,6 @@ IMAGE_SCHEMA: dict[str, Any] = {
             "expression",
             "pose",
             "action",
-            "clothing",
             "setting",
             "lighting",
         ],

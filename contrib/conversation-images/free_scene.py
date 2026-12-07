@@ -82,6 +82,84 @@ PLACEHOLDER_VALUES = {
     "normal",
 }
 
+# ---------------------------------------------------------------------------
+# Wardrobe (today's outfit) auto-injection. Clothing defaults to whatever
+# Nell's latest scene record says she is wearing — the same recorded state
+# every other injected context reads — and an explicit --clothing always
+# wins verbatim. --outfit picks a wardrobe category or 'none' (undressed).
+# ---------------------------------------------------------------------------
+
+OUTFIT_CHOICES = ("auto", "day", "active", "sleep", "underwear", "none")
+# The wardrobe categories an --outfit pick may name (wardrobe.json's
+# categories; 'outerwear' and 'footwear' are layers, not standalone outfits).
+OUTFIT_WARDROBE_CATEGORIES = ("day", "active", "sleep", "underwear")
+
+# Whole-field clothing values that read as a state of undress rather than as
+# an outfit ("--clothing none" means she wears nothing, "as usual" means
+# today's outfit). Anything else placeholder-like auto-resolves to today's
+# outfit.
+UNDRESSED_CLOTHING_VALUES = ("none", "nothing", "nude", "naked", "undressed")
+# The fixed clothing text for an undressed scene: positive phrasing that
+# survives the caption style rules (never no/not/without) and gives the
+# coverage checklist something concrete to match.
+UNDRESSED_CLOTHING_TEXT = "completely nude"
+
+# Clothing descriptions that denote an undressed or partially dressed state.
+# The detector only ever TIGHTENS gating — a scene it flags requires the
+# intimate gate — it never approves anything and never edits text. It is
+# deliberately phrase-based, not a bare garment list: 'panties', 'bra' and
+# 'lingerie' appear in every everyday outfit as base layers, so those words
+# alone never trigger; only undressed/partial constructions do ('in her
+# underwear', 'panties only', 'wearing nothing but a smile' — an idiom that
+# still describes a nude state, so it triggers, and that is decided here
+# once and documented). 'sheer'/'see-through' are left out on purpose:
+# revealing-but-dressed is the modesty-negative bucket's job, not the
+# intimate gate's. The 'bathing suit' / 'towel' exceptions keep those words'
+# everyday meanings.
+_UNDRESSED_TEXT_PATTERNS = (
+    # nude, nudes, nudity — 'fully nude', 'nude except her jewelry'. Not the
+    # COLOR sense: 'a bra in a warm natural nude shade' is garment wording,
+    # so a shade/tone/colour word right after marks it innocent.
+    r"\bnud(?:e|es|ity)\b(?!(?:\s*[-\u2013\u2014]\s*|\s+)(?:shades?|tones?|toned|colou?rs?|lipstick|pink|beige)\b)",
+    r"\bnaked\b",
+    r"\bundressed\b",
+    r"\bunclothed\b",
+    r"\btopless\b",
+    r"\bbottomless\b",
+    r"\bshirtless\b",
+    r"\bhalf[- ]?(?:naked|dressed|undressed)\b",
+    r"\bpartially? (?:nude|naked|undressed|dressed)\b",
+    r"\bno (?:top|bottom|bottoms|bra|panties|underwear|clothes|clothing|shirt|pants|skirt|dress)\b",
+    r"\bmissing (?:her |his |the |my )?(?:top|bottom|bottoms|bra|panties|underwear|shirt|pants|skirt|dress)\b",
+    r"\bwithout (?:her |his |the |my |any )?(?:top|bottom|bottoms|bra|panties|underwear|clothes|clothing)\b",
+    r"\bwearing nothing\b",  # 'wearing nothing but a smile'
+    r"\b(?:in|dressed in|left in) nothing but\b",
+    # 'wearing only a t-shirt' is a top without bottoms; to describe a full
+    # outfit with emphasis, drop the 'only/just'.
+    r"\bwearing (?:only|just)\b",
+    r"\b(?:in|dressed in|left in) (?:only|just)\b",
+    r"\b(?:underwear|panties|bra|lingerie|stockings) only\b",
+    r"\bin (?:just |only )?her (?:underwear|bra|panties|lingerie|stockings)\b",
+    r"\btowel\b(?!\s*(?:suit|costume|top|bottoms|trunks|rack|bar))",
+    r"\bbathing\b(?!\s*(?:suit|costume|top|bottoms|trunks))",
+)
+_UNDRESSED_TEXT_RES = tuple(
+    re.compile(pattern, re.IGNORECASE) for pattern in _UNDRESSED_TEXT_PATTERNS
+)
+
+
+def clothing_is_undressed(text):
+    """Whether a clothing description denotes an undressed/partially dressed state.
+
+    Used on explicit --clothing text only; recorded outfits are decided from
+    their structure by `companion_presence.undress`, never from prose. When
+    this returns True the scene is treated as undressed: it then requires
+    --intimate, and the render is built only if the same intimate eligibility
+    gate as every other render allows it.
+    """
+    value = str(text or "")
+    return any(rx.search(value) for rx in _UNDRESSED_TEXT_RES)
+
 
 # ---------------------------------------------------------------------------
 # Caption mode (MOSS-native prose): optional `caption` field on structured
@@ -515,6 +593,112 @@ def infer_category(request, recipe):
     return "portrait"
 
 
+def _closet_items(c):
+    """The closet for category/coverage lookups, via the context command's read."""
+    import companion_presence as presence
+
+    items = presence.wardrobe(c).get("items", [])
+    return items if isinstance(items, list) else []
+
+
+def resolve_wardrobe_outfit(c, choice="auto"):
+    """Resolve today's outfit from Nell's recorded scene state, read-only.
+
+    Today's outfit is whatever her latest episode record wears:
+    `presence.current(c)['state']['outfit']` — the same source the context
+    command reports and every other injected state reads. Nothing here writes
+    the record, wardrobe.json or the daily preset values.
+
+    Returns (kind, text, source): kind is '' when she is dressed, or an
+    undressed kind ('undressed'|'bathing'|'towel'|'underwear') when the
+    record says so; text is the clothing description to inject — the fixed
+    UNDRESSED_CLOTHING_TEXT when the record has her bare undressed, which
+    names no garments. source is provenance for the result and metadata.
+    Raises ValueError when the outfit cannot be resolved: the caller then
+    falls back to requiring explicit clothing and never fabricates one.
+    """
+    import companion_presence as presence
+
+    try:
+        record = presence.current(c) or {}
+        state = record.get("state") or {}
+        items = state.get("outfit")
+        if not isinstance(items, list):
+            raise ValueError("the latest scene record carries no outfit list")
+        closet = _closet_items(c)
+    except ValueError as exc:
+        raise ValueError(f"Today's outfit could not be read: {exc}") from exc
+    except Exception as exc:  # malformed jsonl, unreadable vault, ...
+        raise ValueError(f"Today's outfit could not be read: {exc}") from exc
+
+    def described(chosen):
+        text = ", ".join(
+            str(i["description"]).strip()
+            for i in chosen
+            if isinstance(i, dict) and str(i.get("description") or "").strip()
+        )
+        if not text:
+            raise ValueError("the outfit pieces carry no descriptions")
+        return text
+
+    if choice == "none":
+        return "undressed", UNDRESSED_CLOTHING_TEXT, "--outfit none: she wears nothing"
+
+    if choice == "auto":
+        kind, text = presence.visible_outfit(state, closet)
+        if kind in presence.UNDRESSED_KINDS:
+            if not text.strip():
+                text = UNDRESSED_CLOTHING_TEXT
+            return (
+                kind,
+                text,
+                "today's outfit (the record's undressed state: " + kind + ")",
+            )
+        if not text.strip():
+            raise ValueError("today's outfit is recorded but describes no pieces")
+        return "", text, "today's outfit (the record's state)"
+
+    # A named category: today's pieces of that category, else the most recent
+    # past outfit that had one — real pieces she owns and wore, never an
+    # invented combination.
+    known = {i.get("id"): i for i in closet if isinstance(i, dict)}
+
+    def category_of(item):
+        if not isinstance(item, dict):
+            return None
+        in_closet = known.get(item.get("id")) or {}
+        category = item.get("category") or in_closet.get("category")
+        return category if category in OUTFIT_WARDROBE_CATEGORIES else None
+
+    def pick_from(chosen, from_today):
+        matched = [i for i in chosen if category_of(i) == choice]
+        if not matched:
+            return None
+        kind, _ = presence.undress({"outfit": matched}, closet)
+        return (
+            kind or "",
+            described(matched),
+            (choice + " pieces of today's outfit")
+            if from_today
+            else ("her most recent " + choice + " outfit"),
+        )
+
+    picked = pick_from(items, from_today=True)
+    if picked:
+        return picked
+    for row in presence.events(c):
+        past = (row.get("state") or {}).get("outfit")
+        if not isinstance(past, list) or not past:
+            continue
+        picked = pick_from(past, from_today=False)
+        if picked:
+            return picked
+    raise ValueError(
+        f"no {choice} pieces in today's outfit or recent episodes; "
+        "pass --clothing explicitly"
+    )
+
+
 def validate_home(home):
     """A conversation helper may only open a Hermes companion profile.
 
@@ -552,6 +736,7 @@ def prepare(c, request):
         "preset",
         "category",
         "intimate",
+        "outfit",
         "seed",
         "width",
         "height",
@@ -571,10 +756,72 @@ def prepare(c, request):
     unknown = set(request) - permitted
     if unknown:
         raise ValueError("Unknown request fields: " + ", ".join(sorted(unknown)))
+    if "outfit" in request and not (
+        isinstance(request["outfit"], str) and request["outfit"] in OUTFIT_CHOICES
+    ):
+        raise ValueError("--outfit must be one of: " + ", ".join(OUTFIT_CHOICES))
 
     is_structured = request.get("require_structured", False) or any(
         k in request for k in STRUCTURED_FIELDS
     )
+    if "outfit" in request and not is_structured:
+        raise ValueError(
+            "--outfit needs the structured scene fields; it cannot edit a free --prompt"
+        )
+    # Wardrobe default: when the scene carries no explicit clothing (omitted,
+    # empty, or a placeholder like 'as usual'), today's outfit is resolved
+    # from the recorded state and injected exactly like the appearance is.
+    # An explicit --clothing value always wins verbatim; --outfit picks a
+    # wardrobe category or 'none' (undressed) when clothing is not explicit.
+    # Resolution failure is remembered and reported — never fabricated over.
+    wardrobe_info = None
+    wardrobe_failure = None
+    undressed = False
+    if is_structured:
+        clothing_value = request.get("clothing")
+        explicit = isinstance(clothing_value, str) and bool(clothing_value.strip())
+        choice = request.get("outfit") or "auto"
+        if explicit and clothing_value.strip().lower() in PLACEHOLDER_VALUES:
+            if clothing_value.strip().lower() in UNDRESSED_CLOTHING_VALUES:
+                # '--clothing none' reads as her wearing nothing, not as a
+                # blank to fill: switch to the undressed path.
+                request["clothing"] = UNDRESSED_CLOTHING_TEXT
+                wardrobe_info = {
+                    "clothing_auto_injected": True,
+                    "outfit_choice": "none",
+                    "source": (
+                        "--clothing '" + clothing_value.strip()
+                        + "' reads as a state of undress"
+                    ),
+                    "undressed": True,
+                }
+                undressed = True
+            else:
+                explicit = False
+        if explicit:
+            if choice != "auto":
+                wardrobe_info = {
+                    "clothing_auto_injected": False,
+                    "outfit_choice": choice,
+                    "source": "explicit clothing wins verbatim; --outfit ignored",
+                }
+            undressed = clothing_is_undressed(request["clothing"])
+        else:
+            try:
+                kind, text, source = resolve_wardrobe_outfit(c, choice)
+            except ValueError as exc:
+                if choice != "auto":
+                    raise
+                wardrobe_failure = str(exc)
+            else:
+                request["clothing"] = text
+                undressed = bool(kind)
+                wardrobe_info = {
+                    "clothing_auto_injected": True,
+                    "outfit_choice": choice,
+                    "source": source,
+                    "undressed": undressed,
+                }
     if "caption" in request and not is_structured:
         raise ValueError(
             "caption requires --require-structured with all 8 structured scene "
@@ -585,6 +832,11 @@ def prepare(c, request):
     caption_warnings = []
     if is_structured:
         errors = validate_structured_fields(request)
+        if errors and wardrobe_failure:
+            errors.append(
+                "clothing: " + wardrobe_failure
+                + " — pass --clothing explicitly (today's outfit is never fabricated)"
+            )
         if errors:
             raise ValueError(
                 "Structured scene validation failed:\n"
@@ -624,6 +876,19 @@ def prepare(c, request):
     intimate = request.get("intimate", False)
     if not isinstance(intimate, bool):
         raise ValueError("intimate must be true or false")
+    if undressed and not intimate:
+        # The detector and the recorded state only ever tighten gating: an
+        # undressed or partially dressed scene is an intimate render, so it
+        # goes through the same eligibility gate as every other one and is
+        # hard-failed here when the request does not ask for it.
+        where = f" ({wardrobe_info['source']})" if wardrobe_info else ""
+        raise ValueError(
+            "This scene shows her undressed or partially dressed" + where
+            + ". An undressed render requires --intimate: it is built only "
+            "when the same intimate eligibility gate as every other render "
+            "allows it, and only then are the modesty negatives set aside. "
+            "Pass --intimate on an eligible scene, or dress the scene."
+        )
     purpose = request.get("purpose", "creation")
     if purpose not in ("creation", "capture"):
         raise ValueError("purpose must be creation or capture")
@@ -704,6 +969,9 @@ def prepare(c, request):
         )
     compiled["caption_warnings"] = caption_warnings
     compiled["caption_mode"] = caption_mode
+    # Wardrobe provenance rides on the compiled dict (no return-shape change):
+    # the preview reports it and the render files it with the metadata.
+    compiled["wardrobe"] = wardrobe_info
     return prompt, ident, draft, overrides, intimate, compiled
 
 
@@ -780,11 +1048,13 @@ def run(c, request, render=False):
                 "camera, lighting); a bare --prompt is preview-only."
             )
     prompt, ident, draft, overrides, intimate, compiled = prepare(c, request)
+    wardrobe_info = compiled.get("wardrobe")
     if not render:
         result = {
             "status": "preview",
             "authored_prompt": prompt,
             "prompt": compiled["prompt"],
+            "negative_prompt": compiled["negative"],
             "preset": ident,
             "identity_preserved": True,
             "identity_characters": len(portrait.identity_block(c)),
@@ -798,6 +1068,8 @@ def run(c, request, render=False):
         if compiled.get("caption_mode"):
             result["caption_mode"] = True
             result["warnings"] = compiled.get("caption_warnings") or []
+        if wardrobe_info:
+            result["wardrobe"] = wardrobe_info
         return result
     # Rendering, normal eligibility checks, review preferences, file validation
     # and any existing held-image retry remain owned by the official renderer.
@@ -849,6 +1121,10 @@ def run(c, request, render=False):
         }
         if request.get("details"):
             provenance["structured_fields"]["details"] = request["details"]
+    if wardrobe_info:
+        # Marks clothing that was auto-injected from today's outfit rather
+        # than chosen in the scene; never set for an explicit --clothing.
+        provenance["wardrobe"] = wardrobe_info
     metadata_path = path.with_suffix(".json")
     original = json.loads(metadata_path.read_text())
     atomic_write(metadata_path, json.dumps({**original, **provenance}, indent=2))
@@ -905,12 +1181,23 @@ def context(c, capture_id=None):
             "--camera, --subjects, --expression, --pose, --action, --clothing, --setting, --lighting, "
             "and optional --details. The full original appearance is added automatically and must not "
             "be shortened or changed. Do not invent real facts about the human. "
+            "Clothing: leave --clothing out and today's outfit is injected automatically from the "
+            "recorded state (the result marks it auto-injected); pass --clothing when the scene "
+            "dresses her differently, or --outfit none when she decides to wear nothing. "
+            "An undressed or partially dressed scene (--outfit none, or clothing wording like "
+            "nude, topless, missing her top, wearing only his shirt) requires --intimate: the same "
+            "intimate eligibility gate as every render, hard-failing with the reason when it does "
+            "not allow it; only then are the modesty negatives set aside. Phrase undressed states "
+            "positively in captions — 'completely nude', 'wearing nothing but her lace panties', "
+            "'topless' — never 'no top', which the caption style rejects. "
             "Optionally pass --caption with your own MOSS-native prose caption (plain sentences, "
             "present tense, subject/action before camera/lighting, your full permanent appearance "
             "pasted verbatim as one unbroken sentence, no labels, no (word:1.2) weights, no "
             "no/not/without, 80-250 words). The 8 structured fields are then the coverage checklist: "
             "each field's wording must appear in the caption or the call is rejected with the "
-            "missing list. Without a caption the structured fields assemble as before."
+            "missing list — the auto-injected clothing wording counts like any field, so name "
+            "today's outfit (or her undressed state) in the caption. Without a caption the "
+            "structured fields assemble as before."
         ),
     }
 
@@ -942,7 +1229,24 @@ def main():
         "--setting", help="Location/room, background objects, time of day, atmosphere"
     )
     parser.add_argument(
-        "--clothing", help="Exact outfit, fabrics, colors, fit, or state of dress"
+        "--clothing",
+        help=(
+            "Exact outfit, fabrics, colors, fit, or state of dress. Leave it "
+            "out and today's outfit is injected automatically from the "
+            "recorded state; an explicit value always wins verbatim."
+        ),
+    )
+    parser.add_argument(
+        "--outfit",
+        choices=OUTFIT_CHOICES,
+        default=None,
+        help=(
+            "Optional wardrobe source for clothing: auto (default) uses "
+            "today's outfit when --clothing is not given; day/active/sleep/"
+            "underwear pick that category from her recorded outfit; none "
+            "renders her undressed (requires --intimate). An explicit "
+            "--clothing always wins verbatim."
+        ),
     )
     parser.add_argument("--action", help="What she / subjects are actively doing")
     parser.add_argument(
@@ -1009,6 +1313,8 @@ def main():
             val = getattr(args, field, None)
             if val is not None:
                 request[field] = val
+        if args.outfit is not None:
+            request["outfit"] = args.outfit
         if args.caption is not None:
             request["caption"] = args.caption
 
