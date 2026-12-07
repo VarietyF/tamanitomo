@@ -33,7 +33,7 @@ def route(profile):
         "[Current conversation image route — profile preference]\n"
         "This is a conversation turn, not the scheduled image-timeline job. "
         "When the human asks for a photo or picture, you must generate it before sending your reply.\n"
-        "1. Call the native `generate_scene_image` tool directly with all 8 structured scene fields (plus optional `details`, `category`, and `intimate` when eligible). Fallback only if unavailable: call `terminal` to execute `free_scene.py generate` using `--require-structured` and all 8 structured scene fields with `timeout=300` seconds:\n"
+        "1. Call the native `generate_scene_image` tool directly with all 8 structured scene fields (plus optional `details`, `category`, and `intimate` when eligible). Fallback only if unavailable: call `terminal` to execute `free_scene.py generate` using `--require-structured` and all 8 structured scene fields with `timeout=660` seconds (the renderer's own deadline is 600):\n"
         f"{cmd} generate --require-structured \\\n"
         '  --camera "framing, angle, shot type, lens/depth of field" \\\n'
         '  --subjects "who is in frame and their relative placement" \\\n'
@@ -234,9 +234,11 @@ def guard(payload, profile=None):
             "Do not retry it or wrap it in execute_code. Author the scene in your own words and "
             "run directly with terminal: "
             + image_command(profile)
-            + ' generate --prompt "YOUR OWN SCENE". '
-            "For a dry run use preview. The helper adds the companion's full original appearance unchanged. "
-            "Keep existing eligibility, review and delivery rules."
+            + " generate --require-structured with all 8 structured scene fields "
+            "(--camera, --subjects, --expression, --pose, --action, --clothing, --setting, --lighting); "
+            "a bare --prompt is preview-only. For a dry run use preview. The helper adds the "
+            "companion's full original appearance unchanged. Keep existing eligibility, review "
+            "and delivery rules."
         ),
     }
 

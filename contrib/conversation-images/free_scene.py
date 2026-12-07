@@ -32,6 +32,7 @@ sys.path.insert(0, str(KIT))
 
 import companion_config as cc
 import companion_media as media
+import companion_platform as platform
 import comfy_canonical
 import companion_media_review as review
 import companion_portrait as portrait
@@ -234,6 +235,35 @@ def infer_category(request, recipe):
     return "portrait"
 
 
+def validate_home(home):
+    """A conversation helper may only open a Hermes companion profile.
+
+    These commands run on model-authored arguments; an unrestricted --home
+    would let the intimacy, adult-content and review gates be evaluated
+    against an arbitrary copy of a config directory instead of this profile.
+    The root Hermes home itself and any directory under its profiles/ folder
+    stay valid; everything else is rejected.
+    """
+    if home is None:
+        return None
+    resolved = Path(home).expanduser().resolve()
+    root = platform.default_home().expanduser().resolve()
+    if resolved == root:
+        return home
+    profiles = (root / "profiles").resolve()
+    try:
+        relative = resolved.relative_to(profiles)
+    except ValueError:
+        raise ValueError(
+            "--home must be a Hermes companion profile under " + str(profiles)
+        )
+    if not relative.parts:
+        raise ValueError(
+            "--home must name a companion profile, not the profiles folder itself"
+        )
+    return home
+
+
 def prepare(c, request):
     if not isinstance(request, dict):
         raise ValueError("The request must be a JSON object")
@@ -356,7 +386,59 @@ def prepare(c, request):
     return prompt, ident, draft, overrides, intimate, compiled
 
 
+def _reconciled(c, delivered):
+    """Apply free-scene provenance to a pending render reconcile_pending fetched."""
+    prompt = delivered.get("prompt", "")
+    path = Path(delivered["path"])
+    provenance = {
+        "image_mode": "conversation-scene-reconcile",
+        "prompt_author": c.agent,
+        "authored_prompt": prompt,
+        "prompt": prompt,
+        "active_prompt_type": "tags",
+        "presence_written": False,
+        "identity_preserved": True,
+        "reconciled": True,
+    }
+    metadata_path = path.with_suffix(".json")
+    if metadata_path.is_file():
+        original = json.loads(metadata_path.read_text())
+        atomic_write(metadata_path, json.dumps({**original, **provenance}, indent=2))
+    review.write_metadata(path, provenance)
+    result = {**delivered, **provenance, "status": "generated", "submitted": True}
+    if delivered.get("purpose", "creation") == "creation":
+        result["send"] = "MEDIA:" + str(path)
+    return result
+
+
+def reconcile(c):
+    """Fetch and deliver a render whose client timed out or disconnected.
+
+    ComfyUI kept rendering after the caller gave up; its prompt_id was recorded
+    at submission, so the finished image is delivered here instead of being
+    lost or re-rendered. Never submits anything new.
+    """
+    delivered = media.reconcile_pending(c)
+    if not delivered.get("path"):
+        return delivered
+    return _reconciled(c, delivered)
+
+
 def run(c, request, render=False):
+    if render:
+        # A previous submission may have finished after its client gave up.
+        # Delivering it beats queueing a duplicate render of the same scene.
+        delivered = media.reconcile_pending(c, max_age_seconds=1800)
+        if delivered.get("path"):
+            return _reconciled(c, delivered)
+        if not request.get("require_structured") and not any(
+            k in request for k in STRUCTURED_FIELDS
+        ):
+            raise ValueError(
+                "Generate needs --require-structured with all 8 structured scene "
+                "fields (subjects, setting, clothing, action, pose, expression, "
+                "camera, lighting); a bare --prompt is preview-only."
+            )
     prompt, ident, draft, overrides, intimate, compiled = prepare(c, request)
     if not render:
         return {
@@ -466,7 +548,9 @@ def context(c, capture_id=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, default=None)
-    parser.add_argument("command", choices=["context", "preview", "generate"])
+    parser.add_argument(
+        "command", choices=["context", "preview", "generate", "reconcile"]
+    )
     parser.add_argument(
         "--request",
         type=Path,
@@ -525,8 +609,10 @@ def main():
         "--capture-id", help="Read the frozen scene of a prepared capture in context"
     )
     args = parser.parse_args()
-    c = cc.load(args.home)
-    if args.command == "context":
+    c = cc.load(validate_home(args.home))
+    if args.command == "reconcile":
+        result = reconcile(c)
+    elif args.command == "context":
         result = context(c, args.capture_id)
     else:
         if args.request:

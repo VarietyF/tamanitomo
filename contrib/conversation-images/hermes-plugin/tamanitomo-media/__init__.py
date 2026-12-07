@@ -15,6 +15,23 @@ FREE_SCENE = KIT_DIR / "contrib/conversation-images/free_scene.py"
 COMPANION_VIDEO = KIT_DIR / "contrib/conversation-images/companion_video.py"
 DEFAULT_HOME = Path("/home/martin/.hermes/profiles/nell")
 
+# companion_media's internal ComfyUI render deadline is 600s
+# (media.image_timeout(c, comfyui=True)). The tool must wait longer than the
+# renderer it spawned, or a queued render outlives the call and the completed
+# image is stranded in ComfyUI's history. 660s = deadline + 60s margin for
+# compile, submit and image download. COMPANION_IMAGE_TIMEOUT, when set,
+# raises both ceilings together (mirrored here with the same margin).
+IMAGE_TOOL_TIMEOUT = 660
+IMAGE_TOOL_TIMEOUT_MARGIN = 60
+
+
+def _image_tool_timeout() -> int:
+    try:
+        env = int(os.environ.get("COMPANION_IMAGE_TIMEOUT", "").strip())
+    except ValueError:
+        env = 0
+    return max(IMAGE_TOOL_TIMEOUT, env + IMAGE_TOOL_TIMEOUT_MARGIN)
+
 
 def _resolve_home() -> Path:
     try:
@@ -161,13 +178,39 @@ VIDEO_SCHEMA: dict[str, Any] = {
 }
 
 
+_DROPPED_IMAGE_RESULT_KEYS = frozenset(
+    {"prompt", "prompts", "authored_prompt", "structured_fields"}
+)
+
+
+def _trim_image_tool_result(raw_stdout: str) -> str:
+    """Drop redundant prompt blobs from the LLM-facing generate_scene_image JSON.
+
+    Full prompt provenance remains persisted in the on-disk `.json` and
+    `.png.companion.json` sidecar files written by `free_scene.py`.
+    """
+    try:
+        payload = json.loads(raw_stdout)
+    except Exception:
+        return raw_stdout
+    if not isinstance(payload, dict):
+        return raw_stdout
+    trimmed = {
+        k: v for k, v in payload.items() if k not in _DROPPED_IMAGE_RESULT_KEYS
+    }
+    return json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))
+
+
 def handle_generate_scene_image(args: dict[str, Any], **_kw) -> str:
     if not isinstance(args, dict):
         return json.dumps({"status": "error", "error": "Tool arguments must be a JSON object"})
     preview = bool(args.get("preview", False))
     request = {k: v for k, v in args.items() if k != "preview" and v is not None}
     request["require_structured"] = True
-    return _run_script(FREE_SCENE, "preview" if preview else "generate", request, timeout=300)
+    raw = _run_script(
+        FREE_SCENE, "preview" if preview else "generate", request, timeout=_image_tool_timeout()
+    )
+    return raw if preview else _trim_image_tool_result(raw)
 
 
 def handle_generate_scene_video(args: dict[str, Any], **_kw) -> str:

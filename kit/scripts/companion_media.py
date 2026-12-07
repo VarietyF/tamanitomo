@@ -1312,6 +1312,218 @@ def _surface_held(c, path):
     return target
 
 
+PENDING_FILE = "comfy-pending.json"
+
+
+def _pending_path(c):
+    """Where a submitted-but-unfetched ComfyUI prompt_id is remembered."""
+    return c.data / PENDING_FILE
+
+
+def _record_pending(c, base, prompt_id, preset, result, purpose, allow_nsfw):
+    """Remember a just-submitted ComfyUI prompt.
+
+    If the waiting client dies before the picture exists (a tool timeout, a
+    disconnect), `reconcile_pending` can still find, fetch and deliver that
+    exact render instead of losing it or queueing a duplicate. Bookkeeping
+    only: any failure here must never fail the render itself.
+    """
+    try:
+        c.data.mkdir(parents=True, exist_ok=True)
+        atomic_write(
+            _pending_path(c),
+            json.dumps(
+                {
+                    "prompt_id": prompt_id,
+                    "endpoint": base,
+                    "recorded_at": time.time(),
+                    "preset_id": preset.get("id"),
+                    "preset_name": preset.get("name"),
+                    "purpose": purpose,
+                    "allow_nsfw": bool(allow_nsfw),
+                    "seed": result.get("seed"),
+                    "intimate": bool(result.get("intimate")),
+                    "prompt": result.get("prompt"),
+                    "prompts": result.get("prompts"),
+                    "parts": result.get("parts"),
+                },
+                indent=2,
+            ),
+        )
+    except OSError:
+        pass
+
+
+def _clear_pending(c, prompt_id=None):
+    """Forget a pending submission once its image is fetched or it failed."""
+    try:
+        path = _pending_path(c)
+        if not path.is_file():
+            return
+        if prompt_id is not None:
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                record = {}
+            if record.get("prompt_id") not in (None, prompt_id):
+                # A newer submission owns the record now; leave it alone.
+                return
+        path.unlink()
+    except OSError:
+        pass
+
+
+def reconcile_pending(c, max_age_seconds=None):
+    """Deliver a completed ComfyUI render whose client gave up before fetching it.
+
+    Polls ComfyUI history for the recorded prompt_id; when the picture exists it
+    is downloaded, validated and saved exactly as a live render would be, and
+    the record is cleared. Never submits anything new. Returns a result dict
+    shaped like `generate`'s (with `reconciled: True`), or a status dict:
+    `nothing_pending`, `stale_pending`, `still_queued`, or `failed`.
+    """
+    path = _pending_path(c)
+    if not path.is_file():
+        return {"status": "nothing_pending"}
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"status": "nothing_pending"}
+    prompt_id = record.get("prompt_id")
+    base = record.get("endpoint") or ""
+    if not prompt_id or not base:
+        return {"status": "nothing_pending"}
+    if max_age_seconds is not None:
+        recorded_at = record.get("recorded_at") or 0
+        if time.time() - recorded_at > max_age_seconds:
+            # Too old to assume it is this conversation's retry; leave the
+            # record for an explicit reconcile instead of surprising the caller.
+            return {"status": "stale_pending", "prompt_id": prompt_id}
+    try:
+        history = request_json(base + "/history/" + str(prompt_id)).get(
+            str(prompt_id), {}
+        )
+    except Exception as exc:
+        return {
+            "status": "still_queued",
+            "prompt_id": prompt_id,
+            "detail": str(exc)[:200],
+        }
+    if history.get("status", {}).get("status_str") == "error":
+        _clear_pending(c, str(prompt_id))
+        return {
+            "status": "failed",
+            "prompt_id": prompt_id,
+            "detail": json.dumps(history.get("status"))[:2000],
+        }
+    images = [
+        im
+        for output in history.get("outputs", {}).values()
+        for im in output.get("images", [])
+        if im.get("type") == "output"
+    ]
+    if not images:
+        return {"status": "still_queued", "prompt_id": prompt_id}
+    url = base + "/view?" + urllib.parse.urlencode(images[0])
+    with urllib.request.urlopen(url, timeout=60) as response:
+        raw = response.read(40_000_001)
+    if len(raw) > 40_000_000:
+        raise ValueError("Generated image exceeds 40 MB")
+    # The same environment hygiene as _generate: PIL may only import from this
+    # repo's interpreter, whatever foreign PYTHONPATH the caller carried in.
+    os.environ.pop("PYTHONPATH", None)
+    os.environ.pop("VIRTUAL_ENV", None)
+    _current_py = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    sys.path = [
+        p for p in sys.path if not ("site-packages" in p and _current_py not in p)
+    ]
+    import io
+    from PIL import Image
+
+    with Image.open(io.BytesIO(raw)) as image:
+        image.verify()
+        ext = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}.get(image.format)
+    if not ext:
+        raise ValueError("Image must be PNG, JPEG or WebP")
+    if record.get("purpose", "creation") == "capture":
+        prune_scratch(c)
+        folder = scratch_dir(c)
+    else:
+        folder = c.data / "creations" / "image-studio"
+    folder.mkdir(parents=True, exist_ok=True)
+    ident = uuid.uuid4().hex
+    path = folder / (ident + ext)
+    path.write_bytes(raw)
+    prompts = record.get("prompts") or {
+        "structured": record.get("prompt", ""),
+        "tags": record.get("prompt", ""),
+    }
+    atomic_write(
+        folder / (ident + ".json"),
+        json.dumps(
+            {
+                "prompt": record.get("prompt", ""),
+                "prompts": prompts,
+                "active_prompt_type": "tags",
+                "parts": record.get("parts"),
+                "preset": record.get("preset_name"),
+                "seed": record.get("seed"),
+                "intimate": bool(record.get("intimate")),
+                "reconciled_prompt_id": prompt_id,
+            },
+            indent=2,
+        ),
+    )
+    import companion_media_review as review
+
+    generation = "ComfyUI · " + (
+        record.get("preset_name") or record.get("preset_id") or "saved preset"
+    )
+    review.write_metadata(
+        path,
+        {
+            "generation": generation,
+            "preset_id": record.get("preset_id"),
+            "seed": record.get("seed"),
+            "rendered_with": generation,
+            "active_prompt_type": "tags",
+            "prompts": prompts,
+            "intimate": bool(record.get("intimate")),
+            "reconciled": True,
+        },
+    )
+    if review.preferences(c)["review_before_delivery"]:
+        # The same gate a live render faces: a reconciled picture is never
+        # released unseen.
+        decision = review.inspect(c, path, record.get("prompt", ""), bool(record.get("allow_nsfw")))
+        if decision["status"] != "passed":
+            path = _surface_held(c, path)
+            raise ImageHeld(
+                "Reconciled image held for inspection in Photos; do not send it. "
+                + str(decision.get("reason", "It did not match the intended image."))[:400],
+                path,
+                review.metadata(path)["rating"],
+            )
+    meta = review.metadata(path)
+    _clear_pending(c, str(prompt_id))
+    return {
+        "path": str(path),
+        "file": path.name,
+        "provider": generation,
+        "prompt": record.get("prompt", ""),
+        "prompts": prompts,
+        "active_prompt_type": "tags",
+        "seed": record.get("seed"),
+        "rating": meta["rating"],
+        "blur": review.should_blur(review.preferences(c), meta),
+        "review": meta.get("review"),
+        "purpose": record.get("purpose", "creation"),
+        "reconciled": True,
+        "reconciled_prompt_id": prompt_id,
+        "status": "generated",
+    }
+
+
 def _generate(
     c,
     preset_id="",
@@ -1406,6 +1618,7 @@ def _generate(
         ident = queued.get("prompt_id")
         if not ident:
             raise ValueError("ComfyUI did not return a prompt ID")
+        _record_pending(c, base, str(ident), p, result, purpose, allow_nsfw)
         _comfy_progress(base, client_id, str(ident), report)
         deadline = time.monotonic() + image_timeout(c, comfyui=True)
         history = {}
@@ -1413,6 +1626,7 @@ def _generate(
         while time.monotonic() < deadline:
             history = request_json(base + "/history/" + str(ident)).get(str(ident), {})
             if history.get("status", {}).get("status_str") == "error":
+                _clear_pending(c, str(ident))
                 raise ValueError(
                     "ComfyUI generation failed: "
                     + json.dumps(history.get("status"))[:2000]
@@ -1452,11 +1666,14 @@ def _generate(
         ]
         if not images:
             raise ValueError(
-                "No saved image returned; the job may still be queued. Check ComfyUI before retrying."
+                "No saved image returned after the deadline; the job may still be queued. "
+                "Its prompt_id " + str(ident) + " is recorded, so reconcile it (or check "
+                "ComfyUI) instead of submitting a duplicate render."
             )
         url = base + "/view?" + urllib.parse.urlencode(images[0])
         with urllib.request.urlopen(url, timeout=60) as response:
             raw = response.read(40_000_001)
+        _clear_pending(c, str(ident))
     elif p["provider"] == "mistral":
         from companion_gateway import _env_values
 

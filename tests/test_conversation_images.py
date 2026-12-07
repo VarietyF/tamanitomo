@@ -113,7 +113,7 @@ def test_missing_identity_fails_before_render(profile):
         patch.object(media, "generate") as generate,
     ):
         with pytest.raises(ValueError, match="appearance description is unavailable"):
-            scene.run(profile, {"prompt": "A city scene"}, render=True)
+            scene.run(profile, dict(VALID_STRUCTURED_REQUEST), render=True)
     generate.assert_not_called()
 
 
@@ -154,7 +154,9 @@ def test_render_keeps_native_result_and_records_authorship(profile, tmp_path):
         patch.object(scene.review, "write_metadata") as review,
     ):
         result = scene.run(
-            profile, {"prompt": "A temporary conversation scene"}, render=True
+            profile,
+            {**VALID_STRUCTURED_REQUEST, "setting": "A temporary conversation scene"},
+            render=True,
         )
     assert result["send"] == "MEDIA:" + str(path)
     assert result["prompt_author"] == "Nova"
@@ -403,6 +405,7 @@ def test_pythonpath_isolation_in_free_scene(profile):
     env["PYTHONPATH"] = (
         "/home/martin/.hermes/installs/fe157ff7eb823b1d/environments/4d1386e8ee4842fcbfb9e1d38193ed85/venv/lib/python3.14/site-packages"
     )
+    env["HERMES_HOME"] = str(profile.hermes_root)
     res = subprocess.run(cmd, env=env, capture_output=True, text=True)
     assert res.returncode == 0, f"Failed with: {res.stderr}"
     assert "identity_reference" in res.stdout
@@ -410,17 +413,14 @@ def test_pythonpath_isolation_in_free_scene(profile):
 
 def test_conversation_image_route_sets_render_timeout(tmp_path):
     instructions = routing.route(tmp_path)
-    assert "timeout=300" in instructions
+    assert "timeout=660" in instructions
 
 
-def test_image_timeline_recorded_portrait_uses_long_terminal_timeout():
-    template = Path(__file__).parents[1] / "kit/templates/cron/timeline.md.tmpl"
-    assert "timeout=300" in template.read_text()
-
-
-def test_conversation_image_route_sets_render_timeout(tmp_path):
+def test_skill_template_sets_render_timeout():
     template = Path(__file__).parents[1] / "contrib/conversation-images/SKILL.md.tmpl"
-    assert "timeout=300" in template.read_text()
+    text = template.read_text()
+    assert "timeout=660" in text
+    assert "timeout=300" not in text
 
 
 def test_image_timeline_recorded_portrait_uses_long_terminal_timeout():
@@ -476,9 +476,125 @@ def test_anime_category_and_keyword_routing_select_anime_preset(tmp_path):
         assert "canned" not in compiled_default["prompt"]
 
 
-def test_conversation_image_route_explicitly_calls_terminal_function(tmp_path):
+def test_conversation_image_route_calls_native_tool_first(tmp_path):
     instructions = routing.route(tmp_path)
-    assert "Call the `terminal` tool function" in instructions
-    assert "Set the tool call's `timeout` argument to 300 seconds" in instructions
+    assert "Call the native `generate_scene_image` tool directly" in instructions
+    assert "Fallback only if unavailable: call `terminal`" in instructions
+    assert "--require-structured" in instructions
+    assert "timeout=660" in instructions
     assert "NEVER print the shell command" in instructions
     assert "include the returned `MEDIA:<path>` line" in instructions
+
+
+def test_generate_without_structured_fields_is_rejected(profile):
+    with patch.object(media, "generate") as generate:
+        with pytest.raises(ValueError, match="preview-only"):
+            scene.run(profile, {"prompt": "A bare legacy prompt"}, render=True)
+    generate.assert_not_called()
+
+
+def test_generate_with_structured_fields_needs_no_explicit_flag(profile, tmp_path):
+    path = tmp_path / "image.png"
+    path.with_suffix(".json").write_text(json.dumps({"native": True}))
+    with (
+        patch.object(
+            media, "generate", return_value={"path": str(path), "prompt": "scene"}
+        ),
+        patch.object(scene.review, "write_metadata") as review,
+    ):
+        result = scene.run(profile, dict(VALID_STRUCTURED_REQUEST), render=True)
+    assert result["send"] == "MEDIA:" + str(path)
+    review.assert_called_once()
+
+
+def test_bare_prompt_preview_still_works(profile):
+    with patch.object(media, "generate") as generate:
+        result = scene.run(profile, {"prompt": "A bare preview prompt"})
+    generate.assert_not_called()
+    assert result["submitted"] is False
+
+
+def test_home_is_restricted_to_hermes_profiles(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes"))
+    root = tmp_path / "hermes"
+    assert scene.validate_home(None) is None
+    assert scene.validate_home(root) == root
+    profile_dir = root / "profiles" / "nell"
+    assert scene.validate_home(profile_dir) == profile_dir
+    with pytest.raises(ValueError, match="companion profile"):
+        scene.validate_home(tmp_path / "elsewhere")
+    with pytest.raises(ValueError, match="companion profile"):
+        scene.validate_home(root / "profiles")
+
+
+def test_cli_generate_without_structured_is_rejected(profile, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(profile.hermes_root))
+    argv = [
+        "free_scene.py",
+        "--home",
+        str(profile.home),
+        "generate",
+        "--prompt",
+        "A bare prompt without structure",
+    ]
+    with patch.object(sys, "argv", argv):
+        with pytest.raises(ValueError, match="preview-only"):
+            scene.main()
+
+
+def test_cli_generate_rejects_a_home_outside_the_profiles_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes"))
+    argv = [
+        "free_scene.py",
+        "--home",
+        str(tmp_path / "elsewhere"),
+        "generate",
+        "--require-structured",
+    ]
+    with patch.object(sys, "argv", argv):
+        with pytest.raises(ValueError, match="companion profile"):
+            scene.main()
+
+
+def test_run_delivers_a_completed_pending_render_first(profile, tmp_path):
+    path = tmp_path / "reconciled.png"
+    path.with_suffix(".json").write_text(json.dumps({}))
+    delivered = {
+        "path": str(path),
+        "prompt": "the scene from the timed-out attempt",
+        "purpose": "creation",
+        "status": "generated",
+    }
+    with (
+        patch.object(media, "reconcile_pending", return_value=delivered) as reconcile,
+        patch.object(scene.review, "write_metadata") as review_meta,
+        patch.object(media, "generate") as generate,
+    ):
+        result = scene.run(profile, {"prompt": "a new bare scene"}, render=True)
+    generate.assert_not_called()
+    reconcile.assert_called_once()
+    assert result["send"] == "MEDIA:" + str(path)
+    assert result["reconciled"] is True
+    assert result["status"] == "generated"
+
+
+def test_run_ignores_a_stale_pending_record(profile):
+    with (
+        patch.object(
+            media, "reconcile_pending", return_value={"status": "stale_pending"}
+        ),
+        patch.object(media, "generate") as generate,
+    ):
+        with pytest.raises(ValueError, match="preview-only"):
+            scene.run(profile, {"prompt": "A bare scene"}, render=True)
+    generate.assert_not_called()
+
+
+def test_reconcile_command_returns_status_when_nothing_is_pending(profile):
+    with patch.object(
+        media,
+        "reconcile_pending",
+        return_value={"status": "nothing_pending"},
+    ) as reconcile:
+        assert scene.reconcile(profile) == {"status": "nothing_pending"}
+    reconcile.assert_called_once()

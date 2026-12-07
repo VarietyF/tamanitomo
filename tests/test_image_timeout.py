@@ -1,10 +1,13 @@
 """How long one photo may take (issue #5): automatic, chosen, or from the environment."""
 
 import dataclasses
+import io
+import json
 import os
 import pathlib
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -113,6 +116,119 @@ class ImageTimeoutTests(unittest.TestCase):
             self.assertEqual(seen["env"]["COMPANION_IMAGE_TIMEOUT"], "1800")
             media.hermes_bridge(self.c, "catalog")
             self.assertEqual(seen["timeout"], 30)
+
+
+class ReconcileTests(unittest.TestCase):
+    """A render whose client died can still be fetched from its prompt_id."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = pathlib.Path(self.tmp.name)
+        self.c = cc.Companion(
+            agent="Nova",
+            human="Robin",
+            hermes_root=root / "home",
+            vault=root / "vault",
+        )
+        self.c.home.mkdir(parents=True)
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("COMPANION_IMAGE_TIMEOUT", None)
+
+    def record(self, prompt_id="pid-1"):
+        media._record_pending(
+            self.c,
+            "http://127.0.0.1:8188",
+            prompt_id,
+            {"id": "preset", "name": "Preset"},
+            {
+                "seed": 42,
+                "intimate": False,
+                "prompt": "a saved scene",
+                "prompts": {"structured": "a saved scene", "tags": "a saved scene"},
+                "parts": {"scene": "a saved scene"},
+            },
+            "creation",
+            False,
+        )
+
+    def completed_history(self):
+        return {
+            "pid-1": {
+                "outputs": {
+                    "9": {"images": [{"type": "output", "filename": "a.png"}]}
+                }
+            }
+        }
+
+    def test_a_completed_pending_render_is_fetched_and_cleared(self):
+        self.record()
+        raw = io.BytesIO()
+        from PIL import Image
+
+        Image.new("RGB", (2, 2)).save(raw, format="PNG")
+        with (
+            mock.patch.object(media, "request_json", return_value=self.completed_history()),
+            mock.patch.object(
+                media.urllib.request,
+                "urlopen",
+                return_value=io.BytesIO(raw.getvalue()),
+            ),
+            mock.patch(
+                "companion_media_review.preferences",
+                return_value={"review_before_delivery": False},
+            ),
+            mock.patch(
+                "companion_media_review.metadata",
+                return_value={"rating": "unknown"},
+            ),
+            mock.patch("companion_media_review.should_blur", return_value=False),
+        ):
+            result = media.reconcile_pending(self.c)
+        self.assertEqual(result["status"], "generated")
+        self.assertTrue(result["reconciled"])
+        self.assertEqual(result["prompt"], "a saved scene")
+        self.assertEqual(result["seed"], 42)
+        path = pathlib.Path(result["path"])
+        self.assertTrue(path.is_file())
+        metadata = json.loads(path.with_suffix(".json").read_text())
+        self.assertEqual(metadata["prompt"], "a saved scene")
+        self.assertEqual(metadata["reconciled_prompt_id"], "pid-1")
+        self.assertFalse(media._pending_path(self.c).exists())
+
+    def test_a_render_still_in_flight_stays_pending(self):
+        self.record()
+        with mock.patch.object(media, "request_json", return_value={}):
+            result = media.reconcile_pending(self.c)
+        self.assertEqual(result["status"], "still_queued")
+        self.assertTrue(media._pending_path(self.c).is_file())
+
+    def test_a_failed_render_is_cleared_and_reported(self):
+        self.record()
+        history = {"pid-1": {"status": {"status_str": "error"}}}
+        with mock.patch.object(media, "request_json", return_value=history):
+            result = media.reconcile_pending(self.c)
+        self.assertEqual(result["status"], "failed")
+        self.assertFalse(media._pending_path(self.c).exists())
+
+    def test_a_stale_record_is_left_for_an_explicit_reconcile(self):
+        self.record()
+        path = media._pending_path(self.c)
+        record = json.loads(path.read_text())
+        record["recorded_at"] = time.time() - 7200
+        path.write_text(json.dumps(record))
+        with mock.patch.object(media, "request_json", return_value={}) as poll:
+            result = media.reconcile_pending(self.c, max_age_seconds=1800)
+        self.assertEqual(result["status"], "stale_pending")
+        self.assertTrue(path.is_file())
+        poll.assert_not_called()
+
+    def test_no_record_means_nothing_to_reconcile(self):
+        self.assertEqual(
+            media.reconcile_pending(self.c), {"status": "nothing_pending"}
+        )
 
 
 if __name__ == "__main__":
