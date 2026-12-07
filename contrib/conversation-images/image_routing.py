@@ -33,7 +33,7 @@ def route(profile):
         "[Current conversation image route — profile preference]\n"
         "This is a conversation turn, not the scheduled image-timeline job. "
         "When the human asks for a photo or picture, you must generate it before sending your reply.\n"
-        "1. Call the native `generate_scene_image` tool directly with all 8 structured scene fields (plus optional `details`, `category`, and `intimate` when eligible). Fallback only if unavailable: call `terminal` to execute `free_scene.py generate` using `--require-structured` and all 8 structured scene fields with `timeout=660` seconds (the renderer's own deadline is 600):\n"
+        "1. Call the native `generate_scene_image` tool directly with all 8 structured scene fields (plus optional `details`, `caption`, `category`, and `intimate` when eligible). Fallback only if unavailable: call `terminal` to execute `free_scene.py generate` using `--require-structured` and all 8 structured scene fields with `timeout=660` seconds (the renderer's own deadline is 600):\n"
         f"{cmd} generate --require-structured \\\n"
         '  --camera "framing, angle, shot type, lens/depth of field" \\\n'
         '  --subjects "who is in frame and their relative placement" \\\n'
@@ -44,7 +44,15 @@ def route(profile):
         '  --setting "location/room, background objects, time of day, atmosphere" \\\n'
         '  --lighting "light sources, direction, shadows, color warmth" \\\n'
         '  --details "optional extra nuance, textures, props, or creative touches"\n'
+        '  [--caption "your own full prose caption, composed per the rules below"]\n'
         "All 8 core fields must be provided with substantive, descriptive detail (no 1-word or placeholder values). "
+        "Optional `caption` — your own MOSS-native prose prompt; compose it like this: "
+        "(a) plain-English prose, present tense, one paragraph of 80-250 words; "
+        "(b) subject and action come before camera and lighting; "
+        "(c) paste your entire permanent appearance word for word as one unbroken subject sentence; "
+        "(d) never use labels ('Lighting:', 'Camera:'), (word:1.2) weights, or the words no/not/without — the helper adds the LoRA triggers as the token head and composes the negative itself; "
+        "(e) the 8 structured fields are the coverage checklist: each field's wording must appear in the caption or the call is rejected with the missing-field list. "
+        "Without a caption the fields assemble as before, and the full appearance anchor is always added unchanged either way. "
         "Pass --category anime whenever the human asks for an anime, manga, or 2D illustrated image (and --category portrait or omit it for realistic photos). Choose --width and --height for framing if needed. Use --intimate when the scene is romantic/sensual/erotic and eligible. "
         "The helper automatically includes your entire original appearance unchanged; do not shorten or reauthor those permanent features. "
         "Use preview instead of generate when asked for a dry run.\n"
@@ -235,7 +243,8 @@ def guard(payload, profile=None):
             "run directly with terminal: "
             + image_command(profile)
             + " generate --require-structured with all 8 structured scene fields "
-            "(--camera, --subjects, --expression, --pose, --action, --clothing, --setting, --lighting); "
+            "(--camera, --subjects, --expression, --pose, --action, --clothing, --setting, --lighting), "
+            "optionally with --caption in your own prose style; "
             "a bare --prompt is preview-only. For a dry run use preview. The helper adds the "
             "companion's full original appearance unchanged. Keep existing eligibility, review "
             "and delivery rules."

@@ -83,6 +83,267 @@ PLACEHOLDER_VALUES = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Caption mode (MOSS-native prose): optional `caption` field on structured
+# scenes. The 8 structured fields stay required and become a coverage
+# checklist over the caption; the caption itself is Nell's own prose prompt
+# in the MOSS-Image native style (research card:
+# homelab/cache/reports/moss-prompt-style-research-2026-12-07.md).
+# The caption is never edited by code: it stands verbatim or the call fails
+# with the reason.
+# ---------------------------------------------------------------------------
+
+# Comfortable target band. Inside: silent. Outside the soft band but inside
+# the hard bounds: allowed with a warning returned in the result.
+CAPTION_SOFT_WORD_RANGE = (80, 250)
+# Hard reject bounds; configurable here at the top of the file.
+CAPTION_HARD_WORD_RANGE = (60, 300)
+
+# (word:1.2) and ((word)) weighting is ignored by the MOSS Qwen3.5 encoder,
+# so it must not be in a prose caption.
+_CAPTION_WEIGHT_SYNTAX_RE = re.compile(r"\([^()]*:[^()]*\)")
+
+# Label headers such as 'Lighting:' are tag-bag grammar, not prose grammar.
+_CAPTION_LABEL_HEADERS = (
+    "camera",
+    "clothing",
+    "details",
+    "expression",
+    "framing",
+    "identity",
+    "lighting",
+    "mood",
+    "negative",
+    "palette",
+    "pose",
+    "prompt",
+    "quality",
+    "scene",
+    "setting",
+    "style",
+    "subjects",
+    "wardrobe",
+)
+_CAPTION_LABEL_HEADER_RE = re.compile(
+    r"(?i)\b(" + "|".join(_CAPTION_LABEL_HEADERS) + r")\s*:"
+)
+
+# The positive caption describes only what is in the picture; negations
+# belong in the negative prompt, which the helper composes itself.
+_CAPTION_NEGATION_RE = re.compile(r"\b(no|not|without)\b", re.I)
+
+# Negative terms added to the render in caption mode only: the official
+# MOSS-Image minimal negative plus the community anatomy/mode terms from the
+# style card. Added on top of the SAFETY_FLOOR additive behavior and the
+# preset's own negatives; deduped against both (stemmed, so plural variants
+# like 'jpeg artifacts' vs 'jpeg artifact' do not double up).
+CAPTION_OFFICIAL_NEGATIVE = (
+    "nsfw",
+    "worst quality",
+    "bad anatomy",
+    "watermark",
+    "jpeg artifact",
+)
+CAPTION_COMMUNITY_NEGATIVE = (
+    "lowres",
+    "blurry",
+    "text",
+    "logo",
+    "signature",
+    "artist name",
+    "deformed hands",
+    "extra fingers",
+    "fused fingers",
+    "missing fingers",
+    "malformed anatomy",
+    "extra limbs",
+    "extra arms",
+    "backwards hand",
+    "extra hands",
+    "plastic skin",
+    "3d render",
+    "photorealistic",
+    "real person",
+)
+
+
+def _caption_words(text):
+    return str(text or "").split()
+
+
+def _normalize_loose(text):
+    """Case/punctuation/whitespace-insensitive form for the coverage checklist."""
+    return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
+
+
+def _normalize_ws(text):
+    """Whitespace-normalized form for the verbatim appearance-anchor check."""
+    return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
+def _negative_stem(term):
+    """A negative term reduced for dedupe, folding trivial plural variants."""
+    bare = media.bare_term(term)
+    if len(bare) > 3 and bare.endswith("s"):
+        return bare[:-1]
+    return bare
+
+
+def caption_trigger_head(preset):
+    """The LoRA trigger tokens only, as the prompt's token head.
+
+    Style/character LoRAs fire on their trigger token appearing in the
+    positive prompt; the rest of the quality-tag stack adds nothing to a
+    prose caption, so only the tokens are kept. Nothing is hardcoded: the
+    triggers are read from the same preset quality prefix the fallback
+    assembly would have prepended.
+    """
+    quality = str((preset or {}).get("parts", {}).get("quality", "") or "")
+    triggers = []
+    for token in re.findall(r"@\w+", quality):
+        if token not in triggers:
+            triggers.append(token)
+    if not triggers:
+        return ""
+    return ", ".join(triggers) + ", "
+
+
+def extend_caption_negative(draft):
+    """Add the caption-mode official/community negatives to the draft preset.
+
+    The SAFETY_FLOOR stays additive in `media.compile`; this only extends the
+    preset-level negative buckets. Terms in the modesty bucket go to
+    `modesty_negative`, so an eligible intimate render can still set the
+    modesty negatives aside instead of gaining a new always-on block.
+    """
+    existing = {}
+    for bucket in ("negative", "modesty_negative"):
+        terms = media.split_terms(str(draft.get(bucket) or ""))
+        existing[bucket] = {_negative_stem(t) for t in terms}
+    always, modesty = [], []
+    for term in CAPTION_OFFICIAL_NEGATIVE + CAPTION_COMMUNITY_NEGATIVE:
+        stem = _negative_stem(term)
+        if stem in existing["negative"] or stem in existing["modesty_negative"]:
+            continue
+        if media.bare_term(term) in media.MODESTY_TERMS:
+            existing["modesty_negative"].add(stem)
+            modesty.append(term)
+        else:
+            existing["negative"].add(stem)
+            always.append(term)
+    for bucket, additions in (("negative", always), ("modesty_negative", modesty)):
+        if not additions:
+            continue
+        current = str(draft.get(bucket) or "").strip().rstrip(",")
+        draft[bucket] = (current + ", " if current else "") + ", ".join(additions)
+    return draft
+
+
+def caption_style_review(c, caption):
+    """Review a prose caption against the MOSS-native style rules.
+
+    Returns (errors, warnings). Errors are hard failures; warnings are
+    advisory (word count outside the soft band but inside the hard bounds).
+    The caption is never rewritten here.
+    """
+    errors, warnings = [], []
+    if not isinstance(caption, str) or not caption.strip():
+        return ["caption must be a non-empty prose caption"], warnings
+    caption = caption.strip()
+
+    identity = portrait.identity_block(c)
+    if not identity.strip():
+        raise ValueError(
+            "The full appearance description is unavailable; no image was submitted"
+        )
+    if _normalize_ws(identity) not in _normalize_ws(caption):
+        errors.append(
+            "appearance anchor: the full permanent appearance must be pasted "
+            "VERBATIM into the caption as one unbroken subject sentence "
+            "(whitespace differences tolerated, wording not)"
+        )
+    weight_hits = _CAPTION_WEIGHT_SYNTAX_RE.findall(caption)
+    if weight_hits:
+        errors.append(
+            "weight syntax: the MOSS encoder ignores (word:1.2) weighting — "
+            "found " + ", ".join(repr(h) for h in weight_hits[:5])
+        )
+    label_hits = sorted(
+        {h.strip().title() for h in _CAPTION_LABEL_HEADER_RE.findall(caption)}
+    )
+    if label_hits:
+        errors.append(
+            "label headers: prose captions never use tag-bag labels — found "
+            + ", ".join(h + ":" for h in label_hits)
+        )
+    negation_hits = sorted(
+        {w.lower() for w in _CAPTION_NEGATION_RE.findall(caption)}
+    )
+    if negation_hits:
+        errors.append(
+            "negation words: every sentence must say what IS in the picture — "
+            "found " + ", ".join(negation_hits) + " (negatives belong in the "
+            "negative prompt, which the helper composes)"
+        )
+
+    word_count = len(_caption_words(caption))
+    soft_low, soft_high = CAPTION_SOFT_WORD_RANGE
+    hard_low, hard_high = CAPTION_HARD_WORD_RANGE
+    if word_count < hard_low or word_count > hard_high:
+        errors.append(
+            f"length: {word_count} words is outside the hard bounds "
+            f"{hard_low}-{hard_high} (soft target {soft_low}-{soft_high})"
+        )
+    elif word_count < soft_low:
+        warnings.append(
+            f"caption is {word_count} words; the comfortable MOSS prose band "
+            f"is {soft_low}-{soft_high} words"
+        )
+    elif word_count > soft_high:
+        warnings.append(
+            f"caption is {word_count} words; the comfortable MOSS prose band "
+            f"is {soft_low}-{soft_high} words"
+        )
+    return errors, warnings
+
+
+def caption_coverage_errors(request, caption):
+    """Which structured fields' content is missing from the caption.
+
+    The 8 structured fields (plus optional details when provided) are the
+    coverage checklist: each field's value must appear in the caption,
+    compared case/whitespace/punctuation-tolerantly, so nothing Nell
+    authored is forgotten in her own prose.
+    """
+    fields = list(STRUCTURED_FIELDS)
+    if isinstance(request.get("details"), str) and request["details"].strip():
+        fields.append("details")
+    loose_caption = _normalize_loose(caption)
+    missing = [
+        field
+        for field in fields
+        if _normalize_loose(request[field]) not in loose_caption
+    ]
+    return missing
+
+
+def validate_caption(c, request):
+    """Full caption gate: style review + coverage checklist, itemized."""
+    caption = request["caption"]
+    style_errors, warnings = caption_style_review(c, caption)
+    missing = caption_coverage_errors(request, caption)
+    if missing:
+        style_errors.append(
+            "coverage checklist: these fields' content never appears in the "
+            "caption — " + ", ".join(missing)
+        )
+    if style_errors:
+        raise ValueError(
+            "Caption validation failed:\n" + "\n".join(f"- {e}" for e in style_errors)
+        )
+    return warnings
+
+
 def validate_structured_fields(request):
     """Validate that all 8 structured scene fields are present and substantive.
 
@@ -223,7 +484,7 @@ def infer_category(request, recipe):
         return "portrait"
     routes = recipe.get("routes", {})
     if "anime" in routes:
-        chunks = [str(request.get("prompt", ""))]
+        chunks = [str(request.get("prompt", "")), str(request.get("caption", ""))]
         chunks.extend(
             str(request.get(field, ""))
             for field in STRUCTURED_FIELDS + OPTIONAL_FIELDS
@@ -277,6 +538,7 @@ def prepare(c, request):
         "height",
         "purpose",
         "require_structured",
+        "caption",
         "subjects",
         "setting",
         "clothing",
@@ -294,6 +556,14 @@ def prepare(c, request):
     is_structured = request.get("require_structured", False) or any(
         k in request for k in STRUCTURED_FIELDS
     )
+    if "caption" in request and not is_structured:
+        raise ValueError(
+            "caption requires --require-structured with all 8 structured scene "
+            "fields: those fields are the coverage checklist the caption must "
+            "cover"
+        )
+    caption_mode = False
+    caption_warnings = []
     if is_structured:
         errors = validate_structured_fields(request)
         if errors:
@@ -302,10 +572,24 @@ def prepare(c, request):
                 + "\n".join(f"- {e}" for e in errors)
                 + "\nAll 8 core fields (subjects, setting, clothing, action, pose, expression, camera, lighting) must be substantively detailed."
             )
-        identity, submitted_prompt, authored_prompt = assemble_structured_prompt(
-            c, request
-        )
-        prompt = authored_prompt
+        caption = request.get("caption")
+        if "caption" in request and (
+            not isinstance(caption, str) or not caption.strip()
+        ):
+            raise ValueError("caption must be a non-empty prose caption")
+        if isinstance(caption, str) and caption.strip():
+            # Caption mode: the structured fields stay required and become a
+            # coverage checklist over Nell's own MOSS-native prose caption.
+            # The caption is validated, never edited, and stands as authored.
+            caption_mode = True
+            caption_warnings = validate_caption(c, request)
+            submitted_prompt = caption.strip()
+            prompt = submitted_prompt
+        else:
+            identity, submitted_prompt, authored_prompt = assemble_structured_prompt(
+                c, request
+            )
+            prompt = authored_prompt
     else:
         prompt = request.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
@@ -355,13 +639,20 @@ def prepare(c, request):
     # The authored scene and full permanent identity reach positive conditioning.
     # No canned scene, pose, wardrobe or saved preset is edited or added.
     overrides = {part: "" for part in media.PARTS}
-    anime_quality = (
-        preset.get("parts", {}).get("quality", "").strip().rstrip(",")
-        if preset.get("category") == "anime"
-        else ""
-    )
-    if anime_quality and not submitted_prompt.startswith(anime_quality):
-        submitted_prompt = f"{anime_quality}, {submitted_prompt}"
+    if caption_mode:
+        # Prose caption: only the LoRA trigger tokens go ahead of the caption
+        # as its token head; the quality-tag stack is dropped (the MOSS
+        # encoder reads prose, and the triggers are what fire the LoRAs).
+        submitted_prompt = caption_trigger_head(preset) + submitted_prompt
+        extend_caption_negative(draft)
+    else:
+        anime_quality = (
+            preset.get("parts", {}).get("quality", "").strip().rstrip(",")
+            if preset.get("category") == "anime"
+            else ""
+        )
+        if anime_quality and not submitted_prompt.startswith(anime_quality):
+            submitted_prompt = f"{anime_quality}, {submitted_prompt}"
     overrides["scene"] = submitted_prompt
     if "seed" in request:
         seed = request["seed"]
@@ -383,6 +674,8 @@ def prepare(c, request):
         raise ValueError(
             "The scene and permanent identity did not reach the workflow input"
         )
+    compiled["caption_warnings"] = caption_warnings
+    compiled["caption_mode"] = caption_mode
     return prompt, ident, draft, overrides, intimate, compiled
 
 
@@ -441,7 +734,7 @@ def run(c, request, render=False):
             )
     prompt, ident, draft, overrides, intimate, compiled = prepare(c, request)
     if not render:
-        return {
+        result = {
             "status": "preview",
             "authored_prompt": prompt,
             "prompt": compiled["prompt"],
@@ -455,6 +748,10 @@ def run(c, request, render=False):
             "presence_written": False,
             "submitted": False,
         }
+        if compiled.get("caption_mode"):
+            result["caption_mode"] = True
+            result["warnings"] = compiled.get("caption_warnings") or []
+        return result
     # Rendering, normal eligibility checks, review preferences, file validation
     # and any existing held-image retry remain owned by the official renderer.
     result = media.generate(
@@ -468,18 +765,29 @@ def run(c, request, render=False):
     )
     path = Path(result["path"])
     actual = result["prompt"]
-    prompts = {"structured": actual, "tags": actual}
+    if "caption" in request:
+        # Caption mode: the submitted prompt is Nell's prose caption (plus the
+        # LoRA trigger head), so it is filed as prose, not as a tag bag.
+        prompts = {"structured": actual, "tags": actual, "prose": actual}
+        prompt_type = "prose"
+    else:
+        prompts = {"structured": actual, "tags": actual}
+        prompt_type = "tags"
     provenance = {
         "image_mode": "conversation-scene",
         "prompt_author": c.agent,
         "authored_prompt": prompt,
         "prompt": actual,
         "prompts": prompts,
-        "active_prompt_type": "tags",
+        "active_prompt_type": prompt_type,
         "presence_written": False,
         "identity_preserved": True,
         "identity_characters": len(portrait.identity_block(c)),
     }
+    if "caption" in request:
+        provenance["caption_mode"] = True
+        if compiled.get("caption_warnings"):
+            provenance["caption_warnings"] = compiled["caption_warnings"]
     if any(k in request for k in STRUCTURED_FIELDS):
         provenance["structured_fields"] = {
             k: request[k] for k in STRUCTURED_FIELDS if k in request
@@ -536,11 +844,18 @@ def context(c, capture_id=None):
         "adult_images_ready": media.adult_ready(c)[0],
         "structured_scene_fields": list(STRUCTURED_FIELDS),
         "optional_fields": list(OPTIONAL_FIELDS),
+        "optional_caption_field": "caption",
         "note": (
             "Author the scene using the structured builder flags: --require-structured "
             "--camera, --subjects, --expression, --pose, --action, --clothing, --setting, --lighting, "
             "and optional --details. The full original appearance is added automatically and must not "
-            "be shortened or changed. Do not invent real facts about the human."
+            "be shortened or changed. Do not invent real facts about the human. "
+            "Optionally pass --caption with your own MOSS-native prose caption (plain sentences, "
+            "present tense, subject/action before camera/lighting, your full permanent appearance "
+            "pasted verbatim as one unbroken sentence, no labels, no (word:1.2) weights, no "
+            "no/not/without, 80-250 words). The 8 structured fields are then the coverage checklist: "
+            "each field's wording must appear in the caption or the call is rejected with the "
+            "missing list. Without a caption the structured fields assemble as before."
         ),
     }
 
@@ -589,6 +904,14 @@ def main():
         "--details",
         help="Optional extra nuance, props, textures, hair state, or creative touches",
     )
+    parser.add_argument(
+        "--caption",
+        help=(
+            "Optional MOSS-native prose caption, authored in full by the model "
+            "itself: it stands verbatim or the call fails. The 8 structured "
+            "fields remain required and act as its coverage checklist."
+        ),
+    )
 
     parser.add_argument(
         "--intimate",
@@ -631,6 +954,8 @@ def main():
             val = getattr(args, field, None)
             if val is not None:
                 request[field] = val
+        if args.caption is not None:
+            request["caption"] = args.caption
 
         if (
             not request.get("prompt")

@@ -598,3 +598,344 @@ def test_reconcile_command_returns_status_when_nothing_is_pending(profile):
     ) as reconcile:
         assert scene.reconcile(profile) == {"status": "nothing_pending"}
     reconcile.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# Caption mode: Nell's own MOSS-native prose caption over the 8-field
+# coverage checklist (research card:
+# homelab/cache/reports/moss-prompt-style-research-2026-12-07.md).
+# ---------------------------------------------------------------------------
+
+CAPTION_MEDIUM = "Anime illustration."
+CAPTION_IDENTITY = IDENTITY.replace("\n\n", " ")
+
+
+def valid_caption(request=None):
+    """A caption whose sentences contain every field's wording, MOSS-style."""
+    request = request or VALID_STRUCTURED_REQUEST
+    return " ".join(
+        [
+            CAPTION_MEDIUM,
+            CAPTION_IDENTITY,
+            request["subjects"],
+            request["action"],
+            request["pose"],
+            request["clothing"],
+            request["setting"],
+            request["lighting"],
+            request["expression"],
+            request["camera"],
+            "The whole mood stays calm cozy and quietly content.",
+        ]
+    )
+
+
+def test_caption_mode_submits_nell_prose_verbatim_without_quality_stack(profile):
+    caption = valid_caption()
+    *_, compiled = scene.prepare(
+        profile, {**VALID_STRUCTURED_REQUEST, "caption": caption}
+    )
+    # The caption stands verbatim as the whole positive prompt (the studio
+    # preset carries no LoRA trigger tokens and no anime quality prefix).
+    assert compiled["prompt"] == caption
+    assert compiled["caption_mode"] is True
+    assert compiled["workflow"]["1"]["inputs"]["text"] == caption
+    assert scene._normalize_ws(IDENTITY) in scene._normalize_ws(compiled["prompt"])
+    assert compiled["prompt"].count(IDENTITY.replace("\n\n", " ")) == 1
+
+
+def test_caption_mode_coverage_checklist_missing_field_is_rejected(profile):
+    caption = valid_caption()
+    # Drop the lighting sentence from the caption.
+    caption = caption.replace(" " + VALID_STRUCTURED_REQUEST["lighting"], "")
+    with patch.object(media, "generate") as generate:
+        with pytest.raises(ValueError, match="coverage checklist.*lighting"):
+            scene.run(profile, {**VALID_STRUCTURED_REQUEST, "caption": caption}, render=True)
+    generate.assert_not_called()
+
+
+def test_caption_mode_lists_every_missing_field(profile):
+    caption = valid_caption()
+    for field in ("lighting", "pose", "camera"):
+        caption = caption.replace(" " + VALID_STRUCTURED_REQUEST[field], "")
+    with pytest.raises(ValueError) as exc:
+        scene.prepare(profile, {**VALID_STRUCTURED_REQUEST, "caption": caption})
+    message = str(exc.value)
+    for field in ("lighting", "pose", "camera"):
+        assert field in message
+    for covered in ("subjects", "clothing"):
+        assert f", {covered}" not in message.split("coverage checklist")[1]
+
+
+def test_caption_mode_rejects_weight_syntax(profile):
+    caption = valid_caption() + " Her sweater reads (soft:1.3) knit in close-up."
+    with pytest.raises(ValueError, match="weight syntax"):
+        scene.prepare(profile, {**VALID_STRUCTURED_REQUEST, "caption": caption})
+
+
+def test_caption_mode_rejects_label_headers(profile):
+    caption = valid_caption() + " Lighting: warm morning sun."
+    with pytest.raises(ValueError, match="label headers"):
+        scene.prepare(profile, {**VALID_STRUCTURED_REQUEST, "caption": caption})
+
+
+def test_caption_mode_rejects_negation_words(profile):
+    caption = valid_caption() + " She wears without a coat."
+    with pytest.raises(ValueError, match="negation words"):
+        scene.prepare(profile, {**VALID_STRUCTURED_REQUEST, "caption": caption})
+
+
+def test_caption_mode_requires_verbatim_appearance_anchor(profile):
+    caption = valid_caption().replace(
+        "Adult companion with green eyes.", "Adult companion with bright green eyes."
+    )
+    with pytest.raises(ValueError, match="appearance anchor"):
+        scene.prepare(profile, {**VALID_STRUCTURED_REQUEST, "caption": caption})
+
+
+def test_caption_mode_hard_word_bounds_reject(profile):
+    short = " ".join([CAPTION_MEDIUM, CAPTION_IDENTITY, VALID_STRUCTURED_REQUEST["camera"]])
+    with pytest.raises(ValueError, match="outside the hard bounds"):
+        scene.prepare(profile, {**VALID_STRUCTURED_REQUEST, "caption": short})
+
+
+def test_caption_mode_soft_band_warns_but_allows(profile):
+    # A terse but substantive scene lands between the hard and soft bounds.
+    terse = {
+        "camera": "close eye level medium shot framing",
+        "subjects": "Nova sits alone at the center",
+        "expression": "warm gentle smile with soft gaze",
+        "pose": "arms resting on the wooden table",
+        "action": "sipping a warm morning coffee slowly and happily",
+        "clothing": "a cream ribbed knit turtleneck sweater",
+        "setting": "a sunlit cafe interior in spring",
+        "lighting": "soft warm morning window light",
+    }
+    caption = " ".join(
+        [
+            CAPTION_MEDIUM,
+            CAPTION_IDENTITY,
+            terse["subjects"],
+            terse["action"],
+            terse["pose"],
+            terse["clothing"],
+            terse["setting"],
+            terse["lighting"],
+            terse["expression"],
+            terse["camera"],
+        ]
+    )
+    word_count = len(caption.split())
+    assert scene.CAPTION_HARD_WORD_RANGE[0] <= word_count < scene.CAPTION_SOFT_WORD_RANGE[0]
+    *_, compiled = scene.prepare(profile, {**terse, "caption": caption})
+    assert compiled["caption_mode"] is True
+    assert compiled["prompt"] == caption
+    assert compiled["caption_warnings"], "soft-band length must produce a warning"
+
+
+def test_caption_mode_over_soft_band_warns_but_allows(profile):
+    filler = "soft warm golden afternoon light settles over the room" * 22
+    caption = valid_caption() + " " + filler
+    assert scene.CAPTION_SOFT_WORD_RANGE[1] < len(caption.split()) < scene.CAPTION_HARD_WORD_RANGE[1]
+    *_, compiled = scene.prepare(profile, {**VALID_STRUCTURED_REQUEST, "caption": caption})
+    assert compiled["caption_warnings"]
+
+
+def test_caption_mode_hard_word_bounds_upper_reject(profile):
+    filler = "soft warm golden afternoon light settles over the room" * 30
+    caption = valid_caption() + " " + filler
+    assert len(caption.split()) > scene.CAPTION_HARD_WORD_RANGE[1]
+    with pytest.raises(ValueError, match="outside the hard bounds"):
+        scene.prepare(profile, {**VALID_STRUCTURED_REQUEST, "caption": caption})
+
+
+def test_caption_requires_structured_fields(profile):
+    with pytest.raises(ValueError, match="coverage checklist"):
+        scene.prepare(profile, {"prompt": "A bare prompt", "caption": valid_caption()})
+
+
+def test_caption_empty_is_rejected(profile):
+    with pytest.raises(ValueError, match="non-empty prose caption"):
+        scene.prepare(profile, {**VALID_STRUCTURED_REQUEST, "caption": "   "})
+
+
+def test_caption_mode_provenance_marks_prose(profile, tmp_path):
+    path = tmp_path / "captioned.png"
+    path.with_suffix(".json").write_text(json.dumps({"native": True}))
+
+    def generate(c, ident, category, overrides, **kwargs):
+        return {"path": str(path), "prompt": overrides["scene"]}
+
+    with (
+        patch.object(media, "generate", side_effect=generate),
+        patch.object(scene.review, "write_metadata") as review,
+    ):
+        result = scene.run(
+            profile, {**VALID_STRUCTURED_REQUEST, "caption": valid_caption()}, render=True
+        )
+    assert result["send"] == "MEDIA:" + str(path)
+    assert result["caption_mode"] is True
+    assert result["active_prompt_type"] == "prose"
+    assert result["prompts"]["prose"] == result["prompt"]
+    sidecar = json.loads(path.with_suffix(".json").read_text())
+    assert sidecar["caption_mode"] is True
+    assert sidecar["active_prompt_type"] == "prose"
+    review.assert_called_once()
+
+
+def test_caption_mode_preview_reports_warnings(profile):
+    result = scene.run(
+        profile, {**VALID_STRUCTURED_REQUEST, "caption": valid_caption()}
+    )
+    assert result["submitted"] is False
+    assert result["caption_mode"] is True
+    assert result["warnings"] == []
+    assert result["prompt"] == valid_caption()
+
+
+def test_caption_mode_trigger_head_and_negative_wiring(tmp_path):
+    c = cc.Companion(
+        agent="Nova",
+        human="Alex",
+        hermes_root=tmp_path / "home",
+        vault=tmp_path / "vault",
+    )
+    c.home.mkdir(parents=True)
+    anime_preset = {
+        **copy.deepcopy(PRESET),
+        "id": "moss-miaomiao",
+        "category": "anime",
+        "parts": {
+            "quality": "@sl0p, @m1d, masterpiece, best quality",
+            "wardrobe": "canned",
+        },
+        "negative": "extra toes, lowres, jpeg artifacts, photorealistic",
+        "modesty_negative": "nude, nsfw",
+    }
+    before = copy.deepcopy(PRESET)
+    recipe = {
+        "routes": {"portrait": "studio", "anime": "moss-miaomiao"},
+        "presets": [copy.deepcopy(PRESET), anime_preset],
+    }
+    recorded = {key: "recorded " + key for key in media.PARTS}
+    with (
+        patch.object(media, "effective", return_value=recipe),
+        patch.object(portrait, "identity_block", return_value=IDENTITY),
+        patch.object(portrait, "recorded_parts", return_value=recorded),
+    ):
+        *_, compiled = scene.prepare(
+            c, {**VALID_STRUCTURED_REQUEST, "caption": valid_caption()}
+        )
+        # Trigger head, without the quality-tag stack.
+        assert compiled["prompt"].startswith("@sl0p, @m1d, ")
+        assert "masterpiece" not in compiled["prompt"]
+        assert "best quality" not in compiled["prompt"]
+        # Official + community negative terms, deduped against the preset.
+        terms = media.split_terms(compiled["negative"])
+        lowered = [t.lower() for t in terms]
+        for expected in ("worst quality", "bad anatomy", "watermark", "blurry", "logo"):
+            assert expected in lowered
+        assert lowered.count("lowres") == 1
+        assert lowered.count("photorealistic") == 1
+        assert "jpeg artifact" not in lowered and lowered.count("jpeg artifacts") == 1
+        assert lowered.count("nsfw") == 1
+        assert "child" in lowered  # SAFETY_FLOOR stays additive
+        assert compiled["workflow"]["1"]["inputs"]["text"] == compiled["prompt"]
+        assert compiled["workflow"]["2"]["inputs"]["text"] == compiled["negative"]
+    assert PRESET == before
+
+
+def test_fallback_assembly_golden_output_without_caption(profile):
+    """Without a caption the 8 fields assemble exactly as before the change."""
+    *_, compiled = scene.prepare(profile, dict(VALID_STRUCTURED_REQUEST))
+    expected = "\n\n".join(
+        [
+            "Eye-level medium close-up shot with 50mm lens and soft bokeh.",
+            "Nova sitting alone, centered in the frame.\n\n"
+            "The following permanent appearance describes Nova only, not other people in the image:\n"
+            + IDENTITY
+            + "\n\nKeep Nova's permanent face, body, hair and physical features exactly as described. "
+            "If scene wording conflicts with those permanent features, the permanent description wins. "
+            "The scene determines this picture's clothing, pose, activity, temporary expression, gaze "
+            "and camera, overriding only customary presentation details in the description.",
+            "Warm engaging smile with gentle gaze directly at the camera.",
+            "Resting arms on a wooden table, leaning forward slightly. "
+            "Enjoying a quiet morning coffee break indoors.",
+            "Soft cream-colored ribbed knit turtleneck sweater.",
+            "Sunlit cafe interior with plants and rustic wooden tables.",
+            "Natural morning sunlight streaming through a large window.",
+        ]
+    )
+    assert compiled["prompt"] == expected
+
+
+def test_fallback_assembly_golden_output_with_details_and_anime_prefix(tmp_path):
+    c = cc.Companion(
+        agent="Nova",
+        human="Alex",
+        hermes_root=tmp_path / "home",
+        vault=tmp_path / "vault",
+    )
+    c.home.mkdir(parents=True)
+    anime_preset = {
+        **copy.deepcopy(PRESET),
+        "id": "moss-miaomiao",
+        "category": "anime",
+        "parts": {
+            "quality": "@sl0p, @m1d, masterpiece, best quality",
+            "wardrobe": "canned",
+        },
+    }
+    recipe = {
+        "routes": {"portrait": "studio", "anime": "moss-miaomiao"},
+        "presets": [copy.deepcopy(PRESET), anime_preset],
+    }
+    recorded = {key: "recorded " + key for key in media.PARTS}
+    request = {**VALID_STRUCTURED_REQUEST, "details": "Light steam rising from a mug"}
+    with (
+        patch.object(media, "effective", return_value=recipe),
+        patch.object(portrait, "identity_block", return_value=IDENTITY),
+        patch.object(portrait, "recorded_parts", return_value=recorded),
+    ):
+        *_, compiled = scene.prepare(c, {**request, "category": "anime"})
+    assert compiled["prompt"].startswith("@sl0p, @m1d, masterpiece, best quality, ")
+    assert compiled["prompt"].endswith("Light steam rising from a mug.")
+    assert "coverage checklist" not in compiled["prompt"]
+    assert compiled["caption_mode"] is False
+
+
+def test_prompt_composition_directive_is_consistent_across_copies(tmp_path):
+    """The caption guidance keeps one canonical shape in all four copies."""
+    marker = "coverage checklist"
+    route_text = routing.route(tmp_path)
+    assert marker in route_text
+    assert "no/not/without" in route_text
+    assert "(word:1.2)" in route_text
+    skill_text = (
+        Path(__file__).parents[1] / "contrib/conversation-images/SKILL.md.tmpl"
+    ).read_text()
+    assert marker in skill_text
+    assert "[--caption" in skill_text
+    plugin_text = (
+        Path(__file__).parents[1]
+        / "contrib/conversation-images/hermes-plugin/tamanitomo-media/__init__.py"
+    ).read_text()
+    assert marker in plugin_text
+    assert '"caption"' in plugin_text
+    scene_text = (
+        Path(__file__).parents[1] / "contrib/conversation-images/free_scene.py"
+    ).read_text()
+    assert marker in scene_text
+    assert "--caption" in scene_text
+
+
+def test_context_note_teaches_the_caption_style(profile):
+    with (
+        patch.object(presence, "current", return_value={}),
+        patch.object(presence, "wardrobe", return_value={"items": []}),
+        patch.object(presence, "visible_outfit", return_value=("casual", "")),
+    ):
+        result = scene.context(profile)
+    assert result["optional_caption_field"] == "caption"
+    assert "coverage checklist" in result["note"]
+    assert "no/not/without" in result["note"]

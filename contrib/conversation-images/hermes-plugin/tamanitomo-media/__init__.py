@@ -98,7 +98,15 @@ IMAGE_SCHEMA: dict[str, Any] = {
     "name": "generate_scene_image",
     "description": (
         "Generate a conversation scene image (photo or anime) using Nell's saved ComfyUI MOSS "
-        "workflow with permanent appearance preserved automatically. Returns JSON including "
+        "workflow with permanent appearance preserved automatically. Optionally pass `caption`: "
+        "your own MOSS-native prose prompt — plain present-tense English (one paragraph, 80-250 "
+        "words), subject and action before camera and lighting, your entire permanent appearance "
+        "pasted verbatim as one unbroken subject sentence, no labels ('Lighting:', 'Camera:'), no "
+        "(word:1.2) weights, never the words no/not/without (the helper adds the LoRA triggers as "
+        "the token head and composes the negative itself). The 8 structured fields are then the "
+        "coverage checklist: each field's wording must appear in the caption or the call is "
+        "rejected with the missing-field list; the caption is never edited, it stands or the call "
+        "fails. Without a caption the fields assemble as before. Returns JSON including "
         "`send: MEDIA:<path>`; include that `MEDIA:<path>` on its own line in the reply."
     ),
     "parameters": {
@@ -113,6 +121,14 @@ IMAGE_SCHEMA: dict[str, Any] = {
             "setting": {"type": "string", "description": "Location/room, background objects, time of day, atmosphere."},
             "lighting": {"type": "string", "description": "Light sources, direction, shadows, color warmth."},
             "details": {"type": "string", "description": "Optional extra nuance, textures, props, or creative touches."},
+            "caption": {
+                "type": "string",
+                "description": (
+                    "Optional MOSS-native prose caption authored in full by you; it stands "
+                    "verbatim or the call fails. The 8 structured fields remain required and "
+                    "act as its coverage checklist."
+                ),
+            },
             "category": {
                 "type": "string",
                 "enum": ["portrait", "anime", "realistic", "landscape", "other"],
