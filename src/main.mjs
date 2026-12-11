@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { lockInstance } from './instance-lock.mjs';
+import { createVault } from './vault.mjs';
 import { Store } from './store.mjs';
 import { createPiRuntime } from './pi-runtime.mjs';
 import { Scheduler } from './scheduler.mjs';
@@ -50,11 +51,12 @@ if (process.env.TAMANITOMO_TELEGRAM_BOT_TOKEN) {
 }
 const outbox = new Outbox(store, { transports });
 const journal = new Journal(store);
+const vault = createVault(directory, store);
 const handlers = createMaintenance();
 handlers.set('daily', dailyJournal(journal, request => runtime.journal(request)));
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
 const scheduler = new Scheduler(store, { handlers });
-const service = createService({ store, runtime, scheduler, outbox, telegram, journal, token });
+const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);

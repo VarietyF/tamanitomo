@@ -5,6 +5,7 @@ let conversation = '';
 let current = null;
 let revision = 0;
 let panel = 'chat';
+let vaultVersion = null;
 const finalStates = new Set(['completed', 'cancelled', 'failed', 'interrupted']);
 
 async function api(path, init = {}) {
@@ -44,6 +45,7 @@ async function profiles(prefer) {
 
 async function openProfile() {
   profile = el('profiles').value;
+  resetVault();
   conversation = '';
   ++revision;
   el('messages').replaceChildren();
@@ -107,7 +109,7 @@ function formatArticle(title, summary) {
 
 function openPanel(name) {
   panel = name;
-  for (const id of ['chat', 'journal', 'jobs']) el(id + '-panel').hidden = id !== name;
+  for (const id of ['chat', 'journal', 'jobs', 'vault']) el(id + '-panel').hidden = id !== name;
   return refreshPanel();
 }
 
@@ -115,6 +117,15 @@ async function refreshPanel() {
   const view = panel;
   const selected = profile;
   if (view === 'chat') return;
+  if (view === 'vault') {
+    el('vault-notes').replaceChildren();
+    if (!selected) return;
+    const notes = await api('/profiles/' + selected + '/vault');
+    if (selected === profile && view === panel) {
+      options('vault-notes', notes.map(path => ({ id: path, path })), 'path');
+    }
+    return;
+  }
   const list = el(view === 'journal' ? 'journal-entries' : 'jobs-list');
   list.replaceChildren();
   if (!profile) return;
@@ -211,7 +222,7 @@ handle('cancel', 'click', async () => {
   if (current?.operation) await api('/profiles/' + current.profile + '/operations/' + current.operation.id + '/cancel', { method: 'POST' });
 });
 
-for (const name of ['chat', 'journal', 'jobs']) handle('show-' + name, 'click', () => openPanel(name));
+for (const name of ['chat', 'journal', 'jobs', 'vault']) handle('show-' + name, 'click', () => openPanel(name));
 handle('journal-note', 'submit', async e => {
   if (!profile) return;
   const fields = Object.fromEntries(new FormData(e.target));
@@ -223,5 +234,42 @@ handle('job-form', 'submit', async e => {
   if (!profile) return;
   const { kind, expression, zone, enabled } = e.target.elements;
   await api(path() + '/jobs', post({ kind: kind.value, expression: expression.value, zone: zone.value, paused: !enabled.checked }));
+  await refreshPanel();
+});
+
+function resetVault() {
+  vaultVersion = null;
+  const form = el('vault-form');
+  form.reset();
+  form.elements.notePath.readOnly = false;
+}
+
+handle('vault-new', 'click', () => {
+  resetVault();
+  el('vault-form').elements.notePath.focus();
+});
+handle('vault-open', 'click', async () => {
+  const selected = profile;
+  const address = el('vault-notes').value;
+  if (!selected || !address) return;
+  const result = await api('/profiles/' + selected + '/vault?path=' + encodeURIComponent(address));
+  if (profile !== selected) return;
+  vaultVersion = result.version;
+  const form = el('vault-form');
+  form.elements.notePath.value = address;
+  form.elements.notePath.readOnly = true;
+  form.elements.content.value = result.content;
+});
+handle('vault-form', 'submit', async e => {
+  const selected = profile;
+  if (!selected) return;
+  const { notePath, content } = e.target.elements;
+  const result = await api('/profiles/' + selected + '/vault?path=' + encodeURIComponent(notePath.value), {
+    method: 'PUT', body: JSON.stringify({ content: content.value, version: vaultVersion }),
+  });
+  if (profile !== selected) return;
+  vaultVersion = result.version;
+  notePath.readOnly = true;
+  say('Vault note saved.');
   await refreshPanel();
 });

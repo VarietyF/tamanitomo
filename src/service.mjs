@@ -12,7 +12,7 @@ const assets = new Map([
 
 const terminal = new Set(['completed', 'cancelled', 'failed', 'interrupted']);
 
-async function body(req) {
+async function body(req, limit = 65536) {
   if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
     throw new Rejected(415, 'Use an application/json request.');
   }
@@ -20,7 +20,7 @@ async function body(req) {
   const parts = [];
   for await (const part of req) {
     bytes += part.length;
-    if (bytes > 65536) throw new Rejected(413, 'Request is too large.');
+    if (bytes > limit) throw new Rejected(413, 'Request is too large.');
     parts.push(part);
   }
   try {
@@ -42,7 +42,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, token, log = console }) {
   const operations = new Map();
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
@@ -139,6 +139,13 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     if (parts.length === 2) {
       if (req.method === 'GET') return json(res, 200, store.profiles());
       if (req.method === 'POST') return json(res, 201, store.addProfile(await body(req)));
+    }
+    if (vault && section === 'vault' && parts.length === 4 && req.method === 'GET') {
+      const notePath = url.searchParams.get('path');
+      return json(res, 200, notePath === null ? await vault.list(profile) : await vault.read(profile, notePath));
+    }
+    if (vault && section === 'vault' && parts.length === 4 && req.method === 'PUT') {
+      return json(res, 200, await vault.write(profile, url.searchParams.get('path'), await body(req, 7 * 1024 * 1024)));
     }
     if (journal && section === 'journal' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, journal.list(profile, url.searchParams.get('day')));

@@ -3,7 +3,7 @@
 A standalone companion workspace for fresh profiles, built on the Pi SDK. The rewrite
 branch currently contains the local workspace, authenticated profile and conversation
 creation, streamed chat, a persistent transcript and typed commitment and recall actions. It also has fact review,
-a durable scheduler, journal and policy-checked outbound queue with a Telegram delivery adapter.
+a durable scheduler, journal, plain Markdown vault, and policy-checked outbound queue with a Telegram delivery adapter.
 
 ## Run locally
 

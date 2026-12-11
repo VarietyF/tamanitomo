@@ -27,6 +27,7 @@
           <button type="button" id="show-chat">Chat</button>
           <button type="button" id="show-journal">Journal</button>
           <button type="button" id="show-jobs">Jobs</button>
+          <button type="button" id="show-vault">Vault</button>
         </nav>
       </section>
     </aside>
@@ -55,6 +56,17 @@
         <label>Timezone<input name="zone" value="UTC" required></label>
         <label class="inline"><input name="enabled" type="checkbox"> Run automatically</label>
         <button>Save schedule</button>
+      </form>
+    </section>
+    <section id="vault-panel" aria-label="Vault" hidden>
+      <h2>Vault</h2>
+      <label>Notes<select id="vault-notes"></select></label>
+      <button type="button" id="vault-open">Open note</button>
+      <button type="button" id="vault-new">New note</button>
+      <form id="vault-form">
+        <label>Path<input name="notePath" placeholder="Journal/Today.md" required></label>
+        <label>Markdown<textarea name="content"></textarea></label>
+        <button>Save note</button>
       </form>
     </section>
   </main>

@@ -113,10 +113,20 @@
     "R10": {
       "status": "in_progress",
       "verified": [
-        "workspace browser pages for chat, notebook and edit/pause of implemented schedules"
+        "workspace browser pages for chat, notebook and edit/pause of implemented schedules",
+        "browser vault list, read and save"
       ],
       "remaining": [
         "browser automation and full admin, life, memory, media, onboarding and settings coverage"
+      ]
+    },
+    "R08": {
+      "status": "in_progress",
+      "verified": [
+        "profile-owned plain Markdown vault with path checks and versioned writes"
+      ],
+      "remaining": [
+        "vault Git maintenance, search and backlinks, share policy, senses, relationship, viewing and devices"
       ]
     }
   }
