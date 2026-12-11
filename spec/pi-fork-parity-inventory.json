@@ -1,0 +1,3335 @@
+{
+  "schemaVersion": 1,
+  "baseline": {
+    "tamanitomo": "7460814b2efac6cc32eaa2ef9e4de11e22a31534",
+    "hermes": "bddd22be7c2e5f7630c3d90507e6e7280ff092e3"
+  },
+  "purpose": "Static discovery seed. Baseline identifiers describe upstream evidence and do not prescribe names or implementation in the fork.",
+  "completionRule": "R00 expands discovery into scenario-level contracts across each enabled and exposed surface. Validate source and capability reachability before assigning applicability. R12 requires evidence for each applicable scenario and a cited disposition for every seed.",
+  "coveragePending": [
+    "FastAPI routes mounted outside these declarations and method expansions",
+    "capability routes not listed in the pinned API capability constant",
+    "dynamic gateway and plugin registries, dashboard operations and tools",
+    "actual provider catalog, OAuth flow and media engine matrix",
+    "settings defaults and update/backup/install behavior",
+    "behavioral fixtures and device checks"
+  ],
+  "tamanitomoRoutes": [
+    {
+      "id": "http:GET:/api/backup/status",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/backup/status",
+      "source": "kit/app/backups.py:42",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/backup/export",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/backup/export",
+      "source": "kit/app/backups.py:51",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/backup/preview",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/backup/preview",
+      "source": "kit/app/backups.py:88",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/backup/restore",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/backup/restore",
+      "source": "kit/app/backups.py:126",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/media/preferences",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/media/preferences",
+      "source": "kit/app/content.py:572",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/media/preferences",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/media/preferences",
+      "source": "kit/app/content.py:576",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/content/rating",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/content/rating",
+      "source": "kit/app/content.py:586",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/content/delete",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/content/delete",
+      "source": "kit/app/content.py:658",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/content",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/content",
+      "source": "kit/app/content.py:682",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/content/detail",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/content/detail",
+      "source": "kit/app/content.py:695",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/journals",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/journals",
+      "source": "kit/app/content.py:699",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/journals/{ident}",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/journals/{ident}",
+      "source": "kit/app/content.py:705",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/content/album",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/content/album",
+      "source": "kit/app/content.py:709",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/content/batch-album",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/content/batch-album",
+      "source": "kit/app/content.py:733",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/content/batch-delete",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/content/batch-delete",
+      "source": "kit/app/content.py:765",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/content/text",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/content/text",
+      "source": "kit/app/content.py:806",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/content/file",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/content/file",
+      "source": "kit/app/content.py:817",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/dashboard/start",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/dashboard/start",
+      "source": "kit/app/dashboard.py:110",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET+HEAD+POST+PUT+PATCH+DELETE+OPTIONS:/api/hermes/{installation}/{path:path}",
+      "methods": [
+        "GET",
+        "HEAD",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "OPTIONS"
+      ],
+      "path": "/api/hermes/{installation}/{path:path}",
+      "source": "kit/app/dashboard.py:144",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:WEBSOCKET:/api/hermes/{installation}/{path:path}",
+      "methods": [
+        "WEBSOCKET"
+      ],
+      "path": "/api/hermes/{installation}/{path:path}",
+      "source": "kit/app/dashboard.py:219",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/instance",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/instance",
+      "source": "kit/app/hosted.py:44",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/images",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/images",
+      "source": "kit/app/images.py:29",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/images",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/images",
+      "source": "kit/app/images.py:81",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/images/template",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/images/template",
+      "source": "kit/app/images.py:89",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/images/companion-parts",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/images/companion-parts",
+      "source": "kit/app/images.py:98",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/images/prompt",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/images/prompt",
+      "source": "kit/app/images.py:114",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/images/generate",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/images/generate",
+      "source": "kit/app/images.py:141",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/images/file",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/images/file",
+      "source": "kit/app/images.py:169",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/images/modular-template",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/images/modular-template",
+      "source": "kit/app/images.py:190",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/images/img2img",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/images/img2img",
+      "source": "kit/app/images.py:196",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/images/import",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/images/import",
+      "source": "kit/app/images.py:208",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/images/import/original",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/images/import/original",
+      "source": "kit/app/images.py:221",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/images/resource-terms",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/images/resource-terms",
+      "source": "kit/app/images.py:504",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/images/fetch-resource",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/images/fetch-resource",
+      "source": "kit/app/images.py:528",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/images/import-url",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/images/import-url",
+      "source": "kit/app/images.py:557",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/images/model-families",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/images/model-families",
+      "source": "kit/app/images.py:566",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/images/interactive-workflow",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/images/interactive-workflow",
+      "source": "kit/app/images.py:685",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/images/recommendations",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/images/recommendations",
+      "source": "kit/app/images.py:730",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/images/check",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/images/check",
+      "source": "kit/app/images.py:736",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/images/install",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/images/install",
+      "source": "kit/app/images.py:762",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/images/start",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/images/start",
+      "source": "kit/app/images.py:826",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/journal/archive",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/journal/archive",
+      "source": "kit/app/journal_archive.py:417",
+      "owner": "R03",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/journal/archive/{day}",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/journal/archive/{day}",
+      "source": "kit/app/journal_archive.py:421",
+      "owner": "R03",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/local-models",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/local-models",
+      "source": "kit/app/local_models.py:1155",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/local-models/server/control",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/local-models/server/control",
+      "source": "kit/app/local_models.py:1159",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/local-models/server/switch",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/local-models/server/switch",
+      "source": "kit/app/local_models.py:1167",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/local-models/install",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/local-models/install",
+      "source": "kit/app/local_models.py:1177",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/local-models/start",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/local-models/start",
+      "source": "kit/app/local_models.py:1181",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/local-models/pull",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/local-models/pull",
+      "source": "kit/app/local_models.py:1185",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/local-models/download-gguf",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/local-models/download-gguf",
+      "source": "kit/app/local_models.py:1191",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/local-models/assign",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/local-models/assign",
+      "source": "kit/app/local_models.py:1198",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/terminal",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/terminal",
+      "source": "kit/app/manage.py:596",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/terminal/{ident}",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/terminal/{ident}",
+      "source": "kit/app/manage.py:603",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/terminal/{ident}/input",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/terminal/{ident}/input",
+      "source": "kit/app/manage.py:608",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/terminal/{ident}/close",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/terminal/{ident}/close",
+      "source": "kit/app/manage.py:614",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/installations",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/installations",
+      "source": "kit/app/manage.py:626",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/installations/link",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/installations/link",
+      "source": "kit/app/manage.py:634",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/install",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/install",
+      "source": "kit/app/manage.py:663",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/operations/{ident}",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/operations/{ident}",
+      "source": "kit/app/manage.py:667",
+      "owner": "R02",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/chat/{ident}/interrupt",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/chat/{ident}/interrupt",
+      "source": "kit/app/manage.py:679",
+      "owner": "R02",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/profiles",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/profiles",
+      "source": "kit/app/manage.py:687",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/profile/display-name",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/profile/display-name",
+      "source": "kit/app/manage.py:741",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/appearance",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/appearance",
+      "source": "kit/app/manage.py:772",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/appearance",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/appearance",
+      "source": "kit/app/manage.py:787",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/catalog",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/catalog",
+      "source": "kit/app/manage.py:835",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/onboarding/schedule",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/onboarding/schedule",
+      "source": "kit/app/manage.py:865",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/onboarding/attempt/{ident}/discard",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/onboarding/attempt/{ident}/discard",
+      "source": "kit/app/manage.py:996",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/onboarding/attempt/{ident}",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/onboarding/attempt/{ident}",
+      "source": "kit/app/manage.py:1075",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/profiles",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/profiles",
+      "source": "kit/app/manage.py:1137",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/adopt",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/adopt",
+      "source": "kit/app/manage.py:1205",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/profile/archive",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/profile/archive",
+      "source": "kit/app/manage.py:1257",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/profile/restore",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/profile/restore",
+      "source": "kit/app/manage.py:1289",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/profile/purge",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/profile/purge",
+      "source": "kit/app/manage.py:1317",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/onboarding/environment",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/onboarding/environment",
+      "source": "kit/app/manage.py:1336",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/onboarding/local-setup",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/onboarding/local-setup",
+      "source": "kit/app/manage.py:1449",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/onboarding/telegram",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/onboarding/telegram",
+      "source": "kit/app/manage.py:1564",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/onboarding/inference",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/onboarding/inference",
+      "source": "kit/app/manage.py:1604",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/onboarding/oauth/start",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/onboarding/oauth/start",
+      "source": "kit/app/manage.py:1672",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/onboarding/oauth/poll/{ident}",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/onboarding/oauth/poll/{ident}",
+      "source": "kit/app/manage.py:1866",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/onboarding/oauth/cancel/{ident}",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/onboarding/oauth/cancel/{ident}",
+      "source": "kit/app/manage.py:1882",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/environment",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/environment",
+      "source": "kit/app/manage.py:1898",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/voice",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/voice",
+      "source": "kit/app/manage.py:1922",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/voice",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/voice",
+      "source": "kit/app/manage.py:1939",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/voice/inherit",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/voice/inherit",
+      "source": "kit/app/manage.py:1977",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/voice/install",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/voice/install",
+      "source": "kit/app/manage.py:2034",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/voice/reference",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/voice/reference",
+      "source": "kit/app/manage.py:2079",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/voice/preview",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/voice/preview",
+      "source": "kit/app/manage.py:2134",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/voice/preview-audio",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/voice/preview-audio",
+      "source": "kit/app/manage.py:2197",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/config",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/config",
+      "source": "kit/app/manage.py:2213",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/config",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/config",
+      "source": "kit/app/manage.py:2218",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/inference/presets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/inference/presets",
+      "source": "kit/app/manage.py:2241",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/inference/apply-preset",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/inference/apply-preset",
+      "source": "kit/app/manage.py:2255",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/providers",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/providers",
+      "source": "kit/app/manage.py:2274",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/models/catalog",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/models/catalog",
+      "source": "kit/app/manage.py:2297",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/models/providers",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/models/providers",
+      "source": "kit/app/manage.py:2371",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/environment",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/environment",
+      "source": "kit/app/manage.py:2499",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/credentials",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/credentials",
+      "source": "kit/app/manage.py:2578",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/models/probe",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/models/probe",
+      "source": "kit/app/manage.py:2611",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/jobs/apply-models",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/jobs/apply-models",
+      "source": "kit/app/manage.py:2697",
+      "owner": "R05",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/jobs",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/jobs",
+      "source": "kit/app/manage.py:2707",
+      "owner": "R05",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/jobs/{ident}/{action}",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/jobs/{ident}/{action}",
+      "source": "kit/app/manage.py:2922",
+      "owner": "R05",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/jobs/routing",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/jobs/routing",
+      "source": "kit/app/manage.py:2987",
+      "owner": "R05",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/models/use-everywhere",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/models/use-everywhere",
+      "source": "kit/app/manage.py:3043",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/models/codex-preset",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/models/codex-preset",
+      "source": "kit/app/manage.py:3139",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/models/chain",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/models/chain",
+      "source": "kit/app/manage.py:3145",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/models/chain",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/models/chain",
+      "source": "kit/app/manage.py:3207",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/models/plan",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/models/plan",
+      "source": "kit/app/manage.py:3314",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/models/plan",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/models/plan",
+      "source": "kit/app/manage.py:3443",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/jobs/history",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/jobs/history",
+      "source": "kit/app/manage.py:3642",
+      "owner": "R05",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/maintenance/{action}",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/maintenance/{action}",
+      "source": "kit/app/manage.py:3651",
+      "owner": "R05",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/gateway",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/gateway",
+      "source": "kit/app/manage.py:3680",
+      "owner": "R06",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/gateway/{action}",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/gateway/{action}",
+      "source": "kit/app/manage.py:3687",
+      "owner": "R06",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/sessions",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions",
+      "source": "kit/app/manage.py:3751",
+      "owner": "R02",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/sessions/{ident}",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{ident}",
+      "source": "kit/app/manage.py:3792",
+      "owner": "R02",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/feed",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/feed",
+      "source": "kit/app/manage.py:3802",
+      "owner": "R03",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/feed/sync",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/feed/sync",
+      "source": "kit/app/manage.py:3814",
+      "owner": "R03",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/feed/search",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/feed/search",
+      "source": "kit/app/manage.py:3821",
+      "owner": "R03",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/feed/context/{ident}",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/feed/context/{ident}",
+      "source": "kit/app/manage.py:3831",
+      "owner": "R03",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/activity",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/activity",
+      "source": "kit/app/manage.py:3837",
+      "owner": "R05",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/chat",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/chat",
+      "source": "kit/app/manage.py:3878",
+      "owner": "R02",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/hooks",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/hooks",
+      "source": "kit/app/manage.py:3989",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/hooks/approve",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/hooks/approve",
+      "source": "kit/app/manage.py:4002",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/vault",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/vault",
+      "source": "kit/app/manage.py:4034",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/vault/file",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/vault/file",
+      "source": "kit/app/manage.py:4040",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/vault/search",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/vault/search",
+      "source": "kit/app/manage.py:4046",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/vault/links/health",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/vault/links/health",
+      "source": "kit/app/manage.py:4052",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/vault/links/backlinks",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/vault/links/backlinks",
+      "source": "kit/app/manage.py:4058",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/vault/links/resolve",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/vault/links/resolve",
+      "source": "kit/app/manage.py:4070",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/vault/links/embed-note",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/vault/links/embed-note",
+      "source": "kit/app/manage.py:4088",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/vault/links/embed-image",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/vault/links/embed-image",
+      "source": "kit/app/manage.py:4118",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/vault/trash",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/vault/trash",
+      "source": "kit/app/manage.py:4155",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/vault/trash",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/vault/trash",
+      "source": "kit/app/manage.py:4164",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/vault/restore",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/vault/restore",
+      "source": "kit/app/manage.py:4170",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/vault/download",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/vault/download",
+      "source": "kit/app/manage.py:4179",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/vault/export",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/vault/export",
+      "source": "kit/app/manage.py:4191",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:PUT:/api/vault/file",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/vault/file",
+      "source": "kit/app/manage.py:4223",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/vault/mkdir",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/vault/mkdir",
+      "source": "kit/app/manage.py:4237",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/vault/duplicate",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/vault/duplicate",
+      "source": "kit/app/manage.py:4246",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/vault/move",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/vault/move",
+      "source": "kit/app/manage.py:4255",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/feelings",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/feelings",
+      "source": "kit/app/manage.py:4277",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:PUT:/api/feelings/settings",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/feelings/settings",
+      "source": "kit/app/manage.py:4299",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/feelings/absences",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/feelings/absences",
+      "source": "kit/app/manage.py:4312",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/feelings/absences",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/feelings/absences",
+      "source": "kit/app/manage.py:4318",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/feelings/experiences",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/feelings/experiences",
+      "source": "kit/app/manage.py:4327",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/feelings/experiences",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/feelings/experiences",
+      "source": "kit/app/manage.py:4354",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/relationship",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/relationship",
+      "source": "kit/app/manage.py:4363",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/relationship",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/relationship",
+      "source": "kit/app/manage.py:4419",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/relationship/{ident}/retire",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/relationship/{ident}/retire",
+      "source": "kit/app/manage.py:4425",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/profile/editor",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/profile/editor",
+      "source": "kit/app/profile_editor.py:156",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/profile/editor",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/profile/editor",
+      "source": "kit/app/profile_editor.py:160",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/voice-chat/settings",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/voice-chat/settings",
+      "source": "kit/app/realtime_speech.py:136",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/voice-chat/settings",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/voice-chat/settings",
+      "source": "kit/app/realtime_speech.py:142",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/voice-chat/stream",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/voice-chat/stream",
+      "source": "kit/app/realtime_speech.py:156",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/relationship/review",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/relationship/review",
+      "source": "kit/app/relationship_review.py:7",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/relationship/review",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/relationship/review",
+      "source": "kit/app/relationship_review.py:13",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/media/scanner",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/media/scanner",
+      "source": "kit/app/scanner.py:121",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/media/scanner/install",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/media/scanner/install",
+      "source": "kit/app/scanner.py:125",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/media/scanner/use",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/media/scanner/use",
+      "source": "kit/app/scanner.py:135",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/overview",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/overview",
+      "source": "kit/app/server.py:325",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/closeness/seen",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/closeness/seen",
+      "source": "kit/app/server.py:418",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/albums",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/albums",
+      "source": "kit/app/server.py:428",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/timeline",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/timeline",
+      "source": "kit/app/server.py:434",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/schedule",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/schedule",
+      "source": "kit/app/server.py:496",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/life",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/life",
+      "source": "kit/app/server.py:523",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/media/timeline/{name}",
+      "methods": [
+        "GET"
+      ],
+      "path": "/media/timeline/{name}",
+      "source": "kit/app/server.py:539",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/timeline/{capture}/keep",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/timeline/{capture}/keep",
+      "source": "kit/app/server.py:571",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/timeline/{capture}/rerender",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/timeline/{capture}/rerender",
+      "source": "kit/app/server.py:581",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/timeline/{capture}/select-variant",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/timeline/{capture}/select-variant",
+      "source": "kit/app/server.py:666",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/closet",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/closet",
+      "source": "kit/app/server.py:686",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/ledgers",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/ledgers",
+      "source": "kit/app/server.py:759",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/facts/{fact_id}/forget",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/facts/{fact_id}/forget",
+      "source": "kit/app/server.py:795",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/facts/held",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/facts/held",
+      "source": "kit/app/server.py:816",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/facts/held/{held_id}/decide",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/facts/held/{held_id}/decide",
+      "source": "kit/app/server.py:842",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/settings",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/settings",
+      "source": "kit/app/server.py:880",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/settings",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/settings",
+      "source": "kit/app/server.py:997",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/realism/test-bridge",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/realism/test-bridge",
+      "source": "kit/app/server.py:1236",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/story",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/story",
+      "source": "kit/app/server.py:1255",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/story/{ident}",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/story/{ident}",
+      "source": "kit/app/server.py:1262",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/realism/story",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/realism/story",
+      "source": "kit/app/server.py:1272",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/viewing/check",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/viewing/check",
+      "source": "kit/app/server.py:1286",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/auth/pin",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/auth/pin",
+      "source": "kit/app/server.py:1296",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/network",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/network",
+      "source": "kit/app/server.py:1337",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/missions",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/missions",
+      "source": "kit/app/server.py:1373",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/missions",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/missions",
+      "source": "kit/app/server.py:1380",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/missions/{mission}/drop",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/missions/{mission}/drop",
+      "source": "kit/app/server.py:1391",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/calendar.ics",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/calendar.ics",
+      "source": "kit/app/server.py:1401",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/documents",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/documents",
+      "source": "kit/app/server.py:1459",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/soul-document",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/soul-document",
+      "source": "kit/app/server.py:1463",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/soul-document",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/soul-document",
+      "source": "kit/app/server.py:1475",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/identity-repair",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/identity-repair",
+      "source": "kit/app/server.py:1500",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/identity",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/identity",
+      "source": "kit/app/server.py:1547",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/identity-lock",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/identity-lock",
+      "source": "kit/app/server.py:1623",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/identity/{section}",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/identity/{section}",
+      "source": "kit/app/server.py:1635",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/portrait",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/portrait",
+      "source": "kit/app/server.py:1663",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/media/portrait",
+      "methods": [
+        "GET"
+      ],
+      "path": "/media/portrait",
+      "source": "kit/app/server.py:1683",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/portrait",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/portrait",
+      "source": "kit/app/server.py:1706",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/portrait/from-content",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/portrait/from-content",
+      "source": "kit/app/server.py:1735",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:DELETE:/api/portrait",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/portrait",
+      "source": "kit/app/server.py:1754",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/portrait/describe",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/portrait/describe",
+      "source": "kit/app/server.py:1765",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/image-identity",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/image-identity",
+      "source": "kit/app/server.py:1784",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/image-identity",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/image-identity",
+      "source": "kit/app/server.py:1791",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/image-identity/propose",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/image-identity/propose",
+      "source": "kit/app/server.py:1811",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/health",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/health",
+      "source": "kit/app/server.py:1829",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/cost",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/cost",
+      "source": "kit/app/server.py:1846",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/",
+      "methods": [
+        "GET"
+      ],
+      "path": "/",
+      "source": "kit/app/server.py:1910",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/viewing/sessions",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/viewing/sessions",
+      "source": "kit/app/shared_sessions.py:8",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/viewing/sessions",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/viewing/sessions",
+      "source": "kit/app/shared_sessions.py:12",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/viewing/sessions/{ident}/{action}",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/viewing/sessions/{ident}/{action}",
+      "source": "kit/app/shared_sessions.py:29",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/music/suggestions",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/music/suggestions",
+      "source": "kit/app/shared_sessions.py:57",
+      "owner": "R08",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/updates",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/updates",
+      "source": "kit/app/updates.py:572",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/updates/check",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/updates/check",
+      "source": "kit/app/updates.py:589",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/updates/apply",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/updates/apply",
+      "source": "kit/app/updates.py:598",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/updates/stage",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/updates/stage",
+      "source": "kit/app/updates.py:615",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/voice-chat/transcribe",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/voice-chat/transcribe",
+      "source": "kit/app/voice_chat.py:66",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/voice-chat/speak",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/voice-chat/speak",
+      "source": "kit/app/voice_chat.py:112",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/voice-chat/audio",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/voice-chat/audio",
+      "source": "kit/app/voice_chat.py:151",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/workflows",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/workflows",
+      "source": "kit/app/workflows.py:362",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:GET:/api/workflows/library",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/workflows/library",
+      "source": "kit/app/workflows.py:375",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/workflows/settings",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/workflows/settings",
+      "source": "kit/app/workflows.py:381",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/workflows/inspect",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/workflows/inspect",
+      "source": "kit/app/workflows.py:386",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/workflows/download",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/workflows/download",
+      "source": "kit/app/workflows.py:391",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "http:POST:/api/workflows/build",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/workflows/build",
+      "source": "kit/app/workflows.py:401",
+      "owner": "R07",
+      "status": "unverified"
+    }
+  ],
+  "tamanitomoJobs": [
+    {
+      "id": "job:pulse",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "pulse",
+      "expr": "*/15 * * * *",
+      "tier": "loops",
+      "types": [
+        "companion",
+        "colleague"
+      ],
+      "toolsets": [
+        "file",
+        "terminal"
+      ],
+      "monitor": true,
+      "preread": true,
+      "continuity": true
+    },
+    {
+      "id": "job:autonomy",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "autonomy",
+      "expr": "12,42 * * * *",
+      "tier": "loops",
+      "types": [
+        "companion",
+        "colleague"
+      ],
+      "toolsets": [
+        "file",
+        "terminal",
+        "session_search"
+      ],
+      "monitor": true,
+      "preread": true,
+      "continuity": true
+    },
+    {
+      "id": "job:daily",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "daily",
+      "expr": "0 4 * * *",
+      "tier": "reflection",
+      "types": [
+        "companion",
+        "colleague"
+      ],
+      "toolsets": [
+        "file",
+        "terminal",
+        "session_search"
+      ]
+    },
+    {
+      "id": "job:weekly",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "weekly",
+      "expr": "0 22 * * 0",
+      "tier": "reflection",
+      "types": [
+        "companion",
+        "colleague"
+      ],
+      "toolsets": [
+        "file",
+        "terminal",
+        "session_search"
+      ]
+    },
+    {
+      "id": "job:monthly",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "monthly",
+      "expr": "0 9 1 * *",
+      "tier": "reflection",
+      "types": [
+        "companion",
+        "colleague"
+      ],
+      "toolsets": [
+        "file",
+        "terminal"
+      ]
+    },
+    {
+      "id": "job:story",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "story",
+      "expr": "40 9 * * *",
+      "tier": "reflection",
+      "types": [
+        "companion"
+      ],
+      "toolsets": [
+        "file",
+        "terminal"
+      ],
+      "preread": true,
+      "preread_module": "companion_chapters"
+    },
+    {
+      "id": "job:hygiene",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "hygiene",
+      "expr": "30 21 * * 0",
+      "tier": "reflection",
+      "toolsets": [
+        "file",
+        "terminal"
+      ]
+    },
+    {
+      "id": "job:timeline",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "timeline",
+      "expr": "3-59/15 * * * *",
+      "types": [
+        "companion"
+      ],
+      "optional": "image_timeline",
+      "toolsets": [
+        "file",
+        "terminal",
+        "image_gen"
+      ],
+      "monitor": true,
+      "monitor_module": "companion_timeline",
+      "gate": true
+    },
+    {
+      "id": "job:timeline_cleanup",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "timeline_cleanup",
+      "expr": "8-59/15 * * * *",
+      "types": [
+        "companion"
+      ],
+      "optional": "timeline_cleanup",
+      "no_agent": true,
+      "script": {
+        "module": "companion_timeline",
+        "args": [
+          "prune"
+        ]
+      },
+      "toolsets": []
+    },
+    {
+      "id": "job:watch",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "watch",
+      "expr": "27 * * * *",
+      "no_agent": true,
+      "script": {
+        "module": "companion_watch",
+        "args": []
+      },
+      "toolsets": []
+    },
+    {
+      "id": "job:dispatch",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "dispatch",
+      "expr": "*/5 * * * *",
+      "no_agent": true,
+      "script": {
+        "module": "companion_dispatch",
+        "args": []
+      },
+      "toolsets": []
+    },
+    {
+      "id": "job:sensors",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "sensors",
+      "expr": "6-59/15 * * * *",
+      "types": [
+        "companion",
+        "colleague"
+      ],
+      "no_agent": true,
+      "script": {
+        "module": "companion_sensors",
+        "args": []
+      },
+      "toolsets": []
+    },
+    {
+      "id": "job:meters",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "meters",
+      "expr": "4-59/15 * * * *",
+      "types": [
+        "companion",
+        "colleague"
+      ],
+      "no_agent": true,
+      "script": {
+        "module": "companion_meters",
+        "args": [
+          "tick"
+        ]
+      },
+      "toolsets": []
+    },
+    {
+      "id": "job:wake",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "wake",
+      "expr": "{{WAKE_CRON}}",
+      "tier": "loops",
+      "types": [
+        "companion"
+      ],
+      "toolsets": [
+        "file",
+        "terminal"
+      ],
+      "monitor": true,
+      "monitor_module": "companion_sleep",
+      "preread": true,
+      "continuity": true
+    },
+    {
+      "id": "job:winddown",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "winddown",
+      "expr": "{{WINDDOWN_CRON}}",
+      "tier": "loops",
+      "types": [
+        "companion"
+      ],
+      "toolsets": [
+        "file",
+        "terminal"
+      ],
+      "preread": true,
+      "continuity": true
+    },
+    {
+      "id": "job:quiet",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "quiet",
+      "expr": "40 4 * * 1",
+      "types": [
+        "companion"
+      ],
+      "no_agent": true,
+      "script": {
+        "module": "companion_quiet",
+        "args": [
+          "--apply"
+        ]
+      },
+      "toolsets": []
+    },
+    {
+      "id": "job:vault",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "vault",
+      "expr": "14,29,44,59 * * * *",
+      "no_agent": true,
+      "script": {
+        "module": "companion_vault",
+        "args": [
+          "commit"
+        ]
+      },
+      "toolsets": []
+    },
+    {
+      "id": "job:window",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "window",
+      "expr": "{{WINDOW_CRON}}",
+      "tier": "reflection",
+      "toolsets": [
+        "file",
+        "terminal",
+        "web"
+      ],
+      "preread": true,
+      "continuity": true
+    },
+    {
+      "id": "job:checkin",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "checkin",
+      "expr": "5-59/10 * * * *",
+      "tier": "loops",
+      "types": [
+        "companion",
+        "colleague"
+      ],
+      "toolsets": [
+        "file",
+        "terminal"
+      ],
+      "monitor": true,
+      "monitor_module": "companion_checkin",
+      "preread": true,
+      "preread_module": "companion_checkin"
+    },
+    {
+      "id": "job:rollover",
+      "owner": "R05",
+      "status": "unverified",
+      "key": "rollover",
+      "expr": "{{ROLLOVER_CRON}}",
+      "types": [
+        "companion",
+        "colleague"
+      ],
+      "no_agent": true,
+      "script": {
+        "module": "companion_rollover",
+        "args": []
+      },
+      "toolsets": []
+    }
+  ],
+  "tamanitomoCommands": [
+    {
+      "id": "cli:init",
+      "source": "kit/cli/main.py:47",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:add",
+      "source": "kit/cli/main.py:48",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:remove",
+      "source": "kit/cli/main.py:49",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:upgrade",
+      "source": "kit/cli/main.py:50",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:repair",
+      "source": "kit/cli/main.py:51",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:doctor",
+      "source": "kit/cli/main.py:52",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:catalog",
+      "source": "kit/cli/main.py:53",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:schedule",
+      "source": "kit/cli/main.py:54",
+      "owner": "R05",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:settings",
+      "source": "kit/cli/main.py:55",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:gateway",
+      "source": "kit/cli/main.py:56",
+      "owner": "R06",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:chat",
+      "source": "kit/cli/main.py:57",
+      "owner": "R02",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:timeline",
+      "source": "kit/cli/main.py:58",
+      "owner": "R07",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:models",
+      "source": "kit/cli/main.py:59",
+      "owner": "R04",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:status",
+      "source": "kit/cli/main.py:60",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:restore",
+      "source": "kit/cli/main.py:61",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:backup",
+      "source": "kit/cli/main.py:62",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:recover",
+      "source": "kit/cli/main.py:63",
+      "owner": "R09",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:identity",
+      "source": "kit/cli/main.py:64",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:app",
+      "source": "kit/cli/main.py:65",
+      "owner": "R10",
+      "status": "unverified"
+    },
+    {
+      "id": "cli:pin",
+      "source": "kit/cli/main.py:66",
+      "owner": "R10",
+      "status": "unverified"
+    }
+  ],
+  "pinnedHermesApiCapabilitySeeds": [
+    {
+      "id": "baseline-api:health",
+      "method": "GET",
+      "path": "/health",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:health_detailed",
+      "method": "GET",
+      "path": "/health/detailed",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:models",
+      "method": "GET",
+      "path": "/v1/models",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:model_options",
+      "method": "GET",
+      "path": "/api/model/options",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:chat_completions",
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:responses",
+      "method": "POST",
+      "path": "/v1/responses",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:runs",
+      "method": "POST",
+      "path": "/v1/runs",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:run_status",
+      "method": "GET",
+      "path": "/v1/runs/{run_id}",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:run_events",
+      "method": "GET",
+      "path": "/v1/runs/{run_id}/events",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:run_approval",
+      "method": "POST",
+      "path": "/v1/runs/{run_id}/approval",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:run_steer",
+      "method": "POST",
+      "path": "/v1/runs/{run_id}/steer",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:run_stop",
+      "method": "POST",
+      "path": "/v1/runs/{run_id}/stop",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:skills",
+      "method": "GET",
+      "path": "/v1/skills",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:toolsets",
+      "method": "GET",
+      "path": "/v1/toolsets",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:sessions",
+      "method": "GET",
+      "path": "/api/sessions",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:session_create",
+      "method": "POST",
+      "path": "/api/sessions",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:session",
+      "method": "GET",
+      "path": "/api/sessions/{session_id}",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:session_update",
+      "method": "PATCH",
+      "path": "/api/sessions/{session_id}",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:session_delete",
+      "method": "DELETE",
+      "path": "/api/sessions/{session_id}",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:session_messages",
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/messages",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:session_fork",
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/fork",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:session_chat",
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/chat",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:session_chat_stream",
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/chat/stream",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:session_model_lock",
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/model",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:browser_control_register",
+      "method": "POST",
+      "path": "/v1/browser-control/register",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:browser_control_ws",
+      "method": "GET",
+      "path": "/v1/browser-control/ws",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:artifact_upload",
+      "method": "POST",
+      "path": "/v1/artifacts/upload",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-api:artifact_download",
+      "method": "GET",
+      "path": "/v1/artifacts/download/{artifact_id}",
+      "owner": "R06",
+      "status": "pending-reachability"
+    }
+  ],
+  "pinnedHermesPlatformSeeds": [
+    {
+      "id": "baseline-platform:local",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:telegram",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:discord",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:whatsapp",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:whatsapp_cloud",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:slack",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:signal",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:mattermost",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:matrix",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:homeassistant",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:email",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:sms",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:dingtalk",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:api_server",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:webhook",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:msgraph_webhook",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:feishu",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:wecom",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:wecom_callback",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:weixin",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:bluebubbles",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:qqbot",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:yuanbao",
+      "owner": "R06",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-platform:relay",
+      "owner": "R06",
+      "status": "pending-reachability"
+    }
+  ],
+  "pinnedHermesToolsetSeeds": [
+    {
+      "id": "baseline-toolset:web",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:search",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:x_search",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:vision",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:video",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:image_gen",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:video_gen",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:computer_use",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:terminal",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:skills",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:browser",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:cronjob",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:file",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:tts",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:todo",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:memory",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:context_engine",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:session_search",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:connections",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:project",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:bot_room",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:desktop_ui",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:setup",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:clarify",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:code_execution",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:delegation",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:homeassistant",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:kanban",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:discord",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:discord_admin",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:yuanbao",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:feishu_doc",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:feishu_drive",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:spotify",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:debugging",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:safe",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:coding",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-acp",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-api-server",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-cli",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-cron",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-telegram",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-discord",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-whatsapp",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-slack",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-signal",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-bluebubbles",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-homeassistant",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-email",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-mattermost",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-matrix",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-dingtalk",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-feishu",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-weixin",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-qqbot",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-wecom",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-wecom-callback",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-yuanbao",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-sms",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-webhook",
+      "owner": "R11",
+      "status": "pending-reachability"
+    },
+    {
+      "id": "baseline-toolset:hermes-gateway",
+      "owner": "R11",
+      "status": "pending-reachability"
+    }
+  ]
+}

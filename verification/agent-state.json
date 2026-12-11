@@ -1,0 +1,25 @@
+{
+  "baseline": "7460814b2efac6cc32eaa2ef9e4de11e22a31534",
+  "fork": "https://github.com/VarietyF/tamanitomo",
+  "branch": "pi-rewrite",
+  "selectedRuntime": "Pi 1.9.0",
+  "acceptance": "in_progress",
+  "tickets": {
+    "R00": {
+      "status": "in_progress",
+      "verified": ["fork parent", "pinned source inventory", "50 paired loopback turns", "Pi post-tool fallback", "DSH typed plugin and restart"],
+      "proof": ["verification/evidence/R00/runtime-comparison.json", "verification/evidence/R00/runtime-probes.txt"],
+      "remaining": ["resolve reachable parity rows and capture behavioral baseline", "matched production and device qualification"]
+    },
+    "R01": {
+      "status": "in_progress",
+      "verified": ["fresh durable SQLite store", "profile isolation in service operations", "one runtime in production dependencies"],
+      "remaining": ["portable distribution and account identity matrix", "complete domain operations and backup contract"]
+    },
+    "R02": {
+      "status": "in_progress",
+      "verified": ["streamed browser API with durable event IDs", "reopen history on service restart", "idempotent submission and typed action receipt"],
+      "remaining": ["full browser reconnect parity", "terminal client", "profile-scoped attachments and multimodal"]
+    }
+  }
+}

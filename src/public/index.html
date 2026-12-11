@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tamanitomo</title>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header><h1>Tamanitomo</h1><p>Companion workspace</p></header>
+  <main>
+    <aside aria-label="Companions">
+      <form id="access"><label>Access token<input id="token" type="password" required></label><button>Connect</button></form>
+      <section id="workspace" hidden>
+        <label>Companion<select id="profiles"></select></label>
+        <form id="profile">
+          <h2>Create a companion</h2>
+          <label>Companion name<input name="name" maxlength="80" required></label>
+          <label>Your name<input name="owner" maxlength="80" required></label>
+          <label>Persona<textarea name="persona" maxlength="3000" required></textarea></label>
+          <button>Create companion</button>
+        </form>
+        <label>Conversation<select id="conversations"></select></label>
+        <button id="new" type="button">New conversation</button>
+      </section>
+    </aside>
+    <section aria-label="Chat">
+      <h2>Conversation</h2>
+      <div id="messages" role="log" aria-live="polite"></div>
+      <form id="chat" hidden>
+        <label>Your message<textarea name="text" maxlength="12000" required></textarea></label>
+        <button id="send">Send</button><button type="button" id="cancel" disabled>Interrupt</button>
+      </form>
+      <p id="status" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>

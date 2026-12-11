@@ -1,0 +1,167 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { timingSafeEqual } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Rejected } from './store.mjs';
+
+const assets = new Map([
+  ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/app.css', ['app.css', 'text/css; charset=utf-8']],
+]);
+
+const terminal = new Set(['completed', 'cancelled', 'failed', 'interrupted']);
+
+async function body(req) {
+  if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
+    throw new Rejected(415, 'Use an application/json request.');
+  }
+  let bytes = 0;
+  const parts = [];
+  for await (const part of req) {
+    bytes += part.length;
+    if (bytes > 65536) throw new Rejected(413, 'Request is too large.');
+    parts.push(part);
+  }
+  try {
+    const data = JSON.parse(Buffer.concat(parts));
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data;
+  } catch {
+    // All invalid JSON bodies produce the same public error.
+  }
+  throw new Rejected(400, 'Expected a JSON object.');
+}
+
+function json(res, status, content) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(content));
+}
+
+function sameToken(expected, candidate) {
+  const given = Buffer.from(candidate);
+  return expected.length === given.length && timingSafeEqual(expected, given);
+}
+
+export function createService({ store, runtime, token, log = console }) {
+  const operations = new Map();
+  const expected = Buffer.from(token);
+  if (!expected.length) throw new Error('An access token is required.');
+  store.recover();
+
+  function start(id) {
+    const controller = new AbortController();
+    const done = (async () => {
+      if (!store.claim(id)) return;
+      try {
+        const reply = await runtime.run({
+          id, signal: controller.signal,
+          emit: (kind, data) => {
+            if (!controller.signal.aborted) store.appendEvent(id, kind, data);
+          },
+        });
+        store.finish(id, controller.signal.aborted ? 'cancelled' : 'completed', { reply });
+      } catch {
+        if (controller.signal.aborted) store.finish(id, 'cancelled');
+        else {
+          log.error('A companion turn failed', { operation: id });
+          store.finish(id, 'failed', { error: 'The model turn failed. Check the configured provider and model.' });
+        }
+      }
+    })();
+    operations.set(id, { controller, done });
+    void done.catch(() => log.error('Could not settle an operation', { operation: id })).finally(() => operations.delete(id));
+  }
+
+  async function stream(req, res, profile, id, url) {
+    store.operation(profile, id);
+    const cursor = req.headers['last-event-id'] || url.searchParams.get('after') || '0';
+    if (!/^\d{1,15}$/.test(cursor)) throw new Rejected(400, 'Invalid event cursor.');
+    let after = Number(cursor);
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no',
+    });
+    res.flushHeaders();
+    while (!res.destroyed) {
+      const events = store.events(profile, id, after);
+      for (const event of events) {
+        after = event.seq;
+        res.write(`id: ${event.seq}\nevent: ${event.kind}\ndata: ${event.data}\n\n`);
+      }
+      if (events.length === 200) continue;
+      if (terminal.has(store.operation(profile, id).state)) break;
+      await delay(35);
+    }
+    res.end();
+  }
+
+  async function dispatch(req, res) {
+    const url = new URL(req.url, 'http://localhost');
+    const parts = url.pathname.split('/').filter(Boolean);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'");
+    if (req.method === 'GET' && assets.has(url.pathname)) {
+      const [filename, mime] = assets.get(url.pathname);
+      const content = await readFile(new URL('./public/' + filename, import.meta.url));
+      res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store' });
+      res.end(content);
+      return;
+    }
+    if (!sameToken(expected, (req.headers.authorization ?? '').replace(/^Bearer /, ''))) {
+      throw new Rejected(401, 'Enter the server access token.');
+    }
+    const [api, resource, profile, section, id, action] = parts;
+    if (api !== 'api' || resource !== 'profiles' || parts.length > 6) throw new Rejected(404, 'Route not found.');
+    if (parts.length === 2) {
+      if (req.method === 'GET') return json(res, 200, store.profiles());
+      if (req.method === 'POST') return json(res, 201, store.addProfile(await body(req)));
+    }
+    if (section === 'commitments' && parts.length === 4 && req.method === 'GET') {
+      return json(res, 200, store.commitments(profile));
+    }
+    if (section === 'conversations' && parts.length === 4) {
+      if (req.method === 'GET') return json(res, 200, store.conversations(profile));
+      if (req.method === 'POST') return json(res, 201, store.addConversation(profile, await body(req)));
+    }
+    if (section === 'conversations' && action === 'messages' && req.method === 'GET') {
+      return json(res, 200, store.messages(profile, id));
+    }
+    if (section === 'conversations' && action === 'turns' && req.method === 'POST') {
+      const { operation, created } = store.accept(profile, id, await body(req));
+      if (created) start(operation.id);
+      return json(res, 202, operation);
+    }
+    if (section === 'operations' && action === 'events' && req.method === 'GET') {
+      return stream(req, res, profile, id, url);
+    }
+    if (section === 'operations' && !action && req.method === 'GET') {
+      return json(res, 200, store.operation(profile, id));
+    }
+    if (section === 'operations' && action === 'cancel' && req.method === 'POST') {
+      store.operation(profile, id);
+      operations.get(id)?.controller.abort();
+      return json(res, 202, store.operation(profile, id));
+    }
+    throw new Rejected(404, 'Route not found.');
+  }
+
+  const server = createServer((req, res) => {
+    void dispatch(req, res).catch(error => {
+      if (res.headersSent) { res.destroy(); return; }
+      if (error instanceof Rejected) json(res, error.status, { error: error.message });
+      else {
+        log.error('Request failed', { type: error?.name });
+        json(res, 500, { error: 'The service could not complete the request.' });
+      }
+    });
+  });
+  return {
+    server,
+    async stop() {
+      const closing = new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+      for (const { controller } of operations.values()) controller.abort();
+      await Promise.allSettled([...operations.values()].map(({ done }) => done));
+      await closing;
+    },
+  };
+}

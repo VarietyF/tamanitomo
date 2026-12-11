@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Store } from '../src/store.mjs';
+import { createService } from '../src/service.mjs';
+import { createPiRuntime } from '../src/pi-runtime.mjs';
+import { projectHistory } from '../src/context.mjs';
+
+const listen = async server => {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return 'http://127.0.0.1:' + server.address().port;
+};
+
+test('a fresh Pi companion streams, commits a typed tool, resumes from history and isolates profiles', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tamanitomo-app-'));
+  const db = join(dir, 'companion.sqlite');
+  const requests = [];
+  const provider = createServer(async (req, res) => {
+    const buffers = [];
+    for await (const chunk of req) buffers.push(chunk);
+    const input = JSON.parse(Buffer.concat(buffers));
+    requests.push(input);
+    const first = requests.length === 1;
+    const delta = first
+      ? { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-fixture', type: 'function',
+        function: { name: 'record_commitment', arguments: JSON.stringify({ summary: 'Water basil' }) } }] }
+      : { role: 'assistant', content: 'Fixture reply.' };
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    for (const [part, finish_reason] of [[delta, null], [{}, first ? 'tool_calls' : 'stop']]) {
+      res.write('data: ' + JSON.stringify({
+        id: 'reply', object: 'chat.completion.chunk', created: 1, model: input.model,
+        choices: [{ index: 0, delta: part, finish_reason }],
+      }) + '\n\n');
+    }
+    res.end('data: [DONE]\n\n');
+  });
+  const providerUrl = await listen(provider);
+  let service, store, origin;
+  async function boot() {
+    store = new Store(db);
+    const runtime = await createPiRuntime({ directory: dir, baseUrl: providerUrl + '/v1', model: 'fixture', store });
+    service = createService({ store, runtime, token: 'test-token', log: { error() {} } });
+    origin = await listen(service.server);
+  }
+  async function api(path, body, expected = 200) {
+    const response = await fetch(origin + '/api/profiles' + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    assert.equal(response.status, expected);
+    return response.headers.get('content-type').includes('event-stream') ? response.text() : response.json();
+  }
+  try {
+    await boot();
+    assert.equal((await fetch(origin + '/api/profiles')).status, 401);
+    const p = await api('', { name: 'Lark', owner: 'Sam', persona: 'You enjoy gardening.' }, 201);
+    const q = await api('', { name: 'Bramble', owner: 'Sam', persona: 'You enjoy reading.' }, 201);
+    const c = await api('/' + p.id + '/conversations', { place: 'Kitchen' }, 201);
+    const scope = '/' + p.id + '/conversations/' + c.id;
+    const request = { key: 'first', text: 'Record a commitment to water basil.' };
+    const turn = await api(scope + '/turns', request, 202);
+    const op = '/' + p.id + '/operations/' + turn.id;
+    const events = await api(op + '/events');
+    assert.match(events, /event: delta/);
+    assert.match(events, /event: completed/);
+    assert.equal((await api(scope + '/turns', request, 202)).id, turn.id);
+    await api(scope + '/turns', { ...request, text: 'Changed' }, 409);
+    await api('/' + q.id + '/conversations/' + c.id + '/messages', undefined, 404);
+    await api('/' + q.id + '/operations/' + turn.id + '/events', undefined, 404);
+    const history = await api(scope + '/messages');
+    assert.deepEqual(history.map(x => x.content), [request.text, 'Fixture reply.']);
+    assert.equal((await api('/' + p.id + '/commitments'))[0].evidence, history[0].id);
+    assert.deepEqual(await api('/' + q.id + '/commitments'), []);
+    assert.match(JSON.stringify(requests[1].messages), /committed/);
+    await service.stop();
+    store.close();
+    service = store = undefined;
+    await boot();
+    const next = await api(scope + '/turns', { key: 'second', text: 'And what comes next?' }, 202);
+    assert.match(await api('/' + p.id + '/operations/' + next.id + '/events'), /event: completed/);
+    const last = requests.at(-1).messages;
+    assert.ok(last.some(x => x.role === 'user' && JSON.stringify(x.content).includes(request.text)));
+    assert.ok(last.some(x => x.role === 'assistant' && JSON.stringify(x.content).includes('Fixture reply.')));
+    assert.equal((await api('/' + p.id + '/commitments')).length, 1);
+  } finally {
+    if (service) await service.stop();
+    store?.close();
+    await new Promise(resolve => provider.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('restart records interrupted turns without losing input or replaying committed receipts', () => {
+  const store = new Store(':memory:');
+  try {
+    const p = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Friendly' });
+    const c = store.addConversation(p.id, {});
+    const { operation } = store.accept(p.id, c.id, { key: 'one', text: 'First' });
+    assert.equal(store.claim(operation.id), true);
+    assert.throws(() => store.accept(p.id, c.id, { key: 'two', text: 'Second' }), /running turn/);
+    const receipt = store.commit(operation.id, 'tool', 'Keep records');
+    assert.deepEqual(store.commit(operation.id, 'tool', 'Keep records'), receipt);
+    assert.throws(() => store.commit(operation.id, 'tool', 'Reused key'), /different commitment/);
+    store.recover();
+    assert.equal(store.operation(p.id, operation.id).state, 'interrupted');
+    assert.deepEqual(store.messages(p.id, c.id).map(x => x.content), ['First']);
+    assert.equal(store.commitments(p.id).length, 1);
+    assert.equal(store.accept(p.id, c.id, { key: 'one', text: 'First' }).created, false);
+    assert.equal(store.accept(p.id, c.id, { key: 'two', text: 'Second' }).created, true);
+  } finally { store.close(); }
+});
+
+test('history projection retains a bounded tail of complete pairs', () => {
+  const pair = { speaker: 'owner', content: 'é'.repeat(250) };
+  const history = Array.from({ length: 60 }, (_, i) => ({ ...pair, speaker: i % 2 ? 'companion' : 'owner' }));
+  assert.equal(projectHistory(history).length, 4);
+  assert.equal(history.length, 60);
+});

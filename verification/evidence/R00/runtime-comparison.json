@@ -1,0 +1,31 @@
+{
+  "node": "v26.7.0",
+  "os": "darwin",
+  "arch": "arm64",
+  "metrics": {
+    "pi": {
+      "turns": 50,
+      "firstTurnMs": 88.40129200000001,
+      "p50MsToProvider": 1.7914170000001377,
+      "p95MsToProvider": 5.793916999999965,
+      "p95MsToSettle": 6.731166999999914,
+      "firstWarmRequestBytes": 595,
+      "lastWarmRequestBytes": 8672
+    },
+    "dsh": {
+      "turns": 50,
+      "firstTurnMs": 641.6285000000001,
+      "p50MsToProvider": 37.212916999999834,
+      "p95MsToProvider": 49.29579200000012,
+      "p95MsToSettle": 50.81916700000011,
+      "firstWarmRequestBytes": 8678,
+      "lastWarmRequestBytes": 8682
+    }
+  },
+  "caveats": [
+    "Single loopback run with immediate scripted outcomes and alternating harness order.",
+    "Pi has no tools and DSH uses the stock sdk-minimal tool schemas.",
+    "Protocol bytes include different wire formats and are not model input tokens.",
+    "Neither harness uses the rewrite context policy here. Real-model TTFT, quality, and production parity are unverified."
+  ]
+}

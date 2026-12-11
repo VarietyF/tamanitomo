@@ -1,0 +1,480 @@
+{
+  "schemaVersion": 1,
+  "scope": "Create a GitHub fork and replace its production implementation with a new Pi-native product for fresh companions. Full functional parity with the frozen Tamanitomo product and its exposed Hermes capabilities is required. This file is a plan and has not run implementation commands.",
+  "baseline": {
+    "upstream": "https://github.com/tamanitomo/tamanitomo",
+    "upstreamCommit": "7460814b2efac6cc32eaa2ef9e4de11e22a31534",
+    "referenceHermesCommit": "bddd22be7c2e5f7630c3d90507e6e7280ff092e3",
+    "piSdk": "@earendil-works/pi-coding-agent@1.9.0",
+    "inventory": "pi-fork-parity-inventory.json"
+  },
+  "ownership": {
+    "agent": "Run eligible tickets in dependency order, implement, verify, repair, commit and continue. Persist evidence before changing status.",
+    "bootstrap": "A writable execution workspace and GitHub identity or pre-provisioned write token are required to create and push the fork. Provision nonproduction credentials and device runners for all claimed live gates in advance. If only remote creation is unavailable, create the local rewrite line from the pinned commit and proceed with independent tasks."
+  },
+  "decisions": [
+    "Production has one runtime. Pi is the selected default, with a preimplementation decision gate for DSH. Hermes is allowed only as a read-only reference and isolated comparison fixture.",
+    "Fresh profile formats and UI. Preserve upstream Git ancestry and licensed notices. Retained upstream test ideas, persona material and data should have provenance.",
+    "TypeScript monorepo. Prefer public SDK surfaces and a controlled in-process Pi host, with dedicated child processes only for isolated workloads or adapters.",
+    "New native settings, service dashboard, CLI and installers replace upstream runtime-specific operations.",
+    "No live companion data, secrets, real recipients, or public deployment during verification. Use isolated test accounts, fake capture destinations and preauthorized live test infrastructure."
+  ],
+  "runtimeSelection": {
+    "default": "Pi as the single production runtime",
+    "candidate": {
+      "package": "@deepseek-ai/dsh-sdk-client@0.2.2-rc.5",
+      "runtime": "@deepseek-ai/dsh@0.2.2-rc.5",
+      "repo": "https://github.com/deepseek-ai/deepseek-harness",
+      "releaseCommit": "9c2670d3bce5275e0d1610272958121af87787bb",
+      "nodeFloor": "24.9.0",
+      "strength": "Cordis service providers, scope and ordered bundles can replace prompt assembly, tool pipeline, session store or the agent loop itself. Native typed tool output, automation UI, schedule service and optional Web/desktop plugin ecosystem are substantive advantages.",
+      "tradeoff": "Supported SDK launches a warm stdio JSON-RPC runtime subprocess with a pinned profile and patches. Developer-preview version churn and device qualification add work. The full SDK profile adds coding prompt and default tools. Profile selection alone does not ensure a lean request.",
+      "schedulerFit": "DSH Schedule offers persistent cron/RRULE and a task UI. Its published delivery is at least once with latest-missed catch-up and host-wide management. A companion still needs owner-scoped durable occurrence policy, zero-inference jobs and outbox receipts.",
+      "codingAgentFit": "DSH Creator and the goal driver can be useful implementation aids, independently of product runtime. Goal continuation disarms after process restart or session resume, so the repository controller remains the durable authority for unattended development."
+    },
+    "comparisonEvidence": {
+      "Pi": "Published @earendil-works/pi-coding-agent 1.9.0. Loopback provider passed text deltas, session reopen, unmodified human text, request snapshot filtering, and 503 continuation fallback with one tool execution.",
+      "DSH": "Published @deepseek-ai/dsh-sdk-client and matching dsh 0.2.2-rc.5. sdk-minimal booted on macOS Node 26.7.0 against a loopback mock. A custom Cordis patch mounted a typed tool, recorded one receipt, returned its result to the next provider request, and resumed with prior history after closing and reopening the runtime.",
+      "pending": "No matched production benchmark, live model tool-quality comparison, DSH cross-provider continuation failover, or DSH Windows/Termux smoke has been run."
+    },
+    "mandatoryTests": [
+      "Boot the pinned runtime and custom tool plugin without interactive prompts or ambient profile resources",
+      "50 turns under request budget, with restore and bounded evidence injection",
+      "Execute a side-effecting tool once, fail its model continuation and prove recovery with its recorded result",
+      "Abort a streamed turn and cleanly resume the next operation after restart",
+      "Prove required provider transports or credible auth adapter paths, and packaged service boot including Termux",
+      "Show stable selection and permission behavior across two concurrent profiles"
+    ],
+    "promotionRule": "Keep Pi unless DSH meets every mandatory test and either cuts measured warm host overhead or tool error rate without a p95 regression, or removes a demonstrable product system while passing its parity fixtures. Missing evidence retains Pi. The spike has a two-engineering-day cap and uses published pinned builds. Retain one production runtime only.",
+    "ifDshWins": "Before R02, amend the architecture record and ticket module paths to use DSH naming. Wrap the same typed operations as Cordis services, configure minimal model/tools/prompt via pinned patches, and keep the shared product acceptance inventory and external scheduler policy. Drop Pi coding-agent from production; DSH's pi-ai provider adapter may still supply a model protocol."
+  },
+  "architectureContract": {
+    "deployment": "A supervised Node service embeds Pi. Browser, terminal and channel adapters enter through the same authenticated ingress service. Profile-scoped jobs and delivery run independently of interactive browser sessions.",
+    "data": [
+      "Fresh profile, route and settings records",
+      "Owner-authenticated append-only conversation events",
+      "Resumable operation and tool receipts",
+      "Pi session files as private model state",
+      "Evidence and domain ledgers and vault",
+      "Durable job history and outbox"
+    ],
+    "piExtensions": [
+      "continuity and provider request budgets",
+      "typed companion tools",
+      "ordered routing and model constraints",
+      "media capabilities",
+      "opt-in general toolkit and controlled MCP"
+    ],
+    "criticalProtocol": "The host validates identity and idempotency before invoking Pi. Profile and operation scope remain stable for the run. Pi streams through the host. Tools call typed domain operations, which independently validate policy and return receipts. Delivery and reflection are consumers of durable state.",
+    "releaseIndependence": "Inspect the production dependency graph, build manifest, installed files, configuration, subprocess paths, and packaged service units. Run all principal workflows on a clean image with no Hermes binary, package, configuration, network service or environment variables available."
+  },
+  "execution": {
+    "bootstrapSteps": [
+      "Check authorized GitHub identity and choose its fork namespace unless TARGET_GITHUB_OWNER is supplied",
+      "Find or create the fork via GitHub API and verify parent owner/repo before adding a push remote",
+      "Clone at upstreamCommit, keep upstream fetch-only, create the fork-owned rewrite integration branch, preserve license and attributable retained assets",
+      "Copy the two handoff JSON files into spec/, generate the test manifest and controller state, and replace the fork's AGENTS.md with the autonomous execution rules",
+      "Restrict CI to isolated synthetic fixtures by default. Enable authorized nonproduction live jobs only with repository-scoped secrets and test recipients"
+    ],
+    "persistentController": {
+      "statePath": "verification/agent-state.json",
+      "proofPath": "verification/evidence/<ticket>/",
+      "resume": "Validate current commit and uncommitted changes against the last ledger entry. Reuse an existing work item or job handle before starting another run. Continue on a valid checkpoint and record any failure with exact commands and observed output.",
+      "retry": "Retry transient infrastructure failures at most twice with bounded backoff. Diagnose reproducible failures before rerunning. Preserve the failing proof and continue eligible independent tickets.",
+      "permissions": "Allow authenticated fork branch and CI mutations within the configured target only. Publishing or actual messages to third parties require prior scoped authorization and never occur automatically from unit tests."
+    },
+    "ticketStates": [
+      "planned",
+      "running",
+      "passed",
+      "blocked",
+      "failed"
+    ],
+    "loop": [
+      "Read the execution ledger and pinned contracts",
+      "Select the lowest numbered runnable ticket",
+      "Implement its scoped deliverables and run the ticket verifier",
+      "Inspect actual output for each acceptance criterion and fix failures",
+      "Save proof and commit a passing ticket, then continue with the next runnable ticket",
+      "On a genuine external blocker, record prerequisite, observations, and dependent rows, then continue all independent work",
+      "Before release rerun all proofs from the final commit, with release gates evaluated by CI"
+    ],
+    "commandsToImplementInR00": [
+      "pnpm verify --ticket <id>",
+      "pnpm verify:parity --strict",
+      "pnpm verify:no-hermes",
+      "pnpm bench:compare",
+      "pnpm release:verify"
+    ],
+    "evidenceFields": [
+      "ticket",
+      "scenarioId",
+      "testedCommit",
+      "baselineCommit",
+      "command",
+      "environment",
+      "fixtureOrLive",
+      "result",
+      "proofPath",
+      "blockedReason"
+    ],
+    "antiDrift": [
+      "Discover and implement unlisted parity requirements in the ledger",
+      "Never mark a feature passed on a generated screenshot, stub, or mock when external evidence is required",
+      "Change an acceptance case only when correcting a documented baseline mismatch",
+      "Keep actual benchmark and usage evidence, including missing counters as unknown"
+    ]
+  },
+  "proposedPerformanceGates": {
+    "comparison": "Stock upstream versus selected-runtime rewrite on matched model, account, endpoint, reasoning, scenario inputs and controlled cache state. The runtime spike separately compares equivalent lean Pi and DSH configurations. Optional lean baseline reference arm if tooling permits.",
+    "context": "Ordinary text request budget starts at 8192 tokens including active tool schemas and results. Long history cannot cause growth beyond budget. At least 50% lower median input tokens on fixture turns 30–50.",
+    "latency": "At least 25% lower p95 warm TTFT on ordinary turns. No p95 total latency regression on agreed one-tool fixture. Report local mock harness and matched live results separately.",
+    "tools": "At least 95% correct tool selection with valid arguments across must-call and should-not-call cases, plus zero duplicate committed actions and false success receipts in deterministic failure tests.",
+    "benchmarkSampling": "Set scenario set, repetitions and budget before comparison. Use paired scripted runs that alternate backend order. Tag stale/idle/slow tool, fallback and background-load trials. Emit offline host timings, matched provider timings, token counts, success denominators and unknown values separately.",
+    "qualitativeParity": "Use the frozen scenario rubrics, judge blinded paired transcripts through an independent configured evaluation route, and preserve disagreement and raw evidence. An AI rubric score complements deterministic invariants and cannot waive them."
+  },
+  "tickets": [
+    {
+      "id": "R00",
+      "dependsOn": [],
+      "title": "Create fork and freeze product contracts",
+      "writeScope": [
+        "AGENTS.md",
+        "spec/",
+        "verification/",
+        ".github/workflows/"
+      ],
+      "implementation": [
+        "Resolve the fork owner from preconfigured TARGET_GITHUB_OWNER or authenticated GitHub identity. Verify origin is a fork of the pinned upstream and upstream is a fetch-only reference. Record upstream SHA and tool versions.",
+        "Preserve Git ancestry, license and applicable notices. Replace inherited agent instructions and release automation on the rewrite line, leave upstream references intact, and use one integration branch.",
+        "Expand the inventory by actual route registration, settings, default/optional tools, provider/channel discovery, dashboard operations and baseline fixtures. Capture contract traces from an isolated pinned reference where available.",
+        "Create the runner, scenario registry and proof schema. Record logical mapping from every baseline ID to a fork behavior, a scenario and a ticket.",
+        "Run a bounded Pi versus DSH selection exercise using the same scripted tool and provider fixtures. Keep Pi unless DSH clears all mandatory gates and demonstrates a measurable advantage. Record the decision before building the production runtime."
+      ],
+      "acceptance": [
+        "A cold checkout can run the verification script",
+        "Coverage is traceable across HTTP, CLI, settings, integrations, jobs and platforms",
+        "No current account, profile, vault or real contacts are loaded",
+        "Runtime decision and comparison receipts are saved"
+      ],
+      "command": "pnpm verify --ticket R00",
+      "status": "planned"
+    },
+    {
+      "id": "R01",
+      "dependsOn": [
+        "R00"
+      ],
+      "title": "Build new service, storage and contracts",
+      "writeScope": [
+        "apps/service/",
+        "packages/domain/",
+        "packages/storage/",
+        "packages/contracts/",
+        "packages/fixture-kit/",
+        "pnpm-lock.yaml"
+      ],
+      "implementation": [
+        "Scaffold a TypeScript workspace around Pi only. Pin a Node LTS baseline and the tested Pi package with a locked dependency graph. Validate native/portable SQLite and packaging on target runners before committing runtime choices.",
+        "Define fresh profile schema, authoritative records and permissions, typed errors, versioned storage with rollback strategy, transactions, operation IDs, settings and injected clock/I/O interfaces.",
+        "Add fixtures for two isolated profiles, synthetic data and fake services. Drop old production entry points from the rewrite build."
+      ],
+      "acceptance": [
+        "Empty profile creation, machine restart and cross-profile denial",
+        "Fresh storage artifacts appear only in fixture paths",
+        "Build graph contains no Hermes dependency"
+      ],
+      "command": "pnpm verify --ticket R01",
+      "status": "planned"
+    },
+    {
+      "id": "R02",
+      "dependsOn": [
+        "R01"
+      ],
+      "title": "Run Pi chat with durable operations",
+      "writeScope": [
+        "packages/agent-runtime/",
+        "apps/service/src/chat/",
+        "apps/tui/"
+      ],
+      "implementation": [
+        "Embed createAgentSession with controlled ResourceLoader, pinned context and tools, bounded warm session pool, per-conversation serialization and explicit session directory.",
+        "Persist and deduplicate inbound message + operation before calling Pi. Expose ordered resumable events, cancellation, terminal chat, text/image inputs, failure and receipt handling. Distinguish settled from retrying, and public assistant text from reasoning and tool logs."
+      ],
+      "acceptance": [
+        "Stream, reconnect without another submission, cancel, resume after restart, ignore duplicate inbound operation, and persist the approved public result",
+        "Pi retry continuation does not execute a completed action twice"
+      ],
+      "command": "pnpm verify --ticket R02",
+      "status": "planned"
+    },
+    {
+      "id": "R03",
+      "dependsOn": [
+        "R02"
+      ],
+      "title": "Implement bounded continuity and evidence-backed memory",
+      "writeScope": [
+        "packages/context/",
+        "packages/memory/",
+        "apps/service/src/history/"
+      ],
+      "implementation": [
+        "Keep transcript, model context and archive projections distinct. Implement owner-only evidence, recall, lexical search, corrections, forgetting, held facts, off-record semantics, compaction, cross-channel handoff, journal archive and chapters.",
+        "Build a context extension with hard budgets for persona, state, history, evidence, tool definitions and results, including the fallback route. Keep injected evidence separate from human content."
+      ],
+      "acceptance": [
+        "Long sessions remain bounded through restart and compaction",
+        "Owner quotes are inspectable byte-for-byte",
+        "Untrusted messages, background jobs, injected evidence and tool output never become owner quotes",
+        "Correction and forgetting affect feed, recall and reflection"
+      ],
+      "command": "pnpm verify --ticket R03",
+      "status": "planned"
+    },
+    {
+      "id": "R04",
+      "dependsOn": [
+        "R02"
+      ],
+      "title": "Implement provider and model policy",
+      "writeScope": [
+        "packages/providers/",
+        "packages/pi-extensions/routing/",
+        "apps/service/src/models/"
+      ],
+      "implementation": [
+        "Add provider catalog, local model support, custom endpoints, baseline OAuth sign-in/refresh and scoped credential storage, usage and route probes.",
+        "Implement shared ordered chat/job/worker route policy with per-workload thinking, explicit overrides and empty fallback settings, endpoint-specific secrets and local-only consent.",
+        "Use Pi virtual model retries inside the same turn and structured completion with schema validation for workers."
+      ],
+      "acceptance": [
+        "Per-provider capability contract and compatible endpoint fixtures",
+        "Known transient failures follow configured order only",
+        "No provider credential crosses endpoints",
+        "Missing usage remains unknown",
+        "OAuth verified for each claimed route"
+      ],
+      "command": "pnpm verify --ticket R04",
+      "status": "planned"
+    },
+    {
+      "id": "R05",
+      "dependsOn": [
+        "R03",
+        "R04"
+      ],
+      "title": "Build scheduler, life and outbox",
+      "writeScope": [
+        "packages/scheduler/",
+        "packages/domain/src/life/",
+        "packages/domain/src/outreach/",
+        "packages/pi-extensions/companion-tools/",
+        "apps/service/src/jobs/"
+      ],
+      "implementation": [
+        "Implement cron in profile time with durable occurrences, deduplicated claims, run logs, pause and recovery, precedence for gates/pre-reads/fingerprints, job-specific policy and interactive capacity.",
+        "Implement all 20 jobs and their cross-cutting life behavior. Keep the eight maintenance jobs free of inference. Implement overnight rollover and eligible-session reflection flags.",
+        "Implement typed life transitions, evidence-backed commits, proactive outreach queue and policy-enforced dispatch with explicit delivery outcomes."
+      ],
+      "acceptance": [
+        "Table tests prove due, skipped and fired occurrences across DST, downtime and overlapping claims",
+        "All eight no-agent jobs execute during a model outage without model requests",
+        "Clock-based quiet windows, outreach caps and ambiguous delivery are enforced across crashes",
+        "Multi-day life and self-development scenarios pass"
+      ],
+      "command": "pnpm verify --ticket R05",
+      "status": "planned"
+    },
+    {
+      "id": "R06",
+      "dependsOn": [
+        "R02",
+        "R03",
+        "R04"
+      ],
+      "title": "Implement channel and compatibility APIs",
+      "writeScope": [
+        "packages/channels/",
+        "apps/service/src/api/",
+        "packages/contracts/src/ingress/"
+      ],
+      "implementation": [
+        "Build one owner-scoped ingress contract. Ship browser, terminal, Telegram, Matrix and named API paths with streaming, reconnect, attachments, channels, target selection and explicit owner checks.",
+        "Implement equivalent user-reachable gateway transports, APIs, capabilities, rooms or runs identified by the pinned audit. Use isolation and recorded API fixtures. Implement compatibility endpoints where client wiring requires their shape."
+      ],
+      "acceptance": [
+        "Cross-channel continuity without incorrectly trusting groups, strangers or generic API keys",
+        "Replay or reconnect cannot duplicate input or external effects",
+        "Every claimed channel/API row has wire-contract proof and a live smoke when required"
+      ],
+      "command": "pnpm verify --ticket R06",
+      "status": "planned"
+    },
+    {
+      "id": "R07",
+      "dependsOn": [
+        "R03",
+        "R04"
+      ],
+      "title": "Implement image, vision and speech integrations",
+      "writeScope": [
+        "packages/media/",
+        "packages/speech/",
+        "packages/pi-extensions/media/"
+      ],
+      "implementation": [
+        "Build images via local and hosted routes, workflow assembly, categories, canonical appearance, validation and review, photo timeline, galleries, import/edit/retention, and scoped asset serving.",
+        "Implement STT, TTS, previews, local and hosted provider choices, recorded voice and realtime speech with interruption and runtime ownership."
+      ],
+      "acceptance": [
+        "Held/unknown reviews cannot deliver",
+        "Fixtures cover local and hosted generation, readback and controlled failure",
+        "Synthetic speech captures one chat turn and audio cancellation",
+        "Provider or device gates remain visible until verified"
+      ],
+      "command": "pnpm verify --ticket R07",
+      "status": "planned"
+    },
+    {
+      "id": "R08",
+      "dependsOn": [
+        "R03",
+        "R05",
+        "R06",
+        "R07"
+      ],
+      "title": "Implement relationship and shared experience",
+      "writeScope": [
+        "packages/domain/src/relationship/",
+        "packages/vault/",
+        "packages/experience/",
+        "packages/channels/src/devices/"
+      ],
+      "implementation": [
+        "Complete persona and identity locks, peer sharing, wardrobe, relationship progression, expected absence and repair, review workflows, vault and journals, sensors, calendar and missions.",
+        "Implement Plex/Jellyfin playhead awareness, subtitles/audio/sight, playback notes and reactions, music and device delivery through the same state and outbox contracts."
+      ],
+      "acceptance": [
+        "Five/six day scenarios include correction, independent life, outage, emotional review and owner return",
+        "Watchalong never uses evidence past playhead",
+        "Permissions hold across shared vault and device/peer access"
+      ],
+      "command": "pnpm verify --ticket R08",
+      "status": "planned"
+    },
+    {
+      "id": "R09",
+      "dependsOn": [
+        "R01",
+        "R04",
+        "R05"
+      ],
+      "title": "Implement diagnostics, packaging and recovery",
+      "writeScope": [
+        "apps/cli/",
+        "packages/backup/",
+        "packages/diagnostics/",
+        "deploy/",
+        "scripts/",
+        ".github/workflows/"
+      ],
+      "implementation": [
+        "Build independent install, local/LAN/HTTPS/hosted auth, services, update and rollback, backup and restore, logs and support views. Validate Linux, macOS, Windows and actual Android Termux.",
+        "Package native runtime needs explicitly, preserve notices, verify checksums, and smoke test release archives in fresh environments with no Hermes runtime. Preserve backup verification, new destinations and restore-paused policy."
+      ],
+      "acceptance": [
+        "Fresh package boot, unattended reboot, upgrade and rollback",
+        "Tampered archive rejected",
+        "Fresh Pi backup restored on another path with paused jobs and no secret spill",
+        "Runtime installs and executes in a clean environment with Hermes absent"
+      ],
+      "command": "pnpm verify --ticket R09",
+      "status": "planned"
+    },
+    {
+      "id": "R10",
+      "dependsOn": [
+        "R02",
+        "R03",
+        "R04",
+        "R05",
+        "R06",
+        "R07",
+        "R08",
+        "R09"
+      ],
+      "title": "Build the new workspace and admin UX",
+      "writeScope": [
+        "apps/web/",
+        "apps/service/src/workspace/",
+        "packages/contracts/src/workspace/"
+      ],
+      "implementation": [
+        "Build responsive home, journal, vault, photos, settings, chat, roster and onboarding. Build native package/provider/gateway/job/tools/admin and diagnostics surfaces for the audited capabilities, including operations formerly in the embedded dashboard.",
+        "Implement the user journeys with a single profile and operation model across screens. Link data back to authorities and expose useful errors and disabled-feature states."
+      ],
+      "acceptance": [
+        "Browser automation covers phone and desktop workflows, profile-switch race, reconnect, settings and admin actions, and protected media",
+        "Compiled UI is backed by implemented contracts"
+      ],
+      "command": "pnpm verify --ticket R10",
+      "status": "planned"
+    },
+    {
+      "id": "R11",
+      "dependsOn": [
+        "R04",
+        "R05",
+        "R06",
+        "R07"
+      ],
+      "title": "Close general toolkit and extension parity",
+      "writeScope": [
+        "packages/pi-extensions/toolkit/",
+        "packages/integrations/",
+        "apps/service/src/capabilities/"
+      ],
+      "implementation": [
+        "Close every reachable pinned toolset row across applicable profiles. Implement vault/terminal/process, local web reader and configured search, browser and vision tooling, job and memory actions, and other inventoried connectors through declared operation schemas, per-workload permissions and typed receipts.",
+        "Keep shell and browser tooling scoped to the workloads that provide those capabilities. Use Pi/MCP with explicit resource loading where appropriate. Validate browser and web boundaries with defensive fixtures without exposing secrets or real targets."
+      ],
+      "acceptance": [
+        "Audit shows every eligible tool capability mapped and reachable",
+        "Permission and profile boundaries hold in simulated integrations",
+        "No configured tool is a placeholder or dispatches to Hermes"
+      ],
+      "command": "pnpm verify --ticket R11",
+      "status": "planned"
+    },
+    {
+      "id": "R12",
+      "dependsOn": [
+        "R08",
+        "R09",
+        "R10",
+        "R11"
+      ],
+      "title": "Verify full parity and publish release candidate evidence",
+      "writeScope": [
+        "verification/",
+        "spec/",
+        ".github/workflows/",
+        "release/"
+      ],
+      "implementation": [
+        "Run all ticket gates and the complete feature matrix from one final commit. Compare ordinary and tool-backed turns against pinned baseline. Run synthetic multi-day soak and required live-provider/channel/device checks.",
+        "Generate provenance, manifest checksums, machine-readable coverage and benchmark report, and build local release candidate artifacts. Publish only under explicit preauthorized release policy."
+      ],
+      "acceptance": [
+        "All required rows pass and all exclusions have cited baseline reachability evidence",
+        "Release candidate passes from a fresh environment with Hermes absent",
+        "No live-only row is credited by a mock",
+        "Performance gates and behavioral rubrics pass"
+      ],
+      "command": "pnpm verify --ticket R12",
+      "status": "planned"
+    }
+  ]
+}

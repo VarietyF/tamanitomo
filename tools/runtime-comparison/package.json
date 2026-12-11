@@ -1,0 +1,15 @@
+{
+  "name": "tamanitomo-runtime-comparison",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.9.0" },
+  "scripts": {
+    "compare": "node compare.mjs",
+    "probe": "node pi-session.mjs && node pi-retry.mjs && node tool-probe.mjs"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-sdk-client": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
+    "@earendil-works/pi-coding-agent": "1.9.0"
+  }
+}

@@ -1,1 +1,0 @@
-"""Tamanitomo domain contract tests."""

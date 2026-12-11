@@ -1,0 +1,3 @@
+PASS: streamed text and settled event, file-backed reopen, original human messages unmodified, newest snapshot only in the second provider request
+PASS: tool ran once, failed tool continuation retried via virtual model, tool result was included on the fallback request
+PASS: DSH published SDK subprocess boot, custom Cordis tool registration and one receipt, result returned to model, graceful close, resume and prior history projected
