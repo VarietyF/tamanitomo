@@ -47,8 +47,8 @@ test('attachments survive a durable turn and reach vision Pi only on explicitly 
     await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
     const host = 'http://127.0.0.1:' + service.server.address().port;
     const authorization = { Authorization: 'Bearer test-token' };
-    const api = (path, body) => fetch(host + path, { method: body === undefined ? 'GET' : 'POST',
-      headers: { ...authorization, 'Content-Type': 'application/json' },
+    const api = (path, body, extraHeaders) => fetch(host + path, { method: body === undefined ? 'GET' : 'POST',
+      headers: { ...authorization, 'Content-Type': 'application/json', ...extraHeaders },
       body: body === undefined ? undefined : JSON.stringify(body) });
     const scope = '/api/profiles/' + a;
     const other = '/api/profiles/' + b;
@@ -85,6 +85,34 @@ test('attachments survive a durable turn and reach vision Pi only on explicitly 
       messages: [{ role: 'user', content: 'Look at this again.' }], tamanitomo_attachments: [image.id] });
     assert.equal(compatibility.status, 200);
     assert.ok(JSON.stringify(requests.at(-1).input.messages).includes(raw));
+    const completions = '/v1/chat/completions';
+    const inline = { role: 'user', content: [{ type: 'text', text: 'Read this Chat Completions image.' },
+      { type: 'image_url', image_url: { url: raw } }] };
+    const first = await api(completions, { model: a, messages: [inline] }, { 'Idempotency-Key': 'inline-image' });
+    assert.equal(first.status, 200);
+    const firstId = (await first.json()).id;
+    const apiThread = first.headers.get('x-tamanitomo-conversation');
+    assert.equal(requests.at(-1).input.messages.at(-1).content.find(part => part.type === 'image_url').image_url.url, raw);
+    runtime.preferences.configure(a, { chat: 'text', background: 'default' });
+    const retry = await api(completions, { model: a, messages: [inline] },
+      { 'Idempotency-Key': 'inline-image', 'X-Tamanitomo-Conversation': apiThread });
+    assert.equal((await retry.json()).id, firstId);
+    runtime.preferences.configure(a, { chat: 'default', background: 'default' });
+
+    const history = [inline, { role: 'assistant', content: 'Fixture reply.' }, { role: 'user', content: 'Continue.' }];
+    const mismatchedImage = { ...inline, content: [inline.content[0], { type: 'image_url',
+      image_url: { url: 'data:image/png;base64,eA==' } }] };
+    assert.equal((await api(completions, { model: a, messages: [mismatchedImage, ...history.slice(1)] })).status, 409);
+    assert.equal((await api(completions, { model: a, messages: history })).status, 200);
+    assert.ok(!JSON.stringify(requests.at(-1).input.messages).includes(raw));
+    const responses = await api('/v1/responses', { model: a, input: [{ role: 'user',
+      content: [{ type: 'input_text', text: 'Read this Responses image.' }, { type: 'input_image', image_url: raw }] }] });
+    assert.equal(responses.status, 200);
+    assert.equal(requests.at(-1).input.messages.at(-1).content.find(part => part.type === 'image_url').image_url.url, raw);
+    const remote = { role: 'user', content: [{ type: 'text', text: 'Look at this.' },
+      { type: 'image_url', image_url: { url: 'https://never-send.example/photo.png' } }] };
+    assert.equal((await api(completions, { model: a, messages: [remote] })).status, 400);
+    assert.equal(requests.length, 6);
   } finally {
     if (service) await service.stop();
     store.close();

@@ -191,7 +191,7 @@ single-endpoint settings. Attach up to three PNG, JPEG, or WebP images when
 sending a message. The saved images stay accessible in that conversation and
 their bytes only reach the model when explicitly attached.
 
-### OpenAI-compatible text clients
+### OpenAI-compatible clients
 
 Use `http://127.0.0.1:8770/v1` as the base URL and the workspace access token as
 the bearer credential. `GET /v1/models` lists companion IDs. Use one as the model
@@ -200,6 +200,10 @@ requests and use the same Pi runtime and durable conversation history as the
 workspace. Send one new owner turn, or include an exact tail from the selected
 conversation. Use `X-Tamanitomo-Conversation` to select an existing conversation,
 or omit it to use the current API chat. Send a stable `Idempotency-Key` for retries.
+With a vision-capable plan, include inline data URLs alongside text using
+`image_url` in Chat Completions or `input_image` in Responses. You can also send
+previously uploaded image IDs in `tamanitomo_attachments`. Remote images and
+provider file IDs are unsupported.
 
 ## Verification
 

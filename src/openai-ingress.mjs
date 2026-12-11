@@ -1,7 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { chatImageLimit } from './attachments.mjs';
 import { Rejected, text } from './store.mjs';
 
+export const compatibleBodyLimit = 12 * 1024 * 1024 + 65536;
 const active = new Set(['queued', 'running']);
 const headers = { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' };
 
@@ -16,49 +18,106 @@ export function listCompanionModels(store) {
   })) };
 }
 
-function messageContent(message) {
-  if (typeof message?.content === 'string') return message.content.trim();
-  if (Array.isArray(message?.content) && message.content.every(part => ['text','input_text','output_text'].includes(part?.type) && typeof part.text === 'string')) {
-    return message.content.map(part => part.text).join('').trim();
-  }
-  throw new Rejected(400, 'Send plain text message content.');
+function decodeInline(url) {
+  const match = typeof url === 'string' && /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/u.exec(url);
+  if (!match) throw new Rejected(400, 'Send inline PNG, JPEG, or WebP data URLs.');
+  if (match[2].length > Math.ceil(chatImageLimit / 3) * 4) throw new Rejected(413, 'Each image must be at most 3 MiB.');
+  const bytes = Buffer.from(match[2], 'base64');
+  if (bytes.length > chatImageLimit) throw new Rejected(413, 'Each image must be at most 3 MiB.');
+  if (bytes.toString('base64') !== match[2]) throw new Rejected(400, 'Invalid inline image encoding.');
+  return { bytes, extension: match[1] };
+}
+function imageDigests(images) {
+  return images.map(image => createHash('sha256').update(image.bytes).digest('hex'));
 }
 
-function acceptChat(store, input, request, checkImages, prior = null) {
+function apiRetry(store, profile, target, key) {
+  if (target) return store.one('SELECT id,conversation FROM operations WHERE conversation=? AND client_key=?', target, key);
+  return store.one(`SELECT o.id,o.conversation FROM operations o JOIN conversations c ON c.id=o.conversation
+    WHERE c.profile=? AND c.channel='openai' AND c.place='API Chat' AND o.client_key=?
+    ORDER BY o.created DESC LIMIT 1`, profile, key);
+}
+
+function messageContent(message) {
+  if (typeof message?.content === 'string') return { content: message.content.trim(), images: [] };
+  if (!Array.isArray(message?.content)) throw new Rejected(400, 'Send text or image content.');
+  const strings = [], images = [];
+  for (const part of message.content) {
+    if (['text', 'input_text', 'output_text'].includes(part?.type) && typeof part.text === 'string') strings.push(part.text);
+    else if (message.role === 'user' && ['image_url', 'input_image'].includes(part?.type)) {
+      if (images.length >= 3) throw new Rejected(400, 'Choose up to three images.');
+      const url = part.type === 'image_url' ? part.image_url?.url : part.image_url;
+      images.push(decodeInline(url));
+    } else throw new Rejected(400, 'Send text or inline image content.');
+  }
+  return { content: strings.join('').trim(), images };
+}
+
+async function acceptChat(store, input, request, checkImages, prior = null) {
   const profile = text(input.model, 'Model', 128);
   const target = request.headers['x-tamanitomo-conversation'] ?? prior;
   if (prior && target !== prior) throw new Rejected(409, 'The previous response belongs to a different conversation.');
-  const key = request.headers['idempotency-key'] ?? randomUUID();
+  const key = text(request.headers['idempotency-key'] ?? randomUUID(), 'Request key', 128);
   const messages = input.messages;
   if (!Array.isArray(messages) || messages.length > 101 || messages.at(-1)?.role !== 'user' ||
       (input.stream !== undefined && typeof input.stream !== 'boolean') ||
       (input.n !== undefined && input.n !== 1) || input.tools?.length || input.functions?.length ||
       (input.response_format && input.response_format.type !== 'text')) {
-    throw new Rejected(400, 'Send text user and assistant messages ending with one user turn.');
+    throw new Rejected(400, 'Send user and assistant messages ending with one user turn.');
   }
   const supplied = messages.map(message => {
     if (!['user', 'assistant'].includes(message?.role)) throw new Rejected(400, 'Use user and assistant message roles.');
-    return { speaker: message.role === 'user' ? 'owner' : 'companion', content: messageContent(message) };
+    return { speaker: message.role === 'user' ? 'owner' : 'companion', ...messageContent(message) };
   });
   const latest = supplied.pop();
+  let attachments = input.tamanitomo_attachments;
+  if (latest.images.length) {
+    if (attachments !== undefined) throw new Rejected(400, 'Send inline images or uploaded image IDs in one turn.');
+    if (latest.images.reduce((sum, image) => sum + image.bytes.length, 0) > 2 * chatImageLimit) {
+      throw new Rejected(413, 'Images must total at most 6 MiB per turn.');
+    }
+    text(latest.content, 'Message', 12000);
+    store.profile(profile);
+    if (target) store.conversation(profile, target);
+    const previous = apiRetry(store, profile, target, key);
+    if (previous) {
+      if (JSON.stringify(store.attachments.digests(previous.id)) !== JSON.stringify(imageDigests(latest.images))) {
+        throw new Rejected(409, 'Request key already names a different message.');
+      }
+      attachments = store.attachments.linked(previous.id).map(row => row.id);
+    } else {
+      checkImages(profile);
+      attachments = [];
+      for (const [index, image] of latest.images.entries()) {
+        const uploadKey = createHash('sha256').update(JSON.stringify([target, key, index]))
+          .update(image.bytes).digest('hex');
+        const row = await store.attachments.upload(profile, { key: 'inline:' + uploadKey,
+          name: 'Image ' + (index + 1) + '.' + image.extension, bytes: image.bytes });
+        attachments.push(row.id);
+      }
+    }
+  }
   return store.transaction(() => {
     store.profile(profile);
-    const previous = !target && store.one(`SELECT c.id FROM operations o JOIN conversations c ON c.id=o.conversation
-      WHERE c.profile=? AND c.channel='openai' AND c.place='API Chat' AND o.client_key=?
-      ORDER BY o.created DESC LIMIT 1`, profile, key);
-    const existing = target || previous?.id || store.one(`SELECT id FROM conversations WHERE profile=? AND channel='openai'
+    const previous = apiRetry(store, profile, target, key);
+    const existing = target || previous?.conversation || store.one(`SELECT id FROM conversations WHERE profile=? AND channel='openai'
       AND place='API Chat' AND closed IS NULL ORDER BY created DESC,rowid DESC LIMIT 1`, profile)?.id;
     const conversation = existing ? store.conversation(profile, existing) : store.addConversation(profile, { place: 'API Chat' }, 'openai');
-    const retry = store.one('SELECT 1 FROM operations WHERE conversation=? AND client_key=?', conversation.id, key);
-    if (!retry && supplied.length) {
-      const current = store.all('SELECT speaker,content FROM messages WHERE conversation=? ORDER BY seq DESC LIMIT ?',
+    if (!previous && supplied.length) {
+      const current = store.all('SELECT speaker,content,operation FROM messages WHERE conversation=? ORDER BY seq DESC LIMIT ?',
         conversation.id, supplied.length).reverse();
-      if (current.length !== supplied.length || supplied.some((message, index) =>
-        message.speaker !== current[index].speaker || message.content !== current[index].content.trim())) {
+      if (current.length !== supplied.length || supplied.some((message, index) => {
+        const saved = current[index];
+        if (message.speaker !== saved.speaker || message.content !== saved.content.trim()) return true;
+        if (!message.images.length) return false;
+        const expected = store.attachments.digests(saved.operation);
+        const provided = imageDigests(message.images);
+        return JSON.stringify(expected) !== JSON.stringify(provided);
+      })) {
         throw new Rejected(409, 'Earlier messages do not match this companion conversation.');
       }
     }
-    const accepted = store.acceptLocked(profile, conversation.id, { key, text: latest.content, attachments: input.tamanitomo_attachments }, checkImages);
+    const accepted = store.acceptLocked(profile, conversation.id, { key, text: latest.content, attachments }, checkImages);
     return { profile, conversation: conversation.id, ...accepted };
   });
 }
@@ -98,7 +157,7 @@ async function write(response, value, event = null) {
 }
 
 export async function chatCompletion({ store, input, request, response, start, waitForTurn, checkImages, json }) {
-  const { profile, conversation, operation, created } = acceptChat(store, input, request, checkImages);
+  const { profile, conversation, operation, created } = await acceptChat(store, input, request, checkImages);
   if (created) start(operation.id);
   response.setHeader('X-Tamanitomo-Conversation', conversation);
   const base = { id: 'chatcmpl-' + operation.id, created: Math.floor(operation.created / 1000), model: profile };
@@ -155,7 +214,7 @@ export async function createResponse({ store, input, request, response, start, w
     prior = original.conversation;
   }
   const messages = typeof input.input === 'string' ? [{ role: 'user', content: input.input }] : input.input;
-  const { profile, conversation, operation, created } = acceptChat(store, { ...input, messages }, request, checkImages, prior);
+  const { profile, conversation, operation, created } = await acceptChat(store, { ...input, messages }, request, checkImages, prior);
   if (created) start(operation.id);
   response.setHeader('X-Tamanitomo-Conversation', conversation);
   const base = { id: 'resp_' + operation.id, object: 'response', created_at: Math.floor(operation.created / 1000),

@@ -6,7 +6,7 @@ import { imageLimit } from './image-providers.mjs';
 import { audioInputType, audioLimit } from './speech.mjs';
 import { Rejected } from './store.mjs';
 import { createVaultNavigation } from './vault-navigation.mjs';
-import { chatCompletion, createResponse, listCompanionModels, openAIError } from './openai-ingress.mjs';
+import { chatCompletion, compatibleBodyLimit, createResponse, listCompanionModels, openAIError } from './openai-ingress.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -206,10 +206,10 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (url.pathname === '/v1/models' && req.method === 'GET') return json(res, 200, listCompanionModels(store));
     if (url.pathname === '/v1/chat/completions' && req.method === 'POST') {
-      return chatCompletion({ store, input: await body(req), request: req, response: res, start, waitForTurn, checkImages, json });
+      return chatCompletion({ store, input: await body(req, compatibleBodyLimit), request: req, response: res, start, waitForTurn, checkImages, json });
     }
     if (url.pathname === '/v1/responses' && req.method === 'POST') {
-      return createResponse({ store, input: await body(req), request: req, response: res, start, waitForTurn, checkImages, json });
+      return createResponse({ store, input: await body(req, compatibleBodyLimit), request: req, response: res, start, waitForTurn, checkImages, json });
     }
     const [api, resource, profile, section, id, action] = parts;
     if (api !== 'api' || resource !== 'profiles' || parts.length > 6) throw new Rejected(404, 'Route not found.');

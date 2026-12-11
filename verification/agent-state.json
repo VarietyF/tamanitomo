@@ -122,12 +122,12 @@
         "authenticated private Telegram webhook, sender verification and update deduplication",
         "Telegram reply settlement with no automatic replay after ambiguous send",
         "Telegram-to-workspace handoff",
-        "authenticated profile model listing, OpenAI-compatible text Chat Completions and Responses streaming",
+        "authenticated profile model listing, OpenAI-compatible Chat Completions and Responses streaming, including inline image turns against a loopback Pi vision route",
         "API idempotency, exact history tails, native persistence, and previous response profile isolation"
       ],
       "remaining": [
         "live Telegram credentials and delivery evidence",
-        "Matrix, OpenAI-compatible run endpoints, attachments, and wider gateway parity"
+        "Matrix, OpenAI-compatible run endpoints, channel attachments beyond native chat and the two OpenAI-compatible endpoints, and wider gateway parity"
       ]
     },
     "R04": {

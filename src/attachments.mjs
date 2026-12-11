@@ -79,6 +79,10 @@ export class Attachments {
     return this.store.all(`SELECT a.id,a.name,a.type FROM operation_attachments o JOIN chat_attachments a ON a.id=o.attachment
       WHERE o.operation=? ORDER BY o.position`, operation);
   }
+  digests(operation) {
+    return this.store.all(`SELECT a.sha FROM operation_attachments o JOIN chat_attachments a ON a.id=o.attachment
+      WHERE o.operation=? ORDER BY o.position`, operation).map(row => row.sha);
+  }
   images(profile, operation) {
     return this.store.all(`SELECT a.type,a.data FROM operation_attachments o JOIN chat_attachments a ON a.id=o.attachment
       WHERE o.operation=? AND a.profile=? ORDER BY o.position`, operation, profile)
