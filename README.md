@@ -102,6 +102,16 @@ The conversation view reports time to first streamed text, total reply time,
 provider-reported token counts, and tool errors. The service persists the first
 stream fragment immediately, then batches later fragments in 25 ms windows.
 
+### OpenAI-compatible text clients
+
+Use `http://127.0.0.1:8770/v1` as the base URL and the workspace access token as
+the bearer credential. `GET /v1/models` lists companion IDs. Use one as the model
+for `POST /v1/chat/completions` or `POST /v1/responses`. Both accept streaming
+requests and use the same Pi runtime and durable conversation history as the
+workspace. Send one new owner turn, or include an exact tail from the selected
+conversation. Use `X-Tamanitomo-Conversation` to select an existing conversation,
+or omit it to use the current API chat. Send a stable `Idempotency-Key` for retries.
+
 ## Verification
 
 Run `npm test` and `npm run verify:runtime`. The strict `npm run verify:parity`

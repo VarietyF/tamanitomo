@@ -120,9 +120,9 @@ export class Store {
     this.profile(profile);
     return this.all('SELECT id,place,channel,created,closed FROM conversations WHERE profile=? ORDER BY created DESC,id', profile);
   }
-  addConversation(profile, input) {
+  addConversation(profile, input, channel = 'workspace') {
     this.profile(profile);
-    const row = { id: randomUUID(), profile, channel: 'workspace',
+    const row = { id: randomUUID(), profile, channel,
       place: input.place ? text(input.place, 'Conversation name', 60) : 'Chat', created: this.clock() };
     this.run('INSERT INTO conversations(id,profile,channel,place,created) VALUES (?,?,?,?,?)', row.id, row.profile, row.channel, row.place, row.created);
     return row;

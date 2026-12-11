@@ -4,6 +4,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { audioInputType, audioLimit } from './speech.mjs';
 import { Rejected } from './store.mjs';
+import { chatCompletion, createResponse, listCompanionModels, openAIError } from './openai-ingress.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -166,6 +167,13 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (!sameToken(expected, (req.headers.authorization ?? '').replace(/^Bearer /, ''))) {
       throw new Rejected(401, 'Enter the server access token.');
+    }
+    if (url.pathname === '/v1/models' && req.method === 'GET') return json(res, 200, listCompanionModels(store));
+    if (url.pathname === '/v1/chat/completions' && req.method === 'POST') {
+      return chatCompletion({ store, input: await body(req), request: req, response: res, start, json });
+    }
+    if (url.pathname === '/v1/responses' && req.method === 'POST') {
+      return createResponse({ store, input: await body(req), request: req, response: res, start, json });
     }
     const [api, resource, profile, section, id, action] = parts;
     if (api !== 'api' || resource !== 'profiles' || parts.length > 6) throw new Rejected(404, 'Route not found.');
@@ -341,11 +349,10 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
   const server = createServer((req, res) => {
     void dispatch(req, res).catch(error => {
       if (res.headersSent) { res.destroy(); return; }
-      if (error instanceof Rejected) json(res, error.status, { error: error.message });
-      else {
-        log.error('Request failed', { type: error?.name });
-        json(res, 500, { error: 'The service could not complete the request.' });
-      }
+      if (!(error instanceof Rejected)) log.error('Request failed', { type: error?.name });
+      const status = error instanceof Rejected ? error.status : 500;
+      const message = error instanceof Rejected ? error.message : 'The service could not complete the request.';
+      json(res, status, req.url?.startsWith('/v1/') ? openAIError(status, message) : { error: message });
     });
   });
   return {

@@ -98,11 +98,13 @@
       "verified": [
         "authenticated private Telegram webhook, sender verification and update deduplication",
         "Telegram reply settlement with no automatic replay after ambiguous send",
-        "Telegram-to-workspace handoff"
+        "Telegram-to-workspace handoff",
+        "authenticated profile model listing, OpenAI-compatible text Chat Completions and Responses streaming",
+        "API idempotency, exact history tails, native persistence, and previous response profile isolation"
       ],
       "remaining": [
         "live Telegram credentials and delivery evidence",
-        "Matrix, named OpenAI-compatible API, media attachments, wider gateway parity"
+        "Matrix, OpenAI-compatible run endpoints, attachments, and wider gateway parity"
       ]
     },
     "R04": {
