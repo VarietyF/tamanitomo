@@ -88,6 +88,7 @@
         "no-model contact, daylight and optional weather poll",
         "daily relationship meters from deduplicated contact, expected absences, and linked owner events",
         "independent windows claim and recover profile-scoped Markdown missions with returned source versions",
+        "mission tool reads selected notes on demand and verifies submitted note versions",
         "autonomy records at most one private activity and skips unchanged inputs within four hours",
         "hygiene partitions aging journal entries and private activity into a retrievable monthly archive",
         "all twenty default routines install idempotently and keep existing schedules",

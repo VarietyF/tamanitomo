@@ -113,8 +113,9 @@ season and contact, plus external weather only if opted in with a location.
 **Relationship meters** track contact, owner-recorded experiences, and expected
 absences. Choose temperament and pace, or record a repair or correction, under
 Companion life. **Independent work windows** can answer a queued question using
-up to three owner-selected vault notes. Results retain the note versions and
-appear in Journal. **Autonomy** records private thoughts or fictional activities
+up to three owner-selected vault notes. Pi reads bounded excerpts through a
+typed tool. A new mission pins the selected note versions at submission, and
+results with verifiable source versions appear in Journal. **Autonomy** records private thoughts or fictional activities
 and usually skips unchanged state. **Archive maintenance** files older journal
 entries and activities by month while keeping the original records retrievable.
 

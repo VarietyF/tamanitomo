@@ -12,6 +12,10 @@ export class WorkWindow {
         updated INTEGER NOT NULL, result TEXT, detail TEXT, UNIQUE(profile,request_key)
       ) STRICT;
       CREATE INDEX IF NOT EXISTS missions_pending ON missions(profile,state,updated);
+      CREATE TABLE IF NOT EXISTS mission_note_versions (
+        mission TEXT NOT NULL REFERENCES missions(id), path TEXT NOT NULL, version TEXT NOT NULL,
+        PRIMARY KEY(mission,path)
+      ) STRICT;
       CREATE TABLE IF NOT EXISTS independent_activity (
         profile TEXT NOT NULL REFERENCES profiles(id), kind TEXT NOT NULL, occurrence INTEGER NOT NULL,
         title TEXT NOT NULL, detail TEXT NOT NULL, basis TEXT NOT NULL, PRIMARY KEY(profile,kind,occurrence)
@@ -36,7 +40,10 @@ export class WorkWindow {
     const paths = [...new Set(input.paths.map(path => text(path, 'Vault note', 200)))];
     const packed = JSON.stringify(paths);
     const current = this.store.one('SELECT * FROM missions WHERE profile=? AND request_key=?', profile, key);
-    if (!current) await Promise.all(paths.map(path => this.vault.read(profile, path)));
+    const versions = current ? [] : await Promise.all(paths.map(async path => {
+      const { version } = await this.vault.read(profile, path);
+      return { path, version };
+    }));
     return this.store.transaction(() => {
       const row = this.store.one('SELECT * FROM missions WHERE profile=? AND request_key=?', profile, key);
       if (row) {
@@ -46,6 +53,7 @@ export class WorkWindow {
       const id = randomUUID();
       const now = this.store.clock();
       this.store.run("INSERT INTO missions VALUES (?,?,?,?,?,'pending',?,?,NULL,NULL)", id, profile, key, question, packed, now, now);
+      for (const { path, version } of versions) this.store.run('INSERT INTO mission_note_versions VALUES (?,?,?)', id, path, version);
       return view(this.store.one('SELECT * FROM missions WHERE id=?', id));
     });
   }
@@ -97,12 +105,34 @@ export class WorkWindow {
       profile: this.store.profile(profile), kind: 'window', context: this.context(profile, occurrence),
     }));
     try {
-      const notes = await Promise.all(JSON.parse(mission.paths).map(async (path, index) => {
-        const { content, version } = await this.vault.read(profile, path);
-        return { id: 'note-' + (index + 1), path, version, excerpt: content.slice(0, 3600) };
-      }));
+      const notes = JSON.parse(mission.paths).map((path, index) => ({ id: 'note-' + (index + 1), path }));
+      const pins = new Map(this.store.all('SELECT path,version FROM mission_note_versions WHERE mission=?', mission.id)
+        .map(row => [row.path, row.version]));
+      const receipts = new Map();
+      const cached = new Map();
+      let reads = 0;
+      const readNote = async (id, query) => {
+        if (++reads > 6) return { status: 'read_limit' };
+        const target = notes.find(note => note.id === id);
+        if (!target) throw new Rejected(404, 'No selected note with that ID.');
+        const wanted = query === undefined ? '' : text(query, 'Exact phrase', 100);
+        if (!cached.has(id)) cached.set(id, this.vault.read(profile, target.path).catch(error => {
+          if (error instanceof Rejected && error.status === 404) return null;
+          throw error;
+        }));
+        const current = await cached.get(id);
+        if (!current) return { status: 'missing', id };
+        const { version, content } = current;
+        if (pins.has(target.path) && pins.get(target.path) !== version) return { status: 'changed', id };
+        const found = wanted ? content.indexOf(wanted) : 0;
+        if (found < 0 || !content.trim()) return { status: 'no_excerpt', id };
+        const start = Math.max(0, found - 800);
+        const excerpt = content.slice(start, start + 2000).toWellFormed();
+        receipts.set(id, { path: target.path, version });
+        return { status: 'read', id, path: target.path, version, excerpt };
+      };
       const output = await this.generate({
-        profile: this.store.profile(profile), kind: 'mission', question: mission.question, notes,
+        profile: this.store.profile(profile), kind: 'mission', question: mission.question, notes, readNote,
       });
       if (output?.kind === 'release') {
         this.release(mission.id, text(output.detail, 'Obstacle', 500));
@@ -110,9 +140,9 @@ export class WorkWindow {
       }
       const ids = output?.sources;
       if (output?.kind !== 'answer' || !Array.isArray(ids) || !ids.length ||
-          ids.some(id => !notes.some(note => note.id === id))) throw new Error('Answer did not cite returned sources.');
+          ids.some(id => !receipts.has(id))) throw new Error('Answer did not cite returned sources.');
       const answer = text(output.answer, 'Result', 3000);
-      const sources = notes.filter(note => ids.includes(note.id)).map(({ path, version }) => ({ path, version }));
+      const sources = [...new Set(ids)].map(id => receipts.get(id));
       this.store.run("UPDATE missions SET state='done',updated=?,result=?,detail=NULL WHERE id=? AND state='claimed'",
         this.store.clock(), JSON.stringify({ answer, sources }), mission.id);
       return { state: 'completed', detail: 'Saved sourced mission ' + mission.id + '.' };
