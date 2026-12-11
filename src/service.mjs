@@ -380,6 +380,9 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     if (section === 'facts' && id && action === 'forget' && req.method === 'POST') {
       return json(res, 200, store.forget(profile, id));
     }
+    if (section === 'history' && id === 'recall' && parts.length === 5 && req.method === 'GET') {
+      return json(res, 200, store.recallTranscript(profile, url.searchParams.get('query')));
+    }
     if (section === 'history' && parts.length === 4 && req.method === 'GET') {
       return json(res, 200, store.searchOwnerMessages(profile, url.searchParams.get('query')));
     }

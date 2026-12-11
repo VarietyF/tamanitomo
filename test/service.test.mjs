@@ -36,7 +36,9 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
     const searchNote = input.messages.at(-1).role === 'user' &&
       JSON.stringify(input.messages.at(-1).content).includes('Fetch the kitchen note');
     const ownerLoop = input.messages.at(-1).role === 'user' && JSON.stringify(input.messages.at(-1).content).includes('Remember to ask about my kiln');
-    const wantsTool = first || searchNote || ownerLoop;
+    const recall = input.messages.at(-1).role === 'user' &&
+      JSON.stringify(input.messages.at(-1).content).includes('Look up the basil commitment');
+    const wantsTool = first || searchNote || ownerLoop || recall;
     const delta = first
       ? { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-fixture', type: 'function',
         function: { name: 'record_commitment', arguments: JSON.stringify({ summary: 'Water basil' }) } }] }
@@ -45,6 +47,8 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
       : ownerLoop ? { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-loop', type: 'function',
         function: { name: 'record_open_loop', arguments: JSON.stringify({ title: 'The kiln', quote: 'ask about my kiln',
           gentleUse: 'Ask when the owner brings up pottery.' }) } }] }
+      : recall ? { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-recall', type: 'function',
+        function: { name: 'recall_transcript', arguments: JSON.stringify({ query: 'basil commitment' }) } }] }
       : { role: 'assistant', content: 'Fixture reply.' };
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     for (const [part, finish_reason] of [[delta, null], [{}, wantsTool ? 'tool_calls' : 'stop']]) {
@@ -143,6 +147,11 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
     const follow = await api(scope + '/turns', { key: 'follow', text: 'The kiln is ready now' }, 202);
     assert.match(await api('/' + p.id + '/operations/' + follow.id + '/events'), /event: completed/);
     assert.match(requests.at(-1).messages.find(message => message.role === 'system').content, /Relevant unfinished threads.*Ask when the owner/);
+    const recallTurn = await api(scope + '/turns', { key: 'recall', text: 'Look up the basil commitment' }, 202);
+    assert.match(await api('/' + p.id + '/operations/' + recallTurn.id + '/events'), /event: completed/);
+    const recalled = JSON.stringify(requests.at(-1).messages.filter(message => message.role === 'tool'));
+    assert.match(recalled, /Record a commitment to water basil/);
+    assert.doesNotMatch(recalled, /Look up the basil commitment/);
     await assert.rejects(vault.readShared(p.id, 'kitchen.md'), /No shared note/);
   } finally {
     if (service) await service.stop();

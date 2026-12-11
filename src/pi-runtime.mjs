@@ -183,7 +183,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
       const { session } = await createAgentSession({
         cwd, agentDir: cwd, settingsManager: settings, resourceLoader: loader,
         sessionManager, modelRuntime: models, model: selected, thinkingLevel: plan.selected.reasoning,
-        tools: ['record_commitment', 'recall_memory', ...noteTools.map(tool => tool.name), ...loopTools.map(tool => tool.name)],
+        tools: ['record_commitment', 'recall_memory', 'recall_transcript', ...noteTools.map(tool => tool.name), ...loopTools.map(tool => tool.name)],
         customTools: [{
           name: 'record_commitment', label: 'Record commitment',
           description: 'Record a short commitment explicitly made or requested by the owner in the current turn.',
@@ -204,6 +204,17 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
             signal.throwIfAborted();
             const results = recallFacts(store.facts(turn.profile, 1000), query);
             return { content: [{ type: 'text', text: JSON.stringify(results) }], details: { count: results.length } };
+          },
+        }, {
+          name: 'recall_transcript', label: 'Recall what the owner said',
+          description: 'Search for earlier owner messages by distinctive words when the owner asks about past conversations. Returns verbatim snippets with message IDs.',
+          parameters: { type: 'object', additionalProperties: false, required: ['query'],
+            properties: { query: { type: 'string', minLength: 3, maxLength: 150 } } },
+          async execute(_call, { query }, toolSignal) {
+            signal.throwIfAborted();
+            toolSignal?.throwIfAborted();
+            const hits = store.recallTranscript(turn.profile, query, id).slice(0, 5);
+            return { content: [{ type: 'text', text: JSON.stringify(hits) }], details: { count: hits.length } };
           },
         }, ...noteTools, ...loopTools],
       });

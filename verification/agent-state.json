@@ -57,6 +57,8 @@
       "verified": [
         "owner-only exact quotation",
         "profile-scoped literal transcript search",
+        "ranked owner transcript recall prefers full matches to partial matches and returns exact evidence excerpts",
+        "SQLite transcript index backfills existing owner messages and omits the current turn during model recall",
         "fact supersession and forgetting",
         "deterministic bounded recall tool",
         "bounded confirmed cross-channel handoff",

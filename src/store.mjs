@@ -1,3 +1,4 @@
+import { installTranscriptIndex, recallTranscript } from './transcript-search.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 
@@ -76,6 +77,7 @@ export class Store {
     if (!this.db.prepare('PRAGMA table_info(conversations)').all().some(column => column.name === 'closed')) {
       this.db.exec('ALTER TABLE conversations ADD COLUMN closed INTEGER');
     }
+    installTranscriptIndex(this);
   }
   transaction(fn) {
     this.db.exec('BEGIN IMMEDIATE');
@@ -310,6 +312,10 @@ export class Store {
     if (!this.one('SELECT 1 FROM facts WHERE id=? AND profile=?', id, profile)) throw new Rejected(404, 'Fact not found.');
     this.run('INSERT INTO forgotten_facts VALUES (?,?) ON CONFLICT(id) DO NOTHING', id, this.clock());
     return { id, status: 'forgotten' };
+  }
+  recallTranscript(profile, query, excludeOperation = null) {
+    this.profile(profile);
+    return recallTranscript(this, profile, text(query, 'Recall query', 150), excludeOperation);
   }
   searchOwnerMessages(profile, query, limit = 20) {
     this.profile(profile);

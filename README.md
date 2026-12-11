@@ -136,6 +136,10 @@ available to the chat model on request. Saving changed content ends sharing for
 that version. Note tools are absent from profiles without shared notes and read
 bounded excerpts on demand.
 
+Search past owner messages in **Memory** using distinctive words. Matches with
+all query words rank above more recent partial matches. The companion can use
+the same search on request and gets verbatim excerpts with message IDs.
+
 Open loops live under **Memory**. Record an unfinished thread and when it is
 appropriate to bring it up. A companion can save a loop from an explicit owner
 request with a verbatim quote. Paused and closed records stay in history. Chat

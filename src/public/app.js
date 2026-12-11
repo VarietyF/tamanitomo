@@ -74,6 +74,8 @@ async function openProfile() {
   el('private-messages').replaceChildren();
   el('private-kept').replaceChildren();
   showPrivateCandidates([]);
+  el('transcript-search').reset();
+  el('transcript-results').replaceChildren();
   resetVault();
   currentEpisode = null;
   conversation = '';
@@ -1048,4 +1050,15 @@ handle('presence-update', 'submit', async e => {
     durationMinutes: durationMinutes.value === '' ? null : durationMinutes.valueAsNumber,
   }));
   if (selected === profile) await refreshPanel();
+});
+
+handle('transcript-search', 'submit', async e => {
+  const selected = profile;
+  const field = e.target.elements.query;
+  const query = field.value;
+  const rows = await api('/profiles/' + selected + '/history/recall?query=' + encodeURIComponent(query));
+  if (selected !== profile || panel !== 'memory' || field.value !== query) return;
+  el('transcript-results').replaceChildren(...rows.map(row =>
+    formatArticle(new Date(row.created).toLocaleString(), row.quote)));
+  say(rows.length ? '' : 'No matching owner messages.');
 });
