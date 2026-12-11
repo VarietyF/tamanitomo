@@ -71,7 +71,7 @@
         <div id="quiet-history"></div>
       </details>
       <form id="job-form">
-        <label>Routine<select name="kind"><option value="daily">Daily reflection</option><option value="weekly">Weekly reflection</option><option value="monthly">Monthly reflection</option><option value="story">Story chapters</option><option value="rollover">Morning rollover</option><option value="dispatch">Outbox dispatch</option><option value="checkin">Conversation check-in</option><option value="vault">Vault snapshot</option><option value="watch">Health watch</option><option value="quiet">Learn quiet hours</option><option value="sensors">Ambient sensors</option><option value="pulse">Companion pulse</option><option value="wake">Morning wake</option><option value="winddown">Wind-down</option><option value="timeline">Timeline photos</option><option value="timeline_cleanup">Timeline cleanup</option></select></label>
+        <label>Routine<select name="kind"><option value="daily">Daily reflection</option><option value="weekly">Weekly reflection</option><option value="monthly">Monthly reflection</option><option value="story">Story chapters</option><option value="rollover">Morning rollover</option><option value="dispatch">Outbox dispatch</option><option value="checkin">Conversation check-in</option><option value="vault">Vault snapshot</option><option value="watch">Health watch</option><option value="quiet">Learn quiet hours</option><option value="sensors">Ambient sensors</option><option value="meters">Relationship meters</option><option value="pulse">Companion pulse</option><option value="wake">Morning wake</option><option value="winddown">Wind-down</option><option value="timeline">Timeline photos</option><option value="timeline_cleanup">Timeline cleanup</option></select></label>
         <label>Schedule<input name="expression" value="0 4 * * *" required></label>
         <label>Timezone<input name="zone" value="UTC" required></label>
         <label class="inline"><input name="enabled" type="checkbox"> Run automatically</label>
@@ -120,6 +120,33 @@
           <label>Weather location<input name="location" maxlength="100"></label>
           <button>Save sensor settings</button>
         </form>
+      </details>
+      <details>
+        <summary>Relationship</summary>
+        <div id="relationship-meters"></div>
+        <form id="relationship-settings">
+          <label>Temperament<select name="temperament"><option value="steady">Steady</option><option value="expressive">Expressive</option><option value="guarded">Guarded</option></select></label>
+          <label>Pace<select name="pace"><option value="slow">Slow</option><option value="natural">Natural</option><option value="quick">Quick</option></select></label>
+          <label>Frame<select name="frame"><option value="platonic">Platonic</option><option value="romantic">Romantic</option></select></label>
+          <label>Expected contact interval in hours<input name="connectionHours" type="number" min="6" max="336" required></label>
+          <button>Save relationship settings</button>
+        </form>
+        <form id="relationship-event">
+          <label>Experience type<select name="kind"><option value="connection">Connection</option><option value="rupture">Rupture</option><option value="repair">Repair</option><option value="correction">Correction</option></select></label>
+          <label>Topic<input name="topic" maxlength="100" required></label>
+          <label>Experience<textarea name="note" maxlength="500" required></textarea></label>
+          <label>Intensity<input name="strength" type="number" min="0.1" max="1" step="0.1" value="0.5" required></label>
+          <label hidden id="relationship-related">Related experience<select name="related"></select></label>
+          <button>Record experience</button>
+        </form>
+        <div id="relationship-events"></div>
+        <form id="relationship-absence">
+          <label>Expected absence begins<input name="starts" type="datetime-local" required></label>
+          <label>Expected absence ends<input name="ends" type="datetime-local" required></label>
+          <label>Reason<input name="reason" maxlength="200" required></label>
+          <button>Record expected absence</button>
+        </form>
+        <div id="relationship-absences"></div>
       </details>
       <form id="wardrobe-item">
         <label>Garment<input name="name" maxlength="100" required></label>

@@ -85,6 +85,9 @@ shows their dated entries. Chapters use closed months and carry sparse material
 forward. **Learn quiet hours** uses a profile’s recent owner activity to adjust
 the quiet window when enabled. **Ambient sensors** record local date, moon,
 season and contact, plus external weather only if opted in with a location.
+**Relationship meters** track contact, owner-recorded experiences, and expected
+absences. Choose temperament and pace, or record a repair or correction, under
+Companion life.
 
 ## Verification
 

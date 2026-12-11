@@ -151,8 +151,8 @@ async function refreshPanel() {
     el('wardrobe').replaceChildren();
     if (!selected) return;
     const prefix = '/profiles/' + selected;
-    const [life, garments, sensors] = await Promise.all([
-      api(prefix + '/presence'), api(prefix + '/wardrobe'), api(prefix + '/sensors'),
+    const [life, garments, sensors, relationship] = await Promise.all([
+      api(prefix + '/presence'), api(prefix + '/wardrobe'), api(prefix + '/sensors'), api(prefix + '/relationship'),
     ]);
     if (selected !== profile || view !== panel) return;
     for (const scene of life.history.slice(0, 10)) {
@@ -169,6 +169,7 @@ async function refreshPanel() {
         .join(' · ');
       return formatArticle(row.name + (row.state === 'unavailable' ? ' · unavailable' : ''), summary);
     }));
+    displayRelationship(relationship);
     for (const garment of garments) el('wardrobe').append(formatArticle(garment.name, garment.coverage));
     return;
   }
@@ -651,4 +652,63 @@ handle('sensor-settings', 'submit', async e => {
     location: location.value, latitude: latitude.value === '' ? null : latitude.valueAsNumber,
   }));
   if (selected === profile) await refreshPanel();
+});
+
+let relationshipEvents = [];
+
+function displayRelationship(relationship) {
+  const form = el('relationship-settings').elements;
+  for (const name of ['temperament', 'pace', 'frame']) form[name].value = relationship.policy[name];
+  form.connectionHours.value = relationship.policy.connection_hours;
+  const latest = relationship.meters[0];
+  el('relationship-meters').replaceChildren();
+  if (latest) {
+    const values = Object.entries(latest.data.values)
+      .map(([key, value]) => key + ' ' + Math.round(key === 'closeness' ? value : value * 100) + '%');
+    el('relationship-meters').append(formatArticle(latest.data.stage + ' · ' + latest.day, values.join(' · ')));
+  }
+  relationshipEvents = relationship.events;
+  el('relationship-events').replaceChildren(...relationshipEvents.map(event =>
+    formatArticle(event.topic + ' · ' + event.kind, event.note)));
+  el('relationship-absences').replaceChildren(...relationship.absences.map(row =>
+    formatArticle(row.reason, new Date(row.starts).toLocaleString() + ' – ' + new Date(row.ends).toLocaleString())));
+  updateRelationshipRelated();
+}
+
+function updateRelationshipRelated() {
+  const { kind, related } = el('relationship-event').elements;
+  const hasRelated = kind.value === 'repair' || kind.value === 'correction';
+  el('relationship-related').hidden = !hasRelated;
+  related.required = hasRelated;
+  const options = relationshipEvents.filter(row => kind.value === 'repair' ? row.kind === 'rupture' : row.kind !== 'correction');
+  related.replaceChildren(new Option('Choose an experience', ''),
+    ...options.map(row => new Option(row.topic + ' · ' + new Date(row.created).toLocaleString(), row.id)));
+}
+
+handle('relationship-event', 'change', e => {
+  if (e.target.name === 'kind') updateRelationshipRelated();
+});
+handle('relationship-settings', 'submit', async e => {
+  const { temperament, pace, frame, connectionHours } = e.target.elements;
+  await api('/profiles/' + profile + '/relationship', post({
+    temperament: temperament.value, pace: pace.value, frame: frame.value, connectionHours: connectionHours.valueAsNumber,
+  }));
+  say('Relationship settings saved.');
+});
+handle('relationship-event', 'submit', async e => {
+  const selected = profile;
+  const { kind, topic, note, strength, related } = e.target.elements;
+  await api('/profiles/' + selected + '/relationship/events', post({
+    kind: kind.value, topic: topic.value, note: note.value, strength: strength.valueAsNumber,
+    related: related.required ? related.value : null,
+  }));
+  if (selected === profile) { e.target.reset(); await refreshPanel(); }
+});
+handle('relationship-absence', 'submit', async e => {
+  const selected = profile;
+  const { starts, ends, reason } = e.target.elements;
+  await api('/profiles/' + selected + '/relationship/absences', post({
+    starts: new Date(starts.value).toISOString(), ends: new Date(ends.value).toISOString(), reason: reason.value,
+  }));
+  if (selected === profile) { e.target.reset(); await refreshPanel(); }
 });

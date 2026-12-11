@@ -7,6 +7,7 @@ import { createVault } from './vault.mjs';
 import { Store } from './store.mjs';
 import { createPiRuntime } from './pi-runtime.mjs';
 import { Scheduler } from './scheduler.mjs';
+import { Relationship } from './relationship.mjs';
 import { Sensors } from './sensors.mjs';
 import { AdaptiveQuietHours } from './quiet-hours.mjs';
 import { Outbox } from './outbox.mjs';
@@ -39,6 +40,7 @@ const store = new Store(join(directory, 'companion.sqlite'));
 const presence = new Presence(store);
 const offRecord = new OffRecord(store, request => runtime.offRecord(request));
 const sensors = new Sensors(store, { offRecord });
+const relationship = new Relationship(store, offRecord);
 const runtime = await createPiRuntime({
   directory, store, presence, sensors, model, routes, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
   provider: process.env.TAMANITOMO_PROVIDER || 'openai',
@@ -91,6 +93,7 @@ const speech = process.env.TAMANITOMO_SPEECH_ENDPOINT && createSpeech({
   voice: process.env.TAMANITOMO_SPEECH_VOICE,
 });
 const handlers = createMaintenance();
+handlers.set('meters', request => relationship.run(request));
 handlers.set('sensors', request => sensors.run(request));
 const reflectionJobs = ['weekly', 'monthly', 'story'];
 for (const kind of reflectionJobs) handlers.set(kind, request => reflections.run(kind, request));
@@ -105,7 +108,7 @@ handlers.set('checkin', request => checkin.run(request));
 handlers.set('daily', dailyJournal(journal, request => runtime.journal(request)));
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
 const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin', 'timeline', ...presenceJobs, ...reflectionJobs] });
-const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, token });
+const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, relationship, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);

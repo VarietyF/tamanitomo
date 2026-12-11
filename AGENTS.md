@@ -4,7 +4,7 @@ This fork builds a standalone application for fresh profiles. The upstream commi
 behavior inventory live in spec/. Upstream code is a reference. A production dependency on
 the old agent runtime or an existing profile is a regression.
 
-Work on beta. Record evidence and remaining gates in verification/agent-state.json. A
+Work on pi-rewrite. Record evidence and remaining gates in verification/agent-state.json. A
 prototype passing one test is partial evidence. Leave parity items pending until the final
 contract passes with the required environment. Continue independent work when a live
 integration or GitHub credential is unavailable. Test with synthetic profiles, a temporary

@@ -79,11 +79,12 @@
         "weekly and monthly reflection records with bounded cited inputs",
         "closed-month story chapters defer sparse months and aggregate later",
         "weekly opt-in adaptive quiet policy using distinct owner nights",
-        "no-model contact, daylight and optional weather poll"
+        "no-model contact, daylight and optional weather poll",
+        "daily relationship meters from deduplicated contact, expected absences, and linked owner events"
       ],
       "remaining": [
         "original weekly/monthly consolidation and story archive behaviors",
-        "autonomy, independent work, hygiene and relationship meter jobs",
+        "autonomy, independent work, and hygiene jobs",
         "quiet-hours schedule resync, full sensor set and manifest lifecycle comparison"
       ]
     },
@@ -139,10 +140,11 @@
         "profile-owned plain Markdown vault with path checks and versioned writes",
         "scheduled local Git snapshots for Markdown notes",
         "profile-owned wardrobe, fictional presence history, protected state transitions, and recency in chat",
-        "profile-owned ambient settings and recent observations in chat"
+        "profile-owned ambient settings and recent observations in chat",
+        "relationship settings, owner-entered experiences, and expected absences"
       ],
       "remaining": [
-        "vault Git maintenance, search and backlinks, share policy, senses, relationship, viewing and devices"
+        "vault Git maintenance, search and backlinks, share policy, remaining senses and relationship behavior, viewing and devices"
       ]
     },
     "R07": {

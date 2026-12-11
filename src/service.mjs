@@ -48,7 +48,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, relationship, token, log = console }) {
   const operations = new Map();
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
@@ -162,6 +162,12 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (journal && section === 'journal' && parts.length === 5 && req.method === 'GET') {
       return json(res, 200, journal.entry(profile, id));
+    }
+    if (relationship && section === 'relationship') {
+      if (parts.length === 4 && req.method === 'GET') return json(res, 200, relationship.read(profile));
+      if (parts.length === 4 && req.method === 'POST') return json(res, 200, relationship.configure(profile, await body(req)));
+      if (parts.length === 5 && id === 'events' && req.method === 'POST') return json(res, 201, relationship.record(profile, await body(req)));
+      if (parts.length === 5 && id === 'absences' && req.method === 'POST') return json(res, 201, relationship.absence(profile, await body(req)));
     }
     if (sensors && section === 'sensors' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, { policy: sensors.policy(profile), readings: sensors.current(profile) });
