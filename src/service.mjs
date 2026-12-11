@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
+import { imageLimit } from './image-providers.mjs';
 import { audioInputType, audioLimit } from './speech.mjs';
 import { Rejected } from './store.mjs';
 import { createVaultNavigation } from './vault-navigation.mjs';
@@ -49,7 +50,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, relationship, work, hygiene, loops, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, hygiene, loops, token, log = console }) {
   const operations = new Map();
   const navigation = vault && createVaultNavigation(vault);
   const listeners = new Map();
@@ -320,6 +321,24 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     if (photos && section === 'photos' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, { providers: [...photos.providers.keys()], photos: photos.list(profile) });
       if (req.method === 'POST') return json(res, 202, photos.generate(profile, await body(req)));
+    }
+    if (albums && section === 'albums') {
+      if (parts.length === 4 && req.method === 'GET') return json(res, 200, albums.list(profile));
+      if (parts.length === 4 && req.method === 'POST') return json(res, 201, albums.album(profile, (await body(req)).name));
+      if (parts.length === 5 && req.method === 'GET') return json(res, 200, albums.listImages(profile, id));
+      if (id && action === 'upload' && req.method === 'POST') {
+        return json(res, 201, albums.upload(profile, id, { name: url.searchParams.get('name'),
+          key: req.headers['idempotency-key'] ?? '', bytes: await requestBytes(req, imageLimit) }));
+      }
+      if (id && action && req.method === 'GET') {
+        const image = albums.bytes(profile, id, action);
+        res.writeHead(200, { 'Content-Type': image.type, 'Cache-Control': 'no-store' });
+        res.end(image.image);
+        return;
+      }
+    }
+    if (albums && section === 'photos' && id && action === 'album' && req.method === 'POST') {
+      return json(res, 201, albums.favorite(profile, id, await body(req)));
     }
     if (photos && section === 'photos' && id && action === 'review' && req.method === 'POST') {
       return json(res, 200, photos.review(profile, id, (await body(req)).choice));

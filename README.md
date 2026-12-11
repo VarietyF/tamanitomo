@@ -98,7 +98,9 @@ Review the transcription before sending it as a chat message.
 wake, and wind-down in Jobs. Automatic photos require a timeline policy, a
 configured generator, and an enabled Timeline photos job. They use a recent
 public, awake episode. Enable Timeline cleanup to enforce the policy’s age and
-storage limits on automatic photos.
+storage limits on automatic photos. Approved photos can be copied into an album.
+Album copies survive timeline cleanup. You can also upload a PNG, JPEG, or WebP
+image to an album without invoking a generator.
 
 In **Jobs → Add companion routines**, install the default schedules in one step.
 Choose whether to enable model-based routines. Image schedules are added paused.

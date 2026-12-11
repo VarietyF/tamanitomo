@@ -26,6 +26,11 @@ export class Photos {
       profile TEXT PRIMARY KEY REFERENCES profiles(id), enabled INTEGER NOT NULL,
       provider TEXT NOT NULL, retention_days INTEGER NOT NULL, budget_bytes INTEGER NOT NULL
     ) STRICT;`);
+    store.db.exec(`CREATE TABLE IF NOT EXISTS timeline_attempts (
+      profile TEXT NOT NULL REFERENCES profiles(id), request_key TEXT NOT NULL, created INTEGER NOT NULL,
+      PRIMARY KEY(profile,request_key)
+    ) STRICT;
+    INSERT OR IGNORE INTO timeline_attempts SELECT profile,request_key,created FROM photos WHERE origin='timeline';`);
     store.run("UPDATE photos SET state='interrupted',finished=? WHERE state='generating'", store.clock());
   }
   list(profile) {
@@ -43,6 +48,7 @@ export class Photos {
     this.store.profile(profile);
     const key = text(input.key, 'Request key', 128);
     if (!['manual', 'timeline'].includes(origin)) throw new Error('Invalid photo origin.');
+    if (origin === 'manual' && key.startsWith('timeline:')) throw new Rejected(400, 'Choose a different image request key.');
     const prompt = text(input.prompt, 'Image prompt', 4000);
     const provider = text(input.provider, 'Image provider', 80);
     const generation = this.store.transaction(() => {
@@ -58,6 +64,7 @@ export class Photos {
         throw new Rejected(409, 'A photo is already generating for this companion.');
       }
       const id = randomUUID();
+      if (origin === 'timeline') this.store.run('INSERT INTO timeline_attempts VALUES (?,?,?)', profile, key, this.store.clock());
       this.store.run(`INSERT INTO photos(id,profile,request_key,provider,prompt,created,state,review,origin)
         VALUES (?,?,?,?,?,?,'generating','unreviewed',?)`, id, profile, key, provider, prompt, this.store.clock(), origin);
       return { id, created: true };
@@ -125,7 +132,7 @@ export class Photos {
       return { state: 'skipped', detail: 'There is no recent public, awake scene to photograph.' };
     }
     const key = 'timeline:' + scene.id;
-    if (this.store.one('SELECT 1 FROM photos WHERE profile=? AND request_key=?', profile, key)) {
+    if (this.store.one('SELECT 1 FROM timeline_attempts WHERE profile=? AND request_key=?', profile, key)) {
       return { state: 'skipped', detail: 'The current episode already has a photo request.' };
     }
     if (this.store.one("SELECT 1 FROM photos WHERE profile=? AND state='generating'", profile)) {

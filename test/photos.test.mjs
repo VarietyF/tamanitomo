@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../src/store.mjs';
+import { Albums } from '../src/albums.mjs';
 import { Photos } from '../src/photos.mjs';
 import { openAIImages, comfyImages } from '../src/image-providers.mjs';
 
@@ -60,7 +61,7 @@ test('photo preview and review work through authenticated HTTP routes', async ()
   const photos = new Photos(store, { providers: new Map([['sample', async () => png]]) });
   const a = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Friendly' }).id;
   const b = store.addProfile({ name: 'Oak', owner: 'Sam', persona: 'Gentle' }).id;
-  const service = createService({ store, runtime: {}, photos, token: 'test-secret' });
+  const service = createService({ store, runtime: {}, photos, albums: new Albums(store), token: 'test-secret' });
   await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
   const root = 'http://127.0.0.1:' + service.server.address().port;
   const auth = { Authorization: 'Bearer test-secret' };
@@ -74,16 +75,34 @@ test('photo preview and review work through authenticated HTTP routes', async ()
     await photos.inflight.get(id)?.task;
     const photoPath = root + path + '/' + id;
     assert.equal((await fetch(photoPath + '/image', { headers: auth })).status, 409);
+    assert.equal((await fetch(photoPath + '/album', post({ album: 'Favorites' }))).status, 409);
     assert.equal((await fetch(root + '/api/profiles/' + b + '/photos/' + id + '/preview', { headers: auth })).status, 404);
     const preview = await fetch(photoPath + '/preview', { headers: auth });
     assert.equal(preview.headers.get('content-type'), 'image/png');
     assert.deepEqual(Buffer.from(await preview.arrayBuffer()), png);
     assert.equal((await fetch(photoPath + '/review', post({ choice: 'approved' }))).status, 200);
     assert.equal((await fetch(photoPath + '/image', { headers: auth })).status, 200);
+    const kept = await fetch(photoPath + '/album', post({ album: 'Favorites' }));
+    assert.equal(kept.status, 201);
+    const favorite = await kept.json();
+    const album = root + '/api/profiles/' + a + '/albums/' + favorite.album;
+    assert.equal((await (await fetch(album, { headers: auth })).json()).length, 1);
+    const view = await fetch(album + '/' + favorite.id, { headers: auth });
+    assert.equal(view.headers.get('content-type'), 'image/png');
+    assert.deepEqual(Buffer.from(await view.arrayBuffer()), png);
+    const foreign = root + '/api/profiles/' + b + '/albums/' + favorite.album;
+    assert.equal((await fetch(foreign, { headers: auth })).status, 404);
+    assert.equal((await fetch(foreign + '/' + favorite.id, { headers: auth })).status, 404);
+    const upload = data => fetch(album + '/upload?name=owner.png', { method: 'POST',
+      headers: { ...auth, 'Content-Type': 'image/png', 'Idempotency-Key': 'upload-one' }, body: data });
+    assert.equal((await upload(Buffer.from('not an image'))).status, 400);
+    const imported = await upload(png);
+    assert.equal(imported.status, 201);
+    assert.equal((await (await upload(png)).json()).id, (await imported.json()).id);
   } finally { await Promise.all([service.stop(), photos.stop()]); store.close(); }
 });
 
-test('timeline captures an opted-in public episode once and retention preserves manual photos', async () => {
+test('timeline captures a public episode once and retention preserves manual photos and albums', async () => {
   const { Presence } = await import('../src/presence.mjs');
   let now = Date.parse('2026-03-19T13:00:00Z');
   const store = new Store(':memory:', () => now);
@@ -103,8 +122,15 @@ test('timeline captures an opted-in public episode once and retention preserves 
     const manual = photos.generate(profile, { key: 'manual', provider: 'sample', prompt: 'A plant' });
     await photos.inflight.get(manual.id).task;
     assert.equal(count, 2);
-    now += 2 * 24 * 3600000;
+    const albums = new Albums(store);
+    const automatic = photos.list(profile).find(row => row.origin === 'timeline');
+    photos.review(profile, automatic.id, 'approved');
+    const favorite = albums.favorite(profile, automatic.id, {});
+    photos.configureTimeline(profile, { enabled: true, provider: 'sample', retentionDays: 1, budgetMiB: 16 });
+    store.run('UPDATE timeline_policy SET budget_bytes=? WHERE profile=?', 1, profile);
     assert.equal(photos.cleanup({ profile, occurrence: now }).state, 'completed');
+    assert.deepEqual(Buffer.from(albums.bytes(profile, favorite.album, favorite.id).image), png);
+    assert.equal(albums.favorite(profile, automatic.id, {}).id, favorite.id);
     assert.deepEqual(photos.list(profile).map(x => [x.id, x.origin]), [[manual.id, 'manual']]);
     assert.equal((await run()).state, 'skipped');
     assert.equal(count, 2);

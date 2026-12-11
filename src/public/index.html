@@ -237,6 +237,19 @@
       </details>
       <button type="button" id="refresh-photos">Refresh gallery</button>
       <div id="photo-gallery"></div>
+      <details>
+        <summary>Albums</summary>
+        <form id="album-create">
+          <label>Album name<input name="name" maxlength="61" required></label>
+          <button>Add album</button>
+        </form>
+        <label>Browse album<select id="photo-album"></select></label>
+        <form id="album-upload" hidden>
+          <label>Add an image<input name="photo" type="file" accept="image/png,image/jpeg,image/webp" required></label>
+          <button>Upload image</button>
+        </form>
+        <div id="album-images"></div>
+      </details>
     </section>
   </main>
   <p id="status" role="status"></p>

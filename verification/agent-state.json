@@ -177,11 +177,13 @@
         "OpenAI image bytes and ComfyUI submission/history/view protocol fixtures",
         "authenticated gallery preview, manual approval and hold gate",
         "configured speech transcription and playback HTTP fixtures, with transcribed words held for review in the browser",
-        "timeline skips private and sleeping scenes, deduplicates episode generation, and retains manual photos"
+        "timeline skips private and sleeping scenes, deduplicates episode generation, and retains manual photos",
+        "album copies preserve approved images through timeline pruning, and authenticated uploads accept validated image types",
+        "timeline keeps durable attempt IDs after pruning to avoid repeated generation"
       ],
       "remaining": [
         "live image and speech provider evidence",
-        "timeline album controls and broader policy",
+        "broader timeline and photo delivery policy",
         "category and identity workflows, vision review, photo attachment delivery, voice device qualification and other providers"
       ]
     }

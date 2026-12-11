@@ -9,6 +9,7 @@ let privateSession = null;
 let privateHistory = [];
 let privateCandidates = [];
 const photoUrls = new Set();
+const albumUrls = new Set();
 let speech = {};
 let recording;
 let playbackUrl;
@@ -538,6 +539,7 @@ handle('private-chat', 'submit', async e => {
 function clearPhotoUrls() {
   for (const url of photoUrls) URL.revokeObjectURL(url);
   photoUrls.clear();
+  clearAlbumPreviews();
 }
 
 async function showPhotos(selected) {
@@ -546,8 +548,8 @@ async function showPhotos(selected) {
   gallery.replaceChildren();
   if (!selected) return;
   const prefix = '/profiles/' + selected + '/photos';
-  const [{ providers, photos }, policy] = await Promise.all([
-    api(prefix), api('/profiles/' + selected + '/photo-timeline'),
+  const [{ providers, photos }, policy, albums] = await Promise.all([
+    api(prefix), api('/profiles/' + selected + '/photo-timeline'), api('/profiles/' + selected + '/albums'),
   ]);
   if (profile !== selected || panel !== 'photos') return;
   const dropdown = el('photo-generate').elements.provider;
@@ -562,6 +564,11 @@ async function showPhotos(selected) {
   timeline.budgetMiB.value = policy.budget_bytes / (1024 * 1024);
   el('generate-photo').disabled = providers.length === 0;
   if (!providers.length) say('No image generator is configured.');
+  const album = el('photo-album');
+  const currentAlbum = album.value;
+  album.replaceChildren(new Option('Choose an album', ''), ...albums.map(item =>
+    new Option(item.name + ' · ' + item.images, item.id)));
+  if (albums.some(item => item.id === currentAlbum)) album.value = currentAlbum;
   const rows = photos.map(photo => {
     const row = formatArticle(photo.prompt, photo.state === 'ready' ? photo.review : photo.state);
     if (photo.state !== 'ready') return row;
@@ -600,9 +607,27 @@ async function showPhotos(selected) {
       }
     });
     row.append(preview);
+    if (photo.review === 'approved') {
+      const keep = document.createElement('button');
+      keep.type = 'button';
+      keep.textContent = 'Keep in album';
+      keep.addEventListener('click', () => void (async () => {
+        if (selected !== profile) return;
+        const chosen = albums.find(item => item.id === album.value);
+        const item = await api(prefix + '/' + photo.id + '/album', post({ album: chosen?.name ?? 'Favorites' }));
+        if (selected === profile) {
+          await refreshPanel();
+          album.value = item.album;
+          await showAlbum();
+          say('Photo kept in ' + (chosen?.name ?? 'Favorites') + '.');
+        }
+      })().catch(error => say(error.message)));
+      row.append(keep);
+    }
     return row;
   });
   gallery.replaceChildren(...rows);
+  await showAlbum();
 }
 
 handle('refresh-photos', 'click', refreshPanel);
@@ -938,4 +963,63 @@ handle('private-keep', 'submit', async e => {
     showPrivateCandidates([]);
     await refreshPanel();
   }
+});
+
+function clearAlbumPreviews() {
+  for (const url of albumUrls) URL.revokeObjectURL(url);
+  albumUrls.clear();
+}
+
+async function showAlbum() {
+  clearAlbumPreviews();
+  const selected = profile;
+  const id = el('photo-album').value;
+  const gallery = el('album-images');
+  gallery.replaceChildren();
+  el('album-upload').hidden = !id;
+  if (!id || !selected) return;
+  const target = '/profiles/' + selected + '/albums/' + id;
+  const rows = await api(target);
+  if (selected !== profile || panel !== 'photos' || id !== el('photo-album').value) return;
+  for (const item of rows) {
+    const row = formatArticle(item.label, new Date(item.created).toLocaleString());
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'View image';
+    button.addEventListener('click', () => void (async () => {
+      button.disabled = true;
+      const response = await api(target + '/' + item.id, { raw: true });
+      const blob = await response.blob();
+      if (selected !== profile || !row.isConnected || panel !== 'photos') return;
+      const url = URL.createObjectURL(blob);
+      albumUrls.add(url);
+      const image = document.createElement('img');
+      image.src = url;
+      image.alt = item.label;
+      button.replaceWith(image);
+    })().catch(error => { button.disabled = false; say(error.message); }));
+    row.append(button);
+    gallery.append(row);
+  }
+}
+
+handle('photo-album', 'change', showAlbum);
+handle('album-create', 'submit', async e => {
+  const selected = profile;
+  const album = await api('/profiles/' + selected + '/albums', post({ name: e.target.elements.name.value }));
+  if (selected !== profile) return;
+  e.target.reset();
+  await refreshPanel();
+  el('photo-album').value = album.id;
+  await showAlbum();
+});
+handle('album-upload', 'submit', async e => {
+  const selected = profile;
+  const id = el('photo-album').value;
+  const file = e.target.elements.photo.files[0];
+  if (!id || !file) return;
+  await api('/profiles/' + selected + '/albums/' + id + '/upload?name=' + encodeURIComponent(file.name), {
+    method: 'POST', headers: { 'Content-Type': file.type, 'Idempotency-Key': crypto.randomUUID() }, body: file,
+  });
+  if (selected === profile) { e.target.reset(); await refreshPanel(); }
 });
