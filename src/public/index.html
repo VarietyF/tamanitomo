@@ -107,6 +107,11 @@
     </section>
     <section id="vault-panel" aria-label="Vault" hidden>
       <h2>Vault</h2>
+      <form id="vault-search">
+        <label>Search vault<input name="query" type="search" minlength="2" maxlength="200" required></label>
+        <button>Search</button>
+      </form>
+      <div id="vault-search-results"></div>
       <label>Notes<select id="vault-notes"></select></label>
       <button type="button" id="vault-open">Open note</button>
       <button type="button" id="vault-new">New note</button>
@@ -115,6 +120,8 @@
         <label>Markdown<textarea name="content"></textarea></label>
         <button>Save note</button>
         <button type="button" id="vault-share" disabled>Share saved version with companion</button>
+        <button type="button" id="vault-related" disabled>Find backlinks</button>
+        <div id="vault-backlinks"></div>
       </form>
     </section>
     <section id="memory-panel" aria-label="Memory review" hidden>

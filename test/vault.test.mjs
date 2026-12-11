@@ -4,6 +4,7 @@ import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../src/store.mjs';
+import { createVaultNavigation } from '../src/vault-navigation.mjs';
 import { createVault } from '../src/vault.mjs';
 
 test('Markdown vault is profile-scoped, path-contained, and uses optimistic writes', async () => {
@@ -53,5 +54,39 @@ test('vault snapshot stores Markdown changes in a local repository and skips an 
     assert.equal((await run({ profile })).state, 'skipped');
     const files = execFileSync('git', ['ls-tree', '--name-only', 'HEAD'], { cwd: await vault.root(profile), encoding: 'utf8' });
     assert.equal(files.trim(), 'Day.md');
+  } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('vault navigation searches filenames and text and separates confirmed links from ambiguous names', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'tamanitomo-vault-links-'));
+  const store = new Store(':memory:');
+  try {
+    const p = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Friendly' }).id;
+    const q = store.addProfile({ name: 'Oak', owner: 'Sam', persona: 'Gentle' }).id;
+    const vault = createVault(directory, store);
+    const nav = createVaultNavigation(vault);
+    const write = (profile, path, content) => vault.write(profile, path, { version: null, content });
+    await write(p, 'A/Garden.md', '---\naliases: [Basil patch]\n---\n# My herbs\nA spot for háRSfa.');
+    await write(p, 'B/Garden.md', '# Second plot');
+    await write(p, 'B/Daily.md', '[[A/Garden#My herbs|herbs]] then [relative](../A/Garden.md#my-herbs)');
+    await write(p, 'A/Ambiguous.md', '[[Garden]] and https://example.invalid');
+    await write(p, 'A/Embed.md', '![[Basil patch]]');
+    await write(p, 'A/Mentions.md', 'We visited the basil patch.');
+    await write(p, 'A/Code.md', '\x60\x60\x60md\n[[A/Garden]]\n\x60\x60\x60\n\x60[[Basil patch]]\x60');
+    await write(q, 'Foreign.md', 'hársfa [[A/Garden]]');
+    const result = await nav.search(p, 'HÁRSFA');
+    assert.equal(result.limited, false);
+    assert.deepEqual(result.matches.map(row => row.path), ['A/Garden.md']);
+    assert.deepEqual((await nav.search(p, 'Daily.md')).matches.map(row => row.path), ['B/Daily.md']);
+    const backlinks = await nav.backlinks(p, 'A/Garden.md');
+    assert.deepEqual(backlinks.linked.map(row => [row.path, row.label, row.embed]), [
+      ['A/Embed.md', 'Basil patch', true], ['B/Daily.md', 'herbs', false], ['B/Daily.md', 'relative', false],
+    ]);
+    assert.deepEqual(backlinks.ambiguous[0].candidates, ['A/Garden.md', 'B/Garden.md']);
+    assert.deepEqual(backlinks.unlinked.map(row => row.path), ['A/Mentions.md']);
+    assert.deepEqual((await nav.resolve(p, { source: 'B/Daily.md', target: 'Basil patch', kind: 'wiki' })).candidates, ['A/Garden.md']);
+    assert.deepEqual((await nav.resolve(p, { source: 'B/Daily.md', target: '../../A/Garden.md', kind: 'md' })).candidates, []);
+    assert.deepEqual((await nav.resolve(p, { source: 'B/Daily.md', target: 'https://example.invalid/A/Garden.md', kind: 'md' })).candidates, []);
+    await assert.rejects(nav.backlinks(q, 'A/Garden.md'), /not found/);
   } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
 });

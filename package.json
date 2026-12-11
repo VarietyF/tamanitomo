@@ -16,7 +16,8 @@
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.9.0",
-    "cron-parser": "5.10.7"
+    "cron-parser": "5.10.7",
+    "yaml": "2.9.0"
   },
   "files": [
     "src",

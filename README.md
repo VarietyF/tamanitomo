@@ -119,6 +119,10 @@ results with verifiable source versions appear in Journal. **Autonomy** records 
 and usually skips unchanged state. **Archive maintenance** files older journal
 entries and activities by month while keeping the original records retrievable.
 
+Vault can search note titles, paths, and content. Backlinks show confirmed links,
+ambiguous names, and plain-text mentions. Wiki aliases and relative Markdown
+links both resolve within the selected profile.
+
 Vault notes are private by default. From Vault, share a saved version to make it
 available to the chat model on request. Saving changed content ends sharing for
 that version. Note tools are absent from profiles without shared notes and read

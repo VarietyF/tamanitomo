@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
 import { audioInputType, audioLimit } from './speech.mjs';
 import { Rejected } from './store.mjs';
+import { createVaultNavigation } from './vault-navigation.mjs';
 import { chatCompletion, createResponse, listCompanionModels, openAIError } from './openai-ingress.mjs';
 
 const assets = new Map([
@@ -50,6 +51,7 @@ function sameToken(expected, candidate) {
 
 export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, relationship, work, hygiene, loops, token, log = console }) {
   const operations = new Map();
+  const navigation = vault && createVaultNavigation(vault);
   const listeners = new Map();
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
@@ -213,6 +215,11 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     if (runtime.preferences && section === 'model-settings' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, runtime.preferences.read(profile));
       if (req.method === 'POST') return json(res, 200, runtime.preferences.configure(profile, await body(req)));
+    }
+    if (navigation && section === 'vault' && parts.length === 5 && req.method === 'GET') {
+      if (id === 'search') return json(res, 200, await navigation.search(profile, url.searchParams.get('q')));
+      if (id === 'backlinks') return json(res, 200, await navigation.backlinks(profile, url.searchParams.get('path')));
+      if (id === 'resolve') return json(res, 200, await navigation.resolve(profile, Object.fromEntries(url.searchParams)));
     }
     if (vault && section === 'vault' && parts.length === 4 && req.method === 'GET') {
       const notePath = url.searchParams.get('path');

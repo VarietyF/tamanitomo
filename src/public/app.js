@@ -415,6 +415,10 @@ function showVaultSharing(shared, available) {
 }
 function resetVault() {
   showVaultSharing(false, false);
+  el('vault-related').disabled = true;
+  el('vault-search-results').replaceChildren();
+  el('vault-search').reset();
+  el('vault-backlinks').replaceChildren();
   vaultVersion = null;
   const form = el('vault-form');
   form.reset();
@@ -425,19 +429,21 @@ handle('vault-new', 'click', () => {
   resetVault();
   el('vault-form').elements.notePath.focus();
 });
-handle('vault-open', 'click', async () => {
+async function readVault(address) {
   const selected = profile;
-  const address = el('vault-notes').value;
   if (!selected || !address) return;
   const result = await api('/profiles/' + selected + '/vault?path=' + encodeURIComponent(address));
-  if (profile !== selected) return;
+  if (profile !== selected || panel !== 'vault') return;
   vaultVersion = result.version;
   const form = el('vault-form');
   form.elements.notePath.value = address;
   form.elements.notePath.readOnly = true;
   form.elements.content.value = result.content;
   showVaultSharing(result.shared, true);
-});
+  el('vault-related').disabled = false;
+  el('vault-backlinks').replaceChildren();
+}
+handle('vault-open', 'click', () => readVault(el('vault-notes').value));
 handle('vault-form', 'submit', async e => {
   const selected = profile;
   if (!selected) return;
@@ -450,6 +456,7 @@ handle('vault-form', 'submit', async e => {
   vaultVersion = result.version;
   notePath.readOnly = true;
   showVaultSharing(previous === result.version && vaultShared, true);
+  el('vault-related').disabled = false;
   say('Vault note saved.');
   await refreshPanel();
 });
@@ -850,4 +857,35 @@ handle('open-loop', 'submit', async e => {
     due: due.value ? new Date(due.value).toISOString() : null,
   }));
   if (selected === profile) { e.target.reset(); await refreshPanel(); }
+});
+
+function vaultResult(path, content) {
+  const row = formatArticle(path, content);
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.textContent = 'Open note';
+  open.addEventListener('click', () => void readVault(path).catch(error => say(error.message)));
+  row.append(open);
+  return row;
+}
+handle('vault-search', 'submit', async e => {
+  const selected = profile;
+  const field = e.target.elements.query;
+  const query = field.value;
+  const result = await api('/profiles/' + selected + '/vault/search?q=' + encodeURIComponent(query));
+  if (selected !== profile || panel !== 'vault' || field.value !== query) return;
+  el('vault-search-results').replaceChildren(...result.matches.map(row => vaultResult(row.path, row.excerpt)));
+  say(result.limited ? 'Search results are limited.' : result.matches.length ? '' : 'No matching notes.');
+});
+handle('vault-related', 'click', async () => {
+  const selected = profile;
+  const address = el('vault-form').elements.notePath.value;
+  const result = await api('/profiles/' + selected + '/vault/backlinks?path=' + encodeURIComponent(address));
+  if (selected !== profile || panel !== 'vault' || el('vault-form').elements.notePath.value !== address) return;
+  el('vault-backlinks').replaceChildren(
+    ...result.linked.map(row => vaultResult(row.path, (row.embed ? 'Embed · ' : 'Link · ') + row.label)),
+    ...result.ambiguous.map(row => vaultResult(row.path, 'Ambiguous link · ' + row.candidates.join(', '))),
+    ...result.unlinked.map(row => vaultResult(row.path, 'Mention · ' + row.excerpt)),
+  );
+  say(result.limited ? 'Backlink results are limited.' : result.linked.length + result.ambiguous.length + result.unlinked.length ? '' : 'No referenced notes.');
 });

@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 
 const lock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'));
 const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-assert.deepEqual(Object.keys(manifest.dependencies).sort(), ['@earendil-works/pi-coding-agent', 'cron-parser']);
+assert.deepEqual(Object.keys(manifest.dependencies).sort(), ['@earendil-works/pi-coding-agent', 'cron-parser', 'yaml']);
 assert.deepEqual(manifest.files, ['src', 'LICENSE', 'README.md', 'THIRD-PARTY-NOTICES.md']);
 assert.ok(Object.keys(lock.packages).every(path => !/(hermes-agent|deepseek-ai\/dsh)/i.test(path)));
 const src = new URL('../src/', import.meta.url);
