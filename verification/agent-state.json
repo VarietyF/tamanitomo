@@ -198,10 +198,12 @@
         "owner and autonomy-created fictional characters recur through profile-owned meeting records and a bounded cast projection",
         "owner grants and revokes model access to exact vault note versions",
         "Pi typed note tool returns bounded excerpts only in the granting profile",
-        "profile-local vault search, wiki and relative link resolution, backlinks, and ambiguous references"
+        "profile-local vault search, wiki and relative link resolution, backlinks, and ambiguous references",
+        "browser and API move a saved Markdown note, preserving confirmed wiki and relative Markdown destinations while reporting ambiguous links",
+        "a persisted move plan resumes after interruption and revokes model shares on changed paths and versions"
       ],
       "remaining": [
-        "vault Git maintenance, link-aware moves, broader share policy, remaining senses and relationship behavior, viewing and devices"
+        "vault Git maintenance, folder moves, trash and export workflows, broader share policy, remaining senses and relationship behavior, viewing and devices"
       ]
     },
     "R07": {

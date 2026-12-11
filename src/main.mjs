@@ -54,6 +54,7 @@ const routePlans = plansConfig && Object.fromEntries(Object.entries(JSON.parse(p
 const unlock = lockInstance(directory);
 const store = new Store(join(directory, 'companion.sqlite'));
 const vault = createVault(directory, store);
+await vault.recoverMoves();
 const cast = new FictionalCast(store, profile => outbox.policy(profile).zone);
 const presence = new Presence(store, { cast });
 const calendar = new LifeCalendar(store, profile => outbox.policy(profile).zone);

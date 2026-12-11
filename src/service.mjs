@@ -253,6 +253,9 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
         return json(res, 200, runtime.approvals.respond(profile, null, { ...input, request_id: id }));
       }
     }
+    if (navigation && section === 'vault' && id === 'move' && parts.length === 5 && req.method === 'POST') {
+      return json(res, 200, await navigation.move(profile, await body(req)));
+    }
     if (navigation && section === 'vault' && parts.length === 5 && req.method === 'GET') {
       if (id === 'search') return json(res, 200, await navigation.search(profile, url.searchParams.get('q')));
       if (id === 'backlinks') return json(res, 200, await navigation.backlinks(profile, url.searchParams.get('path')));

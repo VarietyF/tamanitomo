@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises';
+import { link, lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { Rejected } from './store.mjs';
@@ -74,6 +74,12 @@ export function createVault(directory, store) {
     PRIMARY KEY(profile,path)
   ) STRICT`);
 
+  store.db.exec(`CREATE TABLE IF NOT EXISTS vault_moves (
+    profile TEXT NOT NULL REFERENCES profiles(id), request_key TEXT NOT NULL, id TEXT NOT NULL UNIQUE,
+    source TEXT NOT NULL, destination TEXT NOT NULL, version TEXT NOT NULL, plan TEXT NOT NULL, finished INTEGER,
+    PRIMARY KEY(profile,request_key)
+  ) STRICT`);
+
   async function profileRoot(id, create = true) {
     if (!rootId.test(id)) throw new Rejected(404, 'Profile not found.');
     store.profile(id);
@@ -100,6 +106,67 @@ export function createVault(directory, store) {
     const task = Promise.resolve(before).catch(() => undefined).then(work);
     locks.set(key, task);
     return task.finally(() => { if (locks.get(key) === task) locks.delete(key); });
+  }
+
+  async function currentNote(file) {
+    try { return await note(file); }
+    catch (error) {
+      if (error instanceof Rejected && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  async function saveBytes(file, content, tmp, replace = true) {
+    const fd = await open(tmp, 'wx', 0o600);
+    try {
+      try { await fd.writeFile(content); await fd.sync(); }
+      finally { await fd.close(); }
+      if (replace) await rename(tmp, file);
+      else {
+        try { await link(tmp, file); }
+        catch (error) {
+          if (error.code === 'EEXIST') throw new Rejected(409, 'A vault item already exists at the destination.');
+          throw error;
+        }
+      }
+    } finally { await rm(tmp, { force: true }); }
+  }
+
+  function assertIdle(id) {
+    if (store.one('SELECT 1 FROM vault_moves WHERE profile=? AND finished IS NULL', id)) {
+      throw new Rejected(409, 'Resume the unfinished vault move before making other vault changes.');
+    }
+  }
+
+  async function finishMove(id, row) {
+    const { updates, rewritten, ambiguous } = JSON.parse(row.plan);
+    if (row.finished === null) {
+      const source = await locate(id, row.source);
+      const old = await currentNote(source);
+      if (old && old.version !== row.version) {
+        throw new Rejected(409, 'The source note changed during the move. Check it before retrying.');
+      }
+      for (const [index, edit] of updates.entries()) {
+        const file = await locate(id, edit.dest, edit.source !== edit.dest);
+        const tmp = join(file.slice(0, -basename(file).length), '.move-' + row.id + '-' + index);
+        await rm(tmp, { force: true });
+        const saved = await currentNote(file);
+        if (saved?.version === digest(edit.content)) continue;
+        const expected = edit.source === edit.dest ? edit.version : null;
+        if ((saved?.version ?? null) !== expected) {
+          throw new Rejected(409, 'A vault note changed during the move. Check ' + edit.dest + ' before retrying.');
+        }
+        await saveBytes(file, edit.content, tmp, expected !== null);
+      }
+      const remaining = await currentNote(source);
+      if (remaining) {
+        if (remaining.version !== row.version) throw new Rejected(409, 'The source note changed during the move. Check it before retrying.');
+        await rm(source);
+      }
+      store.run("UPDATE vault_moves SET finished=?, plan=? WHERE id=?", store.clock(),
+        JSON.stringify({ rewritten, ambiguous }), row.id);
+    }
+    return { path: row.destination, rewritten, ambiguous };
   }
 
   async function *entries(home, parts = []) {
@@ -139,7 +206,8 @@ export function createVault(directory, store) {
     share(id, path, input) {
       parse(path);
       if (typeof input.enabled !== 'boolean') throw new Rejected(400, 'Specify whether to share this note version.');
-      return serialized(id + '/' + path.toLowerCase(), async () => {
+      return serialized(id, async () => {
+        assertIdle(id);
         const current = await note(await locate(id, path));
         if (input.enabled && current.version !== input.version) throw new Rejected(409, 'Reload the note before sharing.');
         if (input.enabled) {
@@ -167,6 +235,54 @@ export function createVault(directory, store) {
       }
       return current;
     },
+    move(id, input, planMove) {
+      const { path, dest, version, key } = input;
+      if (!isNote(parse(path).at(-1)) || !isNote(parse(dest).at(-1))) throw new Rejected(400, 'Choose Markdown note paths.');
+      if (path.normalize('NFKC').toLowerCase() === dest.normalize('NFKC').toLowerCase()) {
+        throw new Rejected(400, 'Choose a different destination path.');
+      }
+      if (typeof key !== 'string' || !/^[!-~]{1,128}$/.test(key) || !/^[a-f0-9]{64}$/.test(version ?? '')) {
+        throw new Rejected(400, 'Supply a request key and the saved note version.');
+      }
+      return serialized(id, async () => {
+        store.profile(id);
+        const prior = store.one('SELECT * FROM vault_moves WHERE profile=? AND request_key=?', id, key);
+        if (prior) {
+          if (prior.source !== path || prior.destination !== dest || prior.version !== version) {
+            throw new Rejected(409, 'Request key already names a different vault move.');
+          }
+          return finishMove(id, prior);
+        }
+        assertIdle(id);
+        const current = await note(await locate(id, path));
+        if (current.version !== version) throw new Rejected(409, 'Vault note changed. Reload before moving.');
+        if (await currentNote(await locate(id, dest, true))) throw new Rejected(409, 'A vault note already exists at the destination.');
+        const plan = await planMove(path, dest);
+        const source = plan.updates.find(edit => edit.source === path);
+        if (source?.version !== version) throw new Rejected(409, 'Vault note changed during the link scan.');
+        const serializedPlan = JSON.stringify(plan);
+        if (plan.updates.some(edit => Buffer.byteLength(edit.content) > noteLimit) ||
+            Buffer.byteLength(serializedPlan) > 16 * 1024 * 1024) {
+          throw new Rejected(413, 'The vault move rewrites too much material.');
+        }
+        const row = { id: randomUUID(), source: path, destination: dest, version, plan: serializedPlan, finished: null };
+        store.transaction(() => {
+          store.run('INSERT INTO vault_moves VALUES (?,?,?,?,?,?,?,NULL)', id, key, row.id, path, dest, version, row.plan);
+          for (const edit of plan.updates) store.run('DELETE FROM vault_shares WHERE profile=? AND (path=? COLLATE NOCASE OR path=? COLLATE NOCASE)',
+            id, edit.source, edit.dest);
+        });
+        return finishMove(id, row);
+      });
+    },
+    async recoverMoves() {
+      const pending = store.all('SELECT * FROM vault_moves WHERE finished IS NULL');
+      for (const row of pending) {
+        try { await serialized(row.profile, () => finishMove(row.profile, row)); }
+        catch (error) {
+          if (!(error instanceof Rejected)) throw error;
+        }
+      }
+    },
     write(id, path, input) {
       parse(path);
       if (typeof input.content !== 'string' || Buffer.byteLength(input.content) > noteLimit) {
@@ -175,23 +291,16 @@ export function createVault(directory, store) {
       if (input.version !== null && !/^[a-f0-9]{64}$/.test(input.version ?? '')) {
         throw new Rejected(400, 'Supply the current note version, or null to create one.');
       }
-      return serialized(id + '/' + path.toLowerCase(), async () => {
+      return serialized(id, async () => {
+        assertIdle(id);
         const file = await locate(id, path, input.version === null);
-        const current = await note(file).catch(error => {
-          if (error instanceof Rejected && error.status === 404) return null;
-          throw error;
-        });
+        const current = await currentNote(file);
         if ((current?.version ?? null) !== input.version) throw new Rejected(409, 'Vault note changed. Reload before saving.');
         const tmp = join(file.slice(0, -basename(file).length), '.edit-' + randomUUID());
-        const fd = await open(tmp, 'wx', 0o600);
-        try {
-          try { await fd.writeFile(input.content); await fd.sync(); }
-          finally { await fd.close(); }
-          await rename(tmp, file);
-          const version = digest(input.content);
-          store.run('DELETE FROM vault_shares WHERE profile=? AND path=? COLLATE NOCASE AND version<>?', id, path, version);
-        } finally { await rm(tmp, { force: true }); }
-        return { version: digest(input.content) };
+        await saveBytes(file, input.content, tmp);
+        const version = digest(input.content);
+        store.run('DELETE FROM vault_shares WHERE profile=? AND path=? COLLATE NOCASE AND version<>?', id, path, version);
+        return { version };
       });
     },
   };

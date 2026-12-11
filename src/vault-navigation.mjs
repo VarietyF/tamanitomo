@@ -30,28 +30,37 @@ function noteIndex(content) {
     if (links.length < 200) links.push(link);
     else limited = true;
   }
-  for (const line of body.split(/\r?\n/)) {
+  let offset = content.length - body.length;
+  for (const raw of body.match(/[^\n]*\n|[^\n]+$/gu) ?? []) {
+    const start = offset;
+    offset += raw.length;
+    const line = raw.replace(/\r?\n$/u, '');
     const edge = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(line);
     if (fence) {
       if (edge && edge[1][0] === fence[0] && edge[1].length >= fence.length && !edge[2].trim()) fence = '';
       continue;
     }
     if (edge) { fence = edge[1]; continue; }
-    const clean = line.replace(/(`+)[^`]*?\1/gu, '');
+    const clean = line.replace(/(`+)[^`]*?\1/gu, part => ' '.repeat(part.length));
     for (const match of clean.matchAll(/(!?)\[\[([^\]\n]+)\]\]/gu)) {
+      if (clean[match.index - 1] === '\\') continue;
       const [address, label] = match[2].split('|', 2);
-      const [target, heading] = address.trim().split('#', 2);
-      record({ kind: 'wiki', target: target.trim(), heading, label: label?.trim(), embed: Boolean(match[1]) });
+      const [name, heading] = address.split('#', 2);
+      const target = name.trim();
+      record({ kind: 'wiki', target, heading, label: label?.trim(), embed: Boolean(match[1]),
+        at: start + match.index + match[1].length + 2 + name.indexOf(target) });
     }
-    for (const match of clean.matchAll(/(!?)\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^\s)\n]+))(?:\s+"[^"\n]*")?\s*\)/gu)) {
+    for (const match of clean.matchAll(/(!?)\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^\s)\n]+))(?:\s+"[^"\n]*")?\s*\)/dgu)) {
+      if (clean[match.index - 1] === '\\') continue;
       const [target, heading] = (match[3] ?? match[4]).split('#', 2);
-      record({ kind: 'md', target, heading, label: match[2], embed: Boolean(match[1]) });
+      record({ kind: 'md', target, heading, label: match[2], embed: Boolean(match[1]),
+        at: start + (match.indices[3] ?? match.indices[4])[0] });
     }
     visible.push(clean.replace(/!?\[\[[^\]\n]+\]\]/gu, '').replace(/!?\[[^\]\n]*\]\([^\n)]*\)/gu, ''));
   }
   const title = visible.find(line => /^#\s+\S/.test(line))?.replace(/^#\s+/, '').trim();
   const plain = visible.join('\n');
-  return { aliases, title, links, plain: plain.slice(0, 20000), limited: limited || plain.length > 20000 };
+  return { aliases, title, links, plain: plain.slice(0, 20000), linkLimit: limited, limited: limited || plain.length > 20000 };
 }
 
 function lookup(index) {
@@ -85,15 +94,37 @@ function resolveLink(kind, target, source, paths) {
   return [...(candidates ?? [])];
 }
 
+function relocateLinks(content, links, source, destination, before, after, from, to) {
+  const edits = [];
+  let ambiguous = 0;
+  for (const link of links) {
+    const candidates = resolveLink(link.kind, link.target, source, before);
+    if (candidates.length > 1 && candidates.includes(from)) ambiguous++;
+    if (candidates.length !== 1) continue;
+    const target = candidates[0] === from ? to : candidates[0];
+    const current = resolveLink(link.kind, link.target, destination, after);
+    if (current.length === 1 && current[0] === target) continue;
+    const replacement = link.kind === 'wiki'
+      ? (target.includes('/') ? target.slice(0, -3) : '/' + target.slice(0, -3))
+      : (link.target.startsWith('/') ? '/' + target : posix.relative(posix.dirname(destination), target))
+        .split('/').map(encodeURIComponent).join('/');
+    edits.push({ at: link.at, size: link.target.length, replacement });
+  }
+  for (const edit of edits.toSorted((a, b) => b.at - a.at)) {
+    content = content.slice(0, edit.at) + edit.replacement + content.slice(edit.at + edit.size);
+  }
+  return { content, rewritten: edits.length, ambiguous };
+}
+
 export function createVaultNavigation(vault) {
   const inFlight = new Map();
   async function *scan(profile, report) {
     for await (const path of vault.files(profile)) {
       if (report.scanned >= scanLimit) { report.limited = true; break; }
       report.scanned++;
-      try { yield [path, (await vault.read(profile, path)).content]; }
+      try { const { content, version } = await vault.read(profile, path); yield [path, content, version]; }
       catch (error) {
-        if (error instanceof Rejected || ['EACCES', 'ENOENT'].includes(error.code)) report.limited = true;
+        if (error instanceof Rejected || ['EACCES', 'ENOENT'].includes(error.code)) { report.limited = true; report.incomplete = true; }
         else throw error;
       }
     }
@@ -103,8 +134,8 @@ export function createVaultNavigation(vault) {
       const running = (async () => {
         const index = new Map();
         const report = { scanned: 0, limited: false };
-        for await (const [path, content] of scan(profile, report)) {
-          const note = noteIndex(content);
+        for await (const [path, content, version] of scan(profile, report)) {
+          const note = { ...noteIndex(content), version };
           index.set(path, note);
           if (note.limited) report.limited = true;
         }
@@ -115,6 +146,35 @@ export function createVaultNavigation(vault) {
     return inFlight.get(profile);
   }
   return {
+    move(profile, input) {
+      return vault.move(profile, input, async (from, to) => {
+        const { index, paths, scanned, incomplete } = await snapshot(profile);
+        if (!index.has(from) || incomplete || scanned >= scanLimit || [...index.values()].some(note => note.linkLimit)) {
+          throw new Rejected(409, 'The vault link scan could not cover this move.');
+        }
+        if (paths.byPath.has(folded(to))) throw new Rejected(409, 'A vault note already uses this destination name.');
+        const updated = new Map(index);
+        updated.delete(from);
+        updated.set(to, index.get(from));
+        const after = lookup(updated);
+        const plan = { updates: [], rewritten: 0, ambiguous: 0 };
+        for (const [source, entry] of index) {
+          const loaded = await vault.read(profile, source);
+          const fresh = noteIndex(loaded.content);
+          if (loaded.version !== entry.version) {
+            throw new Rejected(409, 'A vault note changed during the link scan. Retry the move.');
+          }
+          const dest = source === from ? to : source;
+          const changed = relocateLinks(loaded.content, fresh.links, source, dest, paths, after, from, to);
+          plan.rewritten += changed.rewritten;
+          plan.ambiguous += changed.ambiguous;
+          if (changed.rewritten || source === from) {
+            plan.updates.push({ source, dest, version: loaded.version, content: changed.content });
+          }
+        }
+        return plan;
+      });
+    },
     async search(profile, input) {
       const query = text(input, 'Search query', 200);
       if (query.length < 2) throw new Rejected(400, 'Search for at least two characters.');

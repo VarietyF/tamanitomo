@@ -464,9 +464,10 @@ async function refreshPanel() {
 }
 
 function handle(id, event, fn) {
-  el(id).addEventListener(event, e => {
+  el(id).addEventListener(event, async e => {
     e.preventDefault();
-    void fn(e).catch(error => say(error.message));
+    try { await fn(e); }
+    catch (error) { say(error.message); }
   });
 }
 
@@ -575,6 +576,7 @@ handle('job-form', 'submit', async e => {
 });
 
 let vaultShared = false;
+let vaultMoveAttempt;
 function showVaultSharing(shared, available) {
   vaultShared = shared;
   const control = el('vault-share');
@@ -588,6 +590,9 @@ function resetVault() {
   el('vault-search').reset();
   el('vault-backlinks').replaceChildren();
   vaultVersion = null;
+  vaultMoveAttempt = undefined;
+  el('vault-move').hidden = true;
+  el('vault-move').reset();
   const form = el('vault-form');
   form.reset();
   form.elements.notePath.readOnly = false;
@@ -608,6 +613,7 @@ async function readVault(address) {
   form.elements.notePath.readOnly = true;
   form.elements.content.value = result.content;
   showVaultSharing(result.shared, true);
+  el('vault-move').hidden = false;
   el('vault-related').disabled = false;
   el('vault-backlinks').replaceChildren();
 }
@@ -624,9 +630,26 @@ handle('vault-form', 'submit', async e => {
   vaultVersion = result.version;
   notePath.readOnly = true;
   showVaultSharing(previous === result.version && vaultShared, true);
+  el('vault-move').hidden = false;
   el('vault-related').disabled = false;
   say('Vault note saved.');
   await refreshPanel();
+});
+
+handle('vault-move', 'submit', async e => {
+  const selected = profile;
+  const source = el('vault-form').elements.notePath.value;
+  const dest = e.target.elements.destination.value.trim();
+  if (!selected || !vaultVersion) return;
+  const fingerprint = JSON.stringify([selected, source, dest, vaultVersion]);
+  if (vaultMoveAttempt?.fingerprint !== fingerprint) vaultMoveAttempt = { fingerprint, key: crypto.randomUUID() };
+  const moved = await api('/profiles/' + selected + '/vault/move',
+    post({ path: source, dest, version: vaultVersion, key: vaultMoveAttempt.key }));
+  if (profile !== selected || panel !== 'vault') return;
+  e.target.reset();
+  await refreshPanel();
+  await readVault(moved.path);
+  say('Note moved. Updated links: ' + moved.rewritten + '. Ambiguous links: ' + moved.ambiguous + '.');
 });
 
 handle('vault-share', 'click', async () => {

@@ -143,11 +143,14 @@ entries and activities by month while keeping the original records retrievable.
 
 Vault can search note titles, paths, and content. Backlinks show confirmed links,
 ambiguous names, and plain-text mentions. Wiki aliases and relative Markdown
-links both resolve within the selected profile.
+links both resolve within the selected profile. Move a saved Markdown note
+from Vault to update confirmed inbound links and relative links in that note.
+Review the reported ambiguous links separately. Interrupted moves resume on
+service startup when the affected versions still match.
 
 Vault notes are private by default. From Vault, share a saved version to make it
 available to the chat model on request. Saving changed content ends sharing for
-that version. Note tools are absent from profiles without shared notes and read
+that version. A move ends sharing for the moved note and for notes it rewrites. Note tools are absent from profiles without shared notes and read
 bounded excerpts on demand.
 
 With a loopback-only plan configured, an independent window can periodically

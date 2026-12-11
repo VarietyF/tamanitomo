@@ -90,3 +90,48 @@ test('vault navigation searches filenames and text and separates confirmed links
     await assert.rejects(nav.backlinks(q, 'A/Garden.md'), /not found/);
   } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
 });
+
+test('moving a note rewrites resolved links and can finish an interrupted move without granting access', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'tamanitomo-vault-move-'));
+  const store = new Store(':memory:');
+  try {
+    const profile = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Gardener' }).id;
+    const vault = createVault(directory, store);
+    const nav = createVaultNavigation(vault);
+    const create = (path, content) => vault.write(profile, path, { version: null, content });
+    const from = 'Beds/Garden.md';
+    const dest = 'Notes/Herb Plot.md';
+    const before = await create(from, '---\naliases: [Basil patch]\n---\n[soil](Soil.md#earth "read more")\n');
+    await create('Beds/Soil.md', '# Earth');
+    await create('Other/Garden.md', 'Another garden.');
+    const backlink = 'Journal.md';
+    const incoming = '[[Beds/Garden#plan|beds]] [[Basil patch]] [[Garden]] [direct](<Beds/Garden.md#plan> "keep")';
+    const incomingVersion = await create(backlink, incoming + '\r\n\x60[[Beds/Garden]]\x60\r\n');
+    await vault.share(profile, from, { enabled: true, version: before.version });
+    await vault.share(profile, backlink, { enabled: true, version: incomingVersion.version });
+    const input = { path: from, dest, key: 'relocate', version: before.version };
+    const moved = await nav.move(profile, input);
+    assert.deepEqual(moved, { path: dest, rewritten: 3, ambiguous: 1 });
+    assert.deepEqual(await nav.move(profile, input), moved);
+    await assert.rejects(() => nav.move(profile, { ...input, dest: 'Elsewhere.md' }), /different vault move/);
+    await assert.rejects(() => vault.read(profile, from), /not found/);
+    assert.match((await vault.read(profile, dest)).content, /\[soil\]\(\.\.\/Beds\/Soil\.md#earth "read more"\)/);
+    assert.equal((await vault.read(profile, backlink)).content,
+      '[[Notes/Herb Plot#plan|beds]] [[Basil patch]] [[Garden]] [direct](<Notes/Herb%20Plot.md#plan> "keep")\r\n\x60[[Beds/Garden]]\x60\r\n');
+    await assert.rejects(() => vault.readShared(profile, dest), /No shared note/);
+    await assert.rejects(() => vault.readShared(profile, backlink), /No shared note/);
+
+    const draft = await create('Draft.md', 'saved draft');
+    const interrupted = { updates: [{ source: 'Draft.md', dest: 'Final.md', version: draft.version, content: 'saved draft' }],
+      rewritten: 0, ambiguous: 0 };
+    await create('Final.md', 'saved draft');
+    store.run('INSERT INTO vault_moves VALUES (?,?,?,?,?,?,?,NULL)',
+      profile, 'recovery', 'fixture-journal', 'Draft.md', 'Final.md', draft.version, JSON.stringify(interrupted));
+    await assert.rejects(() => create('Other.md', 'blocked until recovered'), /unfinished vault move/);
+    const reopened = createVault(directory, store);
+    await reopened.recoverMoves();
+    await assert.rejects(() => reopened.read(profile, 'Draft.md'), /not found/);
+    assert.equal((await reopened.read(profile, 'Final.md')).content, 'saved draft');
+    assert.ok(store.one('SELECT finished FROM vault_moves WHERE id=?', 'fixture-journal').finished);
+  } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
+});
