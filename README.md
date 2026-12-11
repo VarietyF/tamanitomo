@@ -235,6 +235,18 @@ The event stream records when Pi applies the guidance. If the run ends first,
 its final status reports the pending text. Applied guidance is shown next to
 the original message in the transcript.
 
+### Review companion writes
+
+Enable **Tool approvals** in Chat to review saved commitments, open loops, and
+investigation answers. Requests show the proposed arguments for the selected
+profile. **Approve once** permits that call, and **Deny** returns a refusal to
+the model. The review setting is off on fresh profiles. Pending approvals
+expire after two minutes or end when their run stops.
+
+For asynchronous runs, watch for `approval.request` or read the run status.
+Submit `POST /v1/runs/{run_id}/approval` with that `request_id` and `choice` set
+to `once` or `deny`.
+
 ## Verification
 
 Run `npm test` and `npm run verify:runtime`. With Chrome installed, run

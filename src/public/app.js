@@ -125,6 +125,9 @@ async function openProfile() {
   el('messages').replaceChildren();
   el('chat').hidden = true;
   el('new').disabled = !profile;
+  el('tool-review').hidden = true;
+  el('tool-review').open = false;
+  el('tool-review-list').replaceChildren();
   if (!profile) { options('conversations', [], 'place'); return; }
   const id = profile;
   const [rows, features, imageCapability] = await Promise.all([
@@ -188,6 +191,9 @@ async function consume(response, active, paragraph) {
         buffer = buffer.slice(boundary + 2);
         active.cursor = fields.id;
         if (fields.event === 'delta' && active.view === revision) paragraph.append(JSON.parse(fields.data).text);
+        if (fields.event?.startsWith('approval.') && active.view === revision) {
+          void refreshToolReview().catch(error => say(error.message));
+        }
         if (finalStates.has(fields.event) && active.view === revision) {
           say(JSON.parse(fields.data).error || (fields.event === 'completed' ? '' : fields.event));
         }
@@ -206,6 +212,39 @@ function formatArticle(title, summary) {
   return article;
 }
 
+const reviewLabels = {
+  record_commitment: 'Save a commitment',
+  record_open_loop: 'Save an open loop',
+  answer_investigation: 'Save an investigation answer',
+};
+
+async function refreshToolReview() {
+  const selected = profile;
+  if (!selected) return;
+  const target = '/profiles/' + selected + '/tool-review';
+  const review = await api(target);
+  if (selected !== profile) return;
+  el('tool-review').hidden = false;
+  el('tool-review-enabled').checked = review.enabled;
+  el('tool-review-count').textContent = review.pending.length ? ' (' + review.pending.length + ' pending)' : '';
+  if (review.pending.length) el('tool-review').open = true;
+  el('tool-review-list').replaceChildren(...review.pending.map(item => {
+    const details = Object.entries(item.arguments).map(([field, value]) => field + ' · ' + value).join('\n');
+    const card = formatArticle(reviewLabels[item.tool] ?? item.tool, details);
+    for (const [choice, title] of [['once', 'Approve once'], ['deny', 'Deny']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = title;
+      button.addEventListener('click', () => void (async () => {
+        await api(target + '/' + item.request_id, post({ choice }));
+        if (selected === profile) await refreshToolReview();
+      })().catch(error => say(error.message)));
+      card.append(button);
+    }
+    return card;
+  }));
+}
+
 function openPanel(name) {
   clearPhotoUrls();
   if (name !== 'chat') clearAudio();
@@ -217,7 +256,7 @@ function openPanel(name) {
 async function refreshPanel() {
   const view = panel;
   const selected = profile;
-  if (view === 'chat') return;
+  if (view === 'chat') return refreshToolReview();
   if (view === 'home') {
     el('presence-current').replaceChildren();
     el('wardrobe').replaceChildren();
@@ -430,6 +469,13 @@ function handle(id, event, fn) {
     void fn(e).catch(error => say(error.message));
   });
 }
+
+handle('tool-review-refresh', 'click', refreshToolReview);
+handle('tool-review-settings', 'submit', async () => {
+  const selected = profile;
+  await api('/profiles/' + selected + '/tool-review', post({ enabled: el('tool-review-enabled').checked }));
+  if (selected === profile) await refreshToolReview();
+});
 
 handle('access', 'submit', async () => {
   token = el('token').value;

@@ -38,6 +38,15 @@
     <section id="chat-panel" aria-label="Chat">
       <h2>Conversation</h2>
       <div id="messages" role="log" aria-live="polite"></div>
+      <details id="tool-review" hidden>
+        <summary>Tool approvals<span id="tool-review-count"></span></summary>
+        <form id="tool-review-settings">
+          <label><input id="tool-review-enabled" type="checkbox">Ask before saving commitments, open loops, and investigation answers</label>
+          <button>Save approval settings</button>
+          <button type="button" id="tool-review-refresh">Refresh approvals</button>
+        </form>
+        <div id="tool-review-list"></div>
+      </details>
       <details id="turn-timing" hidden>
         <summary>Reply timing and tool use</summary>
         <div id="turn-timing-list"></div>

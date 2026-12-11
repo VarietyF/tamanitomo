@@ -8,6 +8,7 @@ import { chatTextBudget, persona, projectChatRequest, projectHistory, projectHan
 import { ModelPreferences } from './model-preferences.mjs';
 import { vaultTools } from './vault-tools.mjs';
 import { registerRoutes } from './model-routes.mjs';
+import { ToolApprovals } from './tool-approvals.mjs';
 import { Rejected } from './store.mjs';
 
 function selectedNoteTool(name, label, ids, read) {
@@ -41,6 +42,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
     plans.set(namespace, await registerRoutes(models, config, { namespace, credentials, allowRemoteFallback }));
   }
   const liveSteering = new Map();
+  const approvals = new ToolApprovals(store);
   const preferences = new ModelPreferences(store, plans);
   function settingsForTurn(plan) {
     return SettingsManager.inMemory({
@@ -80,6 +82,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
   }
   return {
     preferences,
+    approvals,
     steer(operation, record) {
       return liveSteering.get(operation)?.(record);
     },
@@ -309,6 +312,13 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
           },
         }, ...noteTools, ...loopTools, ...investigationTools],
       });
+      const beforeTool = session.agent.beforeToolCall;
+      session.agent.beforeToolCall = async (call, toolSignal) => {
+        const original = await beforeTool?.(call, toolSignal);
+        if (original?.block) return original;
+        return approvals.review({ operation: id, profile: turn.profile, tool: call.toolCall.name,
+          call: call.toolCall.id, args: call.args, signal: toolSignal ? AbortSignal.any([signal, toolSignal]) : signal, notify });
+      };
       const transform = session.agent.transformContext;
       const queuedSteers = new Map();
       let largestTextRequestUnits = 0;

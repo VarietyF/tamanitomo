@@ -62,6 +62,7 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
   store.recover();
+  runtime.approvals?.recover();
   store.recoverExternalReplies();
 
   function wake(id) {
@@ -215,11 +216,11 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (parts[0] === 'v1' && parts[1] === 'runs') {
       if (parts.length === 2 && req.method === 'POST') {
-        return createRun({ store, input: await body(req, compatibleBodyLimit), request: req, response: res, start, checkImages, json });
+        return createRun({ store, input: await body(req, compatibleBodyLimit), request: req, response: res, start, checkImages, approvals: runtime.approvals, json });
       }
       if (parts.length === 3 || parts.length === 4) {
         return runRoute({ store, request: req, response: res, id: parts[2], action: parts[3], url,
-          waitForTurn, stop: stopRun, readBody: body, steer: runtime.steer, wake, json });
+          waitForTurn, stop: stopRun, readBody: body, steer: runtime.steer, approvals: runtime.approvals, wake, json });
       }
     }
     if (url.pathname === '/v1/models' && req.method === 'GET') return json(res, 200, listCompanionModels(store));
@@ -241,6 +242,16 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     if (runtime.preferences && section === 'model-settings' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, runtime.preferences.read(profile));
       if (req.method === 'POST') return json(res, 200, runtime.preferences.configure(profile, await body(req)));
+    }
+    if (runtime.approvals && section === 'tool-review') {
+      if (parts.length === 4 && req.method === 'GET') return json(res, 200, runtime.approvals.state(profile));
+      if (parts.length === 4 && req.method === 'POST') {
+        return json(res, 200, runtime.approvals.configure(profile, (await body(req)).enabled));
+      }
+      if (parts.length === 5 && req.method === 'POST') {
+        const input = await body(req);
+        return json(res, 200, runtime.approvals.respond(profile, null, { ...input, request_id: id }));
+      }
     }
     if (navigation && section === 'vault' && parts.length === 5 && req.method === 'GET') {
       if (id === 'search') return json(res, 200, await navigation.search(profile, url.searchParams.get('q')));

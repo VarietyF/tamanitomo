@@ -205,3 +205,97 @@ test('durable Runs API streams Pi tool progress, resumes from a cursor, and stop
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('owner review gates typed Pi writes and survives retries without widening approval', { timeout: 10000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'tamanitomo-tool-review-'));
+  const store = new Store(':memory:');
+  const provider = createServer(async (req, res) => {
+    const pieces = [];
+    for await (const piece of req) pieces.push(piece);
+    const input = JSON.parse(Buffer.concat(pieces));
+    const previous = input.messages.at(-1);
+    const continued = previous.role === 'tool';
+    const content = typeof previous.content === 'string' ? previous.content : previous.content.map(part => part.text).join('');
+    const delta = continued ? { role: 'assistant', content: /committed/.test(content) ? 'Saved.' : 'It was not saved.' } :
+      { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-pending', type: 'function',
+        function: { name: 'record_commitment', arguments: JSON.stringify({ summary: content }) } }] };
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    for (const [part, finish_reason] of [[delta, null], [{}, continued ? 'stop' : 'tool_calls']]) {
+      res.write('data: ' + JSON.stringify({ id: 'loopback-approval', model: input.model,
+        choices: [{ index: 0, delta: part, finish_reason }] }) + '\n\n');
+    }
+    res.end('data: [DONE]\n\n');
+  });
+  const providerUrl = await listen(provider);
+  let service;
+  try {
+    const profile = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Gardener' }).id;
+    const foreign = store.addProfile({ name: 'Oak', owner: 'Lee', persona: 'Reader' }).id;
+    const runtime = await createPiRuntime({ directory, store, baseUrl: providerUrl + '/v1', model: 'review-fixture' });
+    service = createService({ store, runtime, token: 'test-token', log: { error() {} } });
+    const origin = await listen(service.server);
+    function api(path, payload) {
+      return fetch(origin + path, { method: payload === undefined ? 'GET' : 'POST',
+        headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' },
+        body: payload === undefined ? undefined : JSON.stringify(payload) });
+    }
+    const settings = '/api/profiles/' + profile + '/tool-review';
+    assert.deepEqual(await (await api(settings)).json(), { enabled: false, pending: [] });
+    assert.deepEqual(await (await api(settings, { enabled: true })).json(), { enabled: true, pending: [] });
+    async function waitForApproval(message) {
+      const queued = await (await api('/v1/runs', { model: profile, input: message })).json();
+      const path = '/v1/runs/' + queued.run_id;
+      const response = await api(path + '/events');
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let history = '';
+      while (!history.includes('"event":"approval.request"')) {
+        const part = await reader.read();
+        assert.equal(part.done, false);
+        history += part.value;
+      }
+      await reader.cancel();
+      const status = await (await api(path)).json();
+      assert.equal(status.status, 'waiting_for_approval');
+      assert.deepEqual(status.approval.arguments, { summary: message });
+      return { path, id: status.approval.request_id };
+    }
+
+    const first = await waitForApproval('Save watering thyme.');
+    assert.deepEqual(store.commitments(profile), []);
+    const denial = { choice: 'deny', request_id: first.id };
+    assert.equal((await api('/api/profiles/' + foreign + '/tool-review/' + first.id, denial)).status, 404);
+    assert.equal((await api(first.path + '/approval', { choice: 'always' })).status, 400);
+    const denied = await (await api(first.path + '/approval', denial)).json();
+    assert.equal(denied.choice, 'deny');
+    const denyEvents = readEvents(await (await api(first.path + '/events')).text());
+    assert.equal(denyEvents.at(-1).output, 'It was not saved.');
+    assert.equal(denyEvents.find(event => event.event === 'tool.completed').error, true);
+    assert.deepEqual(store.commitments(profile), []);
+
+    const second = await waitForApproval('Save watering rosemary.');
+    assert.equal((await api(first.path + '/approval', { choice: 'once', request_id: second.id })).status, 404);
+    const approved = { choice: 'once', request_id: second.id };
+    const accepted = await (await api(settings + '/' + second.id, approved)).json();
+    const duplicate = await (await api(second.path + '/approval', approved)).json();
+    assert.equal(duplicate.object, 'hermes.run.approval_response');
+    assert.equal(duplicate.request_id, accepted.request_id);
+    const approveEvents = readEvents(await (await api(second.path + '/events')).text());
+    assert.equal(approveEvents.filter(event => event.event === 'approval.responded').length, 1);
+    assert.equal(approveEvents.at(-1).output, 'Saved.');
+    assert.equal(store.commitments(profile).length, 1);
+
+    const third = await waitForApproval('Save watering sage.');
+    assert.equal((await api(third.path + '/stop', {})).status, 200);
+    const cancelled = readEvents(await (await api(third.path + '/events')).text());
+    assert.equal(cancelled.find(event => event.event === 'approval.responded').choice, 'interrupted');
+    assert.equal(cancelled.at(-1).event, 'run.cancelled');
+    assert.equal((await api(third.path + '/approval', { choice: 'once', request_id: third.id })).status, 409);
+    assert.equal(store.commitments(profile).length, 1);
+  } finally {
+    if (service) await service.stop();
+    store.close();
+    provider.closeAllConnections();
+    await new Promise(resolve => provider.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  }
+});

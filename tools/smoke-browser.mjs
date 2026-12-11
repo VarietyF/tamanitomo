@@ -18,9 +18,14 @@ const provider = createServer(async (req, res) => {
   for await (const chunk of req) buffers.push(chunk);
   const input = JSON.parse(Buffer.concat(buffers));
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  for (const [delta, finish_reason] of [[{ role: 'assistant', content: 'Browser fixture reply.' }, null], [{}, 'stop']]) {
+  const latest = input.messages.at(-1);
+  const wantsTool = latest.role === 'user' && JSON.stringify(latest.content).includes('Review watering basil');
+  const delta = wantsTool ? { role: 'assistant', tool_calls: [{ index: 0, id: 'browser-approval', type: 'function',
+    function: { name: 'record_commitment', arguments: JSON.stringify({ summary: 'Water basil' }) } }] } :
+    { role: 'assistant', content: latest.role === 'tool' ? 'Saved after review.' : 'Browser fixture reply.' };
+  for (const [part, finish_reason] of [[delta, null], [{}, wantsTool ? 'tool_calls' : 'stop']]) {
     res.write('data: ' + JSON.stringify({ id: 'browser', model: input.model,
-      choices: [{ index: 0, delta, finish_reason }] }) + '\n\n');
+      choices: [{ index: 0, delta: part, finish_reason }] }) + '\n\n');
   }
   res.end('data: [DONE]\n\n');
 });
@@ -139,8 +144,19 @@ try {
   await button('View attached image fixture.png').click();
   await page.getByAltText('fixture.png').waitFor();
   assert.ok(await page.getByAltText('fixture.png').evaluate(image => image.complete && image.naturalWidth === 1));
+  await page.locator('#tool-review summary').click();
+  await page.getByLabel('Ask before saving commitments, open loops, and investigation answers').check();
+  const savedReview = page.waitForResponse(response => response.url().endsWith('/tool-review') &&
+    response.request().method() === 'POST' && response.ok());
+  await button('Save approval settings').click();
+  await savedReview;
+  await page.getByLabel('Your message').fill('Review watering basil.');
+  await button('Send').click();
+  await check('#tool-review-list', 'Water basil');
+  await button('Approve once').click();
+  await check('#messages', 'Saved after review.');
   assert.deepEqual(errors, []);
-  console.log('Chrome passed fresh login, profile, fictional cast, episode, calendar, project and investigation lifecycles, model overrides, and a streamed Pi chat reply.');
+  console.log('Chrome passed fresh login, profile, fictional cast, episode, calendar, project and investigation lifecycles, model overrides, streamed Pi chat, and owner tool approval.');
 } finally {
   await browser?.close();
   lines.close();

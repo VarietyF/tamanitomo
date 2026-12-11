@@ -8,6 +8,7 @@ const eventNames = {
   queued: 'run.queued', running: 'run.running', stopping: 'run.stopping',
   completed: 'run.completed', failed: 'run.failed', cancelled: 'run.cancelled', interrupted: 'run.interrupted',
   steered: 'run.steered', 'steer.applied': 'run.steer.applied',
+  'approval.request': 'approval.request', 'approval.responded': 'approval.responded',
   delta: 'message.delta', 'tool.started': 'tool.started', 'tool.completed': 'tool.completed',
 };
 const supportedRunFields = new Set(['model', 'input', 'session_id', 'previous_response_id', 'tamanitomo_attachments']);
@@ -35,14 +36,16 @@ function requestFingerprint(input, target) {
   return createHash('sha256').update(serialized).digest('hex');
 }
 
-function runStatus(store, { operation, profile }) {
+function runStatus(store, { operation, profile }, approvals) {
   const row = store.operation(profile, operation);
   const last = store.one("SELECT kind,at FROM events WHERE operation=? AND kind<>'timing' ORDER BY seq DESC LIMIT 1", operation);
   const stopping = active.has(row.state) && store.one("SELECT 1 FROM events WHERE operation=? AND kind='stopping'", operation);
+  const pendingApproval = !stopping && active.has(row.state) && approvals?.pending(profile, operation)[0];
   const status = { object: 'hermes.run', run_id: runId(operation), session_id: row.conversation, model: profile,
-    status: stopping ? 'stopping' : row.state, created_at: row.created / 1000,
+    status: stopping ? 'stopping' : pendingApproval ? 'waiting_for_approval' : row.state, created_at: row.created / 1000,
     updated_at: (last?.at ?? row.ended ?? row.created) / 1000 };
   if (last) status.last_event = eventNames[last.kind];
+  if (pendingApproval) status.approval = pendingApproval;
   if (active.has(row.state)) return status;
 
   status.completed = row.state === 'completed';
@@ -64,7 +67,7 @@ function runStatus(store, { operation, profile }) {
   return status;
 }
 
-export async function createRun({ store, input, request, response, start, checkImages, json }) {
+export async function createRun({ store, input, request, response, start, checkImages, approvals, json }) {
   if (Object.keys(input).some(field => !supportedRunFields.has(field))) {
     throw new Rejected(400, 'Use the configured companion model, input, and optional session ID or previous response ID.');
   }
@@ -82,7 +85,7 @@ export async function createRun({ store, input, request, response, start, checkI
   else response.setHeader('Idempotency-Replayed', 'true');
   conversationHeaders(response, conversation, sessionKey);
   return json(response, 202, { run_id: runId(operation.id), status: created ? 'started' :
-    runStatus(store, { operation: operation.id, profile }).status, replayed: !created });
+    runStatus(store, { operation: operation.id, profile }, approvals).status, replayed: !created });
 }
 
 async function steerRun({ request, response, record, id, store, readBody, steer, wake, json }) {
@@ -99,14 +102,18 @@ async function steerRun({ request, response, record, id, store, readBody, steer,
   return json(response, 200, { object: 'hermes.run.steer', run_id: id, accepted: true, steer_id: accepted.id });
 }
 
-export async function runRoute({ request, response, store, id, action, url, waitForTurn, stop, readBody, steer, wake, json }) {
+export async function runRoute({ request, response, store, id, action, url, waitForTurn, stop, readBody, steer, approvals, wake, json }) {
   const record = runRecord(store, id, url.searchParams.get('model'));
-  if (!action && request.method === 'GET') return json(response, 200, runStatus(store, record));
+  if (!action && request.method === 'GET') return json(response, 200, runStatus(store, record, approvals));
   if (action === 'stop' && request.method === 'POST') {
-    const current = runStatus(store, record);
+    const current = runStatus(store, record, approvals);
     if (terminal.has(current.status)) return json(response, 200, current);
     stop(record.operation);
     return json(response, 200, { run_id: id, status: 'stopping' });
+  }
+  if (action === 'approval' && request.method === 'POST' && approvals) {
+    const result = approvals.respond(record.profile, record.operation, await readBody(request));
+    return json(response, 200, { object: 'hermes.run.approval_response', run_id: id, ...result });
   }
   if (action === 'steer' && request.method === 'POST') {
     return steerRun({ request, response, record, id, store, readBody, steer, wake, json });
@@ -131,7 +138,7 @@ export async function runRoute({ request, response, store, id, action, url, wait
     let payload = data;
     if (row.kind === 'delta') payload = { delta: data.text };
     else if (terminal.has(row.kind)) {
-      const { completed, partial, interrupted, output, error, usage, pending_steer } = runStatus(store, record);
+      const { completed, partial, interrupted, output, error, usage, pending_steer } = runStatus(store, record, approvals);
       payload = { completed, partial, interrupted, output, error, usage, pending_steer };
     }
     await writeEvent(response, JSON.stringify({ event, run_id: id, timestamp: row.at / 1000, ...payload, seq: row.seq }),
