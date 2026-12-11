@@ -40,11 +40,11 @@
       "verified": [
         "streamed browser API with durable event IDs",
         "reopen history on service restart",
-        "idempotent submission and typed action receipt"
+        "idempotent submission and typed action receipt",
+        "terminal chat client and HTTP operation API"
       ],
       "remaining": [
         "full browser reconnect parity",
-        "terminal client",
         "profile-scoped attachments and multimodal"
       ]
     },
@@ -54,7 +54,8 @@
         "owner-only exact quotation",
         "profile-scoped literal transcript search",
         "fact supersession and forgetting",
-        "deterministic bounded recall tool"
+        "deterministic bounded recall tool",
+        "bounded confirmed cross-channel handoff"
       ],
       "remaining": [
         "reflection plans, off-record, held facts, long session and handoff acceptance"
@@ -75,10 +76,34 @@
     "R06": {
       "status": "in_progress",
       "verified": [
-        "Telegram outbound request shape and profile boundary using injected test transport"
+        "authenticated private Telegram webhook, sender verification and update deduplication",
+        "Telegram reply settlement with no automatic replay after ambiguous send",
+        "Telegram-to-workspace handoff"
       ],
       "remaining": [
-        "incoming Telegram updates, Matrix, named public API, other reachable pinned integrations and live smoke tests"
+        "live Telegram credentials and delivery evidence",
+        "Matrix, named OpenAI-compatible API, media attachments, wider gateway parity"
+      ]
+    },
+    "R04": {
+      "status": "in_progress",
+      "verified": [
+        "ordered model fallback after committed tool without replay",
+        "fallback endpoint uses its own credential",
+        "loopback-only route cannot use hosted fallback without explicit opt-in"
+      ],
+      "remaining": [
+        "per-profile provider UI, OAuth and credential lifecycle, workload and job overrides, free bundle, complete route coverage"
+      ]
+    },
+    "R09": {
+      "status": "in_progress",
+      "verified": [
+        "SQLite online snapshots, checksum verification, exclusive restore with scheduling and outreach paused",
+        "fork CI workflow runs service checks"
+      ],
+      "remaining": [
+        "platform installers and service supervision, profile-and-vault export, package updates and live release validation"
       ]
     }
   }

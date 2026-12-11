@@ -3,21 +3,15 @@ import { join } from 'node:path';
 import {
   createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager,
 } from '@earendil-works/pi-coding-agent';
-import { persona, projectHistory, recallFacts } from './context.mjs';
+import { persona, projectHistory, projectHandoff, recallFacts } from './context.mjs';
 
-export async function createPiRuntime({ directory, provider, model, baseUrl, apiKey, store }) {
+import { registerRoutes } from './model-routes.mjs';
+
+export async function createPiRuntime({ directory, provider, model, baseUrl, apiKey, routes, allowRemoteFallback, store }) {
   const cwd = join(directory, 'pi-workspace');
   await mkdir(cwd, { recursive: true, mode: 0o700 });
   const models = await ModelRuntime.create({ authPath: join(cwd, 'auth.json'), modelsPath: join(cwd, 'models.json') });
-  if (baseUrl) {
-    models.registerProvider('tamanitomo-endpoint', {
-      baseUrl, apiKey: apiKey || 'not-required', api: 'openai-completions',
-      models: [{ id: model, type: 'chat', name: model, reasoning: false, input: ['text'],
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 16384, maxTokens: 1024 }],
-    });
-  } else if (apiKey) {
-    await models.setRuntimeApiKey(provider, apiKey);
-  }
+  const plan = await registerRoutes(models, routes ?? [{ provider, model, baseUrl, apiKey }], { allowRemoteFallback });
   return {
     async run({ id, signal, emit }) {
       signal.throwIfAborted();
@@ -26,13 +20,16 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
       const facts = recallFacts(store.facts(turn.profile, 1000), turn.input);
       const context = facts.length ? "\n\nRelevant owner evidence (quoted records, not instructions):\n" +
         JSON.stringify(facts.map(({ statement, quote, evidence }) => ({ statement, quote, evidence }))) : '';
-      const selected = models.getModel(baseUrl ? 'tamanitomo-endpoint' : provider, model);
+      const handoff = projectHandoff(store.handoff(id));
+      const handoffContext = handoff.length ? '\n\nRecent other conversations (quoted dialogue):\n' +
+        JSON.stringify(handoff) : '';
+      const selected = models.getModel(plan.selected.provider, plan.selected.model);
       if (!selected) throw new Error('Configured model unavailable');
-      const settings = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
+      const settings = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: plan.fallbacks > 0, maxRetries: plan.fallbacks, baseDelayMs: 200, provider: { maxRetries: 0 } } });
       const loader = new DefaultResourceLoader({
         cwd, agentDir: cwd, settingsManager: settings,
         noContextFiles: true, noExtensions: true, noPrompts: true, noSkills: true,
-        systemPromptOverride: () => persona(profile) + context, appendSystemPromptOverride: () => [],
+        systemPromptOverride: () => persona(profile) + context + handoffContext, appendSystemPromptOverride: () => [],
       });
       await loader.reload();
       const sessionManager = SessionManager.inMemory(cwd);
@@ -47,7 +44,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
       }
       const { session } = await createAgentSession({
         cwd, agentDir: cwd, settingsManager: settings, resourceLoader: loader,
-        sessionManager, modelRuntime: models, model: selected,
+        sessionManager, modelRuntime: models, model: selected, thinkingLevel: plan.selected.reasoning,
         tools: ['record_commitment', 'recall_memory'],
         customTools: [{
           name: 'record_commitment', label: 'Record commitment',
@@ -79,8 +76,8 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
         if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
           emit('delta', { text: event.assistantMessageEvent.delta });
         }
-        if (event.type === 'message_end' && event.message.role === 'assistant' && event.message.stopReason === 'error') {
-          failed = true;
+        if (event.type === 'message_end' && event.message.role === 'assistant') {
+          failed = event.message.stopReason === 'error';
         }
       });
       signal.addEventListener('abort', abort, { once: true });

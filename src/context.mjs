@@ -38,3 +38,15 @@ export function recallFacts(facts, query, limit = 3) {
     .slice(0, limit)
     .map(row => row.fact);
 }
+
+export function projectHandoff(rows) {
+  const selected = [];
+  let remaining = 1200;
+  for (const row of rows.toReversed()) {
+    const cost = Buffer.byteLength(row.content) + Buffer.byteLength(row.place) + 32;
+    if (cost > remaining) break;
+    selected.unshift({ place: row.place, speaker: row.speaker, content: row.content, created: row.created });
+    remaining -= cost;
+  }
+  return selected;
+}

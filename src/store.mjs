@@ -52,6 +52,12 @@ export class Store {
         evidence TEXT NOT NULL REFERENCES messages(id), created INTEGER NOT NULL
       ) STRICT;
       CREATE INDEX IF NOT EXISTS commitments_profile ON commitments(profile, created);
+      CREATE TABLE IF NOT EXISTS external_turns (
+        profile TEXT NOT NULL REFERENCES profiles(id), channel TEXT NOT NULL,
+        external_id TEXT NOT NULL, operation TEXT NOT NULL UNIQUE REFERENCES operations(id),
+        reply_state TEXT NOT NULL CHECK(reply_state IN ('pending','sending','sent','failed','unknown')),
+        PRIMARY KEY(profile,channel,external_id)
+      ) STRICT;
       CREATE TABLE IF NOT EXISTS facts (
         seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, profile TEXT NOT NULL REFERENCES profiles(id),
         statement TEXT NOT NULL, quote TEXT NOT NULL, evidence TEXT NOT NULL REFERENCES messages(id),
@@ -133,26 +139,73 @@ export class Store {
     return row;
   }
   accept(profile, conversation, input) {
+    return this.transaction(() => this.acceptLocked(profile, conversation, input));
+  }
+  acceptLocked(profile, conversation, input) {
     const thread = this.conversation(profile, conversation);
     const key = text(input.key, 'Request key', 128);
     const body = text(input.text, 'Message', 12000);
+    const old = this.one('SELECT id,input FROM operations WHERE conversation=? AND client_key=?', conversation, key);
+    if (old) {
+      if (old.input !== body) throw new Rejected(409, 'Request key already names a different message.');
+      return { operation: this.operation(profile, old.id), created: false };
+    }
+    if (thread.closed !== null) throw new Rejected(409, 'Start a new conversation. This one was closed.');
+    if (this.one("SELECT 1 FROM operations WHERE conversation=? AND state IN ('queued','running')", conversation)) {
+      throw new Rejected(409, 'This conversation already has a running turn.');
+    }
+    const id = randomUUID();
+    const now = this.clock();
+    this.run("INSERT INTO operations VALUES (?,?,?,?,'queued',?,NULL,NULL)", id, conversation, key, body, now);
+    this.addMessage(conversation, id, 'owner', body, now);
+    this.appendEvent(id, 'queued', {});
+    return { operation: this.operation(profile, id), created: true };
+  }
+  acceptExternal(profile, { channel, place, externalId, content }) {
     return this.transaction(() => {
-      const old = this.one('SELECT id,input FROM operations WHERE conversation=? AND client_key=?', conversation, key);
-      if (old) {
-        if (old.input !== body) throw new Rejected(409, 'Request key already names a different message.');
-        return { operation: this.operation(profile, old.id), created: false };
+      this.profile(profile);
+      const old = this.one('SELECT operation FROM external_turns WHERE profile=? AND channel=? AND external_id=?',
+        profile, channel, externalId);
+      if (old) return { operation: this.operation(profile, old.operation), created: false };
+      let thread = this.one(`SELECT id FROM conversations WHERE profile=? AND channel=? AND place=?
+        AND closed IS NULL ORDER BY created DESC,rowid DESC LIMIT 1`, profile, channel, place);
+      if (!thread) {
+        thread = { id: randomUUID() };
+        this.run('INSERT INTO conversations(id,profile,channel,place,created) VALUES (?,?,?,?,?)',
+          thread.id, profile, channel, place, this.clock());
       }
-      if (thread.closed !== null) throw new Rejected(409, 'Start a new conversation. This one was closed.');
-      if (this.one("SELECT 1 FROM operations WHERE conversation=? AND state IN ('queued','running')", conversation)) {
-        throw new Rejected(409, 'This conversation already has a running turn.');
-      }
-      const id = randomUUID();
-      const now = this.clock();
-      this.run("INSERT INTO operations VALUES (?,?,?,?,'queued',?,NULL,NULL)", id, conversation, key, body, now);
-      this.addMessage(conversation, id, 'owner', body, now);
-      this.appendEvent(id, 'queued', {});
-      return { operation: this.operation(profile, id), created: true };
+      const accepted = this.acceptLocked(profile, thread.id, { key: channel + ':' + externalId, text: content });
+      this.run("INSERT INTO external_turns VALUES (?,?,?,?,'pending')", profile, channel, externalId, accepted.operation.id);
+      return accepted;
     });
+  }
+  externalReplies(channel) {
+    return this.all(`SELECT e.operation FROM external_turns e JOIN operations o ON o.id=e.operation
+      WHERE e.channel=? AND e.reply_state='pending' AND o.state='completed' ORDER BY o.ended,o.id`, channel);
+  }
+  claimExternalReply(id, channel) {
+    return this.transaction(() => {
+      const row = this.one(`SELECT e.profile,m.content AS text FROM external_turns e
+        JOIN messages m ON m.operation=e.operation AND m.speaker='companion'
+        WHERE e.operation=? AND e.channel=? AND e.reply_state='pending'`, id, channel);
+      if (!row) return;
+      this.run("UPDATE external_turns SET reply_state='sending' WHERE operation=?", id);
+      return row;
+    });
+  }
+  finishExternalReply(id, state) {
+    this.run("UPDATE external_turns SET reply_state=? WHERE operation=? AND reply_state='sending'", state, id);
+  }
+  recoverExternalReplies() {
+    this.run("UPDATE external_turns SET reply_state='unknown' WHERE reply_state='sending'");
+  }
+  handoff(id) {
+    const { conversation, profile } = this.turnInput(id);
+    return this.all(`SELECT m.speaker,m.content,m.created,c.place FROM messages m
+       JOIN conversations c ON m.conversation=c.id
+       JOIN operations o ON o.id=m.operation
+       WHERE c.profile=? AND c.id<>? AND m.created>=? AND o.state='completed'
+       ORDER BY m.seq DESC LIMIT 12`, profile, conversation, this.clock() - 36 * 3600000).reverse();
   }
   messages(profile, conversation, limit = 100) {
     this.conversation(profile, conversation);

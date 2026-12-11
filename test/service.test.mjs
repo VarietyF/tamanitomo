@@ -18,11 +18,18 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
   const dir = await mkdtemp(join(tmpdir(), 'tamanitomo-app-'));
   const db = join(dir, 'companion.sqlite');
   const requests = [];
+  const endpoints = [];
   const provider = createServer(async (req, res) => {
     const buffers = [];
     for await (const chunk of req) buffers.push(chunk);
     const input = JSON.parse(Buffer.concat(buffers));
     requests.push(input);
+    endpoints.push({ url: req.url, auth: req.headers.authorization });
+    if (requests.length === 2) {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'Fixture temporarily unavailable', type: 'server_error' } }));
+      return;
+    }
     const first = requests.length === 1;
     const delta = first
       ? { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-fixture', type: 'function',
@@ -41,7 +48,10 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
   let service, store, origin;
   async function boot() {
     store = new Store(db);
-    const runtime = await createPiRuntime({ directory: dir, baseUrl: providerUrl + '/v1', model: 'fixture', store });
+    const runtime = await createPiRuntime({ directory: dir, store, routes: [
+      { baseUrl: providerUrl + '/primary/v1', model: 'fixture', apiKey: 'fixture-primary' },
+      { baseUrl: providerUrl + '/backup/v1', model: 'fixture', apiKey: 'fixture-backup' },
+    ] });
     service = createService({ store, runtime, token: 'test-token', log: { error() {} } });
     origin = await listen(service.server);
   }
@@ -75,7 +85,12 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
     assert.deepEqual(history.map(x => x.content), [request.text, 'Fixture reply.']);
     assert.equal((await api('/' + p.id + '/commitments'))[0].evidence, history[0].id);
     assert.deepEqual(await api('/' + q.id + '/commitments'), []);
-    assert.match(JSON.stringify(requests[1].messages), /committed/);
+    assert.match(JSON.stringify(requests[2].messages), /committed/);
+    assert.deepEqual(endpoints, [
+      { url: '/primary/v1/chat/completions', auth: 'Bearer fixture-primary' },
+      { url: '/primary/v1/chat/completions', auth: 'Bearer fixture-primary' },
+      { url: '/backup/v1/chat/completions', auth: 'Bearer fixture-backup' },
+    ]);
     await service.stop();
     store.close();
     service = store = undefined;

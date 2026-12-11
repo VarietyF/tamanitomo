@@ -10,7 +10,9 @@
   "scripts": {
     "start": "node src/main.mjs",
     "test": "node --test",
-    "verify:runtime": "node tools/verify-runtime.mjs"
+    "verify:runtime": "node tools/verify-runtime.mjs",
+    "cli": "node src/cli.mjs",
+    "verify:parity": "node tools/verify-parity.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.9.0",

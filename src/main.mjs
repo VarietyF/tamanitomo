@@ -5,7 +5,7 @@ import { Store } from './store.mjs';
 import { createPiRuntime } from './pi-runtime.mjs';
 import { Scheduler } from './scheduler.mjs';
 import { Outbox } from './outbox.mjs';
-import { telegramDelivery } from './telegram.mjs';
+import { telegramDelivery, telegramIngress } from './telegram.mjs';
 import { createMaintenance } from './maintenance.mjs';
 import { createService } from './service.mjs';
 
@@ -14,33 +14,49 @@ await mkdir(directory, { recursive: true, mode: 0o700 });
 const token = process.env.TAMANITOMO_TOKEN || randomBytes(32).toString('base64url');
 const port = Number(process.env.TAMANITOMO_PORT || 8770);
 const model = process.env.TAMANITOMO_MODEL;
-if (!model) throw new Error('Set TAMANITOMO_MODEL before starting.');
+const routesConfig = process.env.TAMANITOMO_ROUTES;
+if (!model && !routesConfig) throw new Error('Set TAMANITOMO_MODEL or TAMANITOMO_ROUTES before starting.');
+const routes = routesConfig && JSON.parse(routesConfig).map(({ credentialEnv, ...route }) => ({
+  ...route,
+  apiKey: credentialEnv ? process.env[credentialEnv] : undefined,
+}));
 const store = new Store(join(directory, 'companion.sqlite'));
 const runtime = await createPiRuntime({
-  directory, store, model,
+  directory, store, model, routes, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
   provider: process.env.TAMANITOMO_PROVIDER || 'openai',
   baseUrl: process.env.TAMANITOMO_BASE_URL,
   apiKey: process.env.TAMANITOMO_API_KEY,
 });
 const transports = new Map();
+let telegram;
 if (process.env.TAMANITOMO_TELEGRAM_BOT_TOKEN) {
-  transports.set('telegram', telegramDelivery({
+  const config = {
     botToken: process.env.TAMANITOMO_TELEGRAM_BOT_TOKEN,
     chatId: process.env.TAMANITOMO_TELEGRAM_CHAT_ID,
     profileId: process.env.TAMANITOMO_TELEGRAM_PROFILE,
-  }));
+  };
+  const deliver = telegramDelivery(config);
+  transports.set('telegram', deliver);
+  const secret = process.env.TAMANITOMO_TELEGRAM_WEBHOOK_SECRET;
+  if (secret) {
+    if (!/^[A-Za-z0-9_-]{16,256}$/.test(secret)) throw new Error('Invalid Telegram webhook secret.');
+    telegram = { secret: Buffer.from(secret), ingress: telegramIngress({
+      ...config, store, ownerId: process.env.TAMANITOMO_TELEGRAM_OWNER_ID, deliver,
+    }) };
+  }
 }
 const outbox = new Outbox(store, { transports });
 const handlers = createMaintenance();
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
 const scheduler = new Scheduler(store, { handlers });
-const service = createService({ store, runtime, scheduler, outbox, token });
+const service = createService({ store, runtime, scheduler, outbox, telegram, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);
 });
 scheduler.recover();
 outbox.recover();
+const replyRecovery = service.recoverReplies();
 let ticking;
 const timer = setInterval(() => {
   if (!ticking) ticking = scheduler.tick().catch(() => console.error('Scheduler tick failed.')).finally(() => { ticking = undefined; });
@@ -52,7 +68,7 @@ async function stop() {
   if (stopping) return;
   stopping = true;
   clearInterval(timer);
-  try { await Promise.all([service.stop(), ticking]); }
+  try { await Promise.all([service.stop(), ticking, replyRecovery]); }
   finally { store.close(); }
 }
 process.on('SIGINT', () => void stop());

@@ -42,11 +42,12 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, token, log = console }) {
   const operations = new Map();
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
   store.recover();
+  store.recoverExternalReplies();
 
   function start(id) {
     const controller = new AbortController();
@@ -59,7 +60,9 @@ export function createService({ store, runtime, scheduler, outbox, token, log = 
             if (!controller.signal.aborted) store.appendEvent(id, kind, data);
           },
         });
-        store.finish(id, controller.signal.aborted ? 'cancelled' : 'completed', { reply });
+        const cancelled = controller.signal.aborted;
+        store.finish(id, cancelled ? 'cancelled' : 'completed', { reply });
+        if (!cancelled) await settleTelegram(id);
       } catch {
         if (controller.signal.aborted) store.finish(id, 'cancelled');
         else {
@@ -70,6 +73,12 @@ export function createService({ store, runtime, scheduler, outbox, token, log = 
     })();
     operations.set(id, { controller, done });
     void done.catch(() => log.error('Could not settle an operation', { operation: id })).finally(() => operations.delete(id));
+  }
+
+  async function settleTelegram(id) {
+    if (!telegram) return;
+    try { await telegram.ingress.reply(id); }
+    catch { log.error('Could not settle Telegram reply', { operation: id }); }
   }
 
   async function stream(req, res, profile, id, url) {
@@ -106,6 +115,21 @@ export function createService({ store, runtime, scheduler, outbox, token, log = 
       res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store' });
       res.end(content);
       return;
+    }
+    if (telegram && url.pathname === '/integrations/telegram' && req.method === 'POST') {
+      if (!sameToken(telegram.secret, req.headers['x-telegram-bot-api-secret-token'] ?? '')) {
+        throw new Rejected(401, 'Invalid integration credentials.');
+      }
+      try {
+        const accepted = telegram.ingress.accept(await body(req));
+        if (accepted?.created) start(accepted.operation.id);
+      } catch (error) {
+        if (error instanceof Rejected && error.status === 409) {
+          throw new Rejected(503, 'The conversation is busy. Retry the update.');
+        }
+        throw error;
+      }
+      return json(res, 200, { ok: true });
     }
     if (!sameToken(expected, (req.headers.authorization ?? '').replace(/^Bearer /, ''))) {
       throw new Rejected(401, 'Enter the server access token.');
@@ -182,6 +206,10 @@ export function createService({ store, runtime, scheduler, outbox, token, log = 
   });
   return {
     server,
+    async recoverReplies() {
+      if (!telegram) return;
+      for (const { operation } of store.externalReplies('telegram')) await settleTelegram(operation);
+    },
     async stop() {
       const closing = new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       for (const { controller } of operations.values()) controller.abort();

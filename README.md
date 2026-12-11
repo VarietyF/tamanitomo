@@ -20,9 +20,38 @@ base URL, usually ending in `/v1`, and set `TAMANITOMO_MODEL` to its model ID.
 The launcher prints the local URL and, unless supplied through `TAMANITOMO_TOKEN`,
 a fresh access token. Data defaults to `./data`. Use `TAMANITOMO_DATA` to change it.
 
+## Terminal and recovery
+
+Set the workspace token in `TAMANITOMO_TOKEN` to use the local CLI.
+
+```sh
+npm run cli -- profiles
+npm run cli -- chat PROFILE_ID CONVERSATION_ID "Hello"
+npm run cli -- backup companion-backup.tgz
+npm run cli -- restore companion-backup.tgz /new/directory/companion.sqlite
+```
+
+The backup contains the current database, including private conversation data. It does
+not include provider credentials or a vault. Restore writes to a new file and starts
+with schedules and outreach paused.
+
+`TAMANITOMO_ROUTES` accepts an ordered JSON array of model routes. Use `credentialEnv`
+to name each endpoint’s environment variable. The single-endpoint settings above still
+work. Set `TAMANITOMO_ALLOW_REMOTE_FALLBACK=1` to allow a loopback route to fall back
+to a hosted route.
+
+For a Telegram connection, set `TAMANITOMO_TELEGRAM_BOT_TOKEN`,
+`TAMANITOMO_TELEGRAM_CHAT_ID`, and `TAMANITOMO_TELEGRAM_PROFILE`. To receive private
+messages, also set `TAMANITOMO_TELEGRAM_OWNER_ID` and
+`TAMANITOMO_TELEGRAM_WEBHOOK_SECRET`, and configure an HTTPS reverse proxy and
+Telegram webhook at `/integrations/telegram` with that secret. A fresh profile’s
+proactive outreach is disabled. Browser and Telegram conversations carry separate
+threads with bounded handoff context.
+
 ## Verification
 
-Run `npm test` and `npm run verify:runtime`. The app integration tests start a
+Run `npm test` and `npm run verify:runtime`. The strict `npm run verify:parity`
+gate reports outstanding release work and currently exits nonzero. The app integration tests start a
 loopback fake model provider and write only to temporary fixture folders. The runtime
 comparison has a separate lockfile under `tools/runtime-comparison`. Its local
 results and limitations are recorded under `verification/evidence/R00`.
