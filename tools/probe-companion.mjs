@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Store } from '../src/store.mjs';
+import { chatTextBudget } from '../src/context.mjs';
 import { OpenLoops } from '../src/open-loops.mjs';
 import { createPiRuntime } from '../src/pi-runtime.mjs';
 import { createService } from '../src/service.mjs';
@@ -81,6 +82,8 @@ try {
     const native = store.operation(profile, operation.id);
     assert.ok(timing.firstTextMs !== null && timing.durationMs >= timing.firstTextMs);
     assert.equal(current.requests.length, expectedTools.has(turn) ? 2 : 1);
+    assert.equal(timing.checkedTextRequests, current.requests.length);
+    assert.ok(timing.largestTextRequestUnits <= chatTextBudget);
     if (expectedTools.has(turn)) assert.match(current.receipt, /committed/);
     current.native = timing;
     current.streamSettleMs = performance.now() - current.started;
@@ -97,6 +100,8 @@ try {
   console.log(JSON.stringify({
     node: process.version, os: process.platform, architecture: process.arch, turns: samples.length,
     providerRequests: samples.reduce((sum, sample) => sum + sample.requests.length, 0), toolReceipts: expectedTools.size,
+    estimatedTextBudget: chatTextBudget,
+    largestEstimatedTextUnits: Math.max(...samples.map(sample => sample.native.largestTextRequestUnits)),
     firstRequestBytes: samples[0].requests[0], lastRequestBytes: samples.at(-1).requests[0], largestRequestBytes: maximum,
     warmP95MsToProvider: percentile(ordinary.map(sample => sample.firstProviderMs), 0.95),
     warmP95MsToFirstText: percentile(ordinary.map(sample => sample.native.firstTextMs), 0.95),

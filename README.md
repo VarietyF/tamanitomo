@@ -179,7 +179,14 @@ request with a verbatim quote. Paused and closed records stay in history. Chat
 receives only a bounded selection of relevant or due open loops.
 
 The conversation view reports time to first streamed text, total reply time,
-provider-reported token counts, and tool errors. The service persists the first
+provider-reported token counts, estimated request text size, and tool errors.
+Pi checks each chat request against an 8,192-unit estimate that includes the
+prompt, tool definitions, dialogue, and tool results. The estimate uses UTF-8
+bytes and lives alongside provider-reported usage. If needed, Pi drops older
+complete dialogue pairs from the request while keeping them in the transcript.
+A current turn that still exceeds the text budget fails with a message explaining
+how to make it smaller. Image processing and usage are separate.
+The service persists the first
 stream fragment immediately, then batches later fragments in 25 ms windows. The
 service wakes connected streams when new events are saved.
 

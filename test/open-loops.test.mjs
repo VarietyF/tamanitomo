@@ -38,6 +38,7 @@ test('open loops preserve revisions, due-date boundaries, and exact current-turn
     const saved = loops.fromTurn(operation.id, 'call', input);
     assert.equal(saved.status, 'committed');
     assert.deepEqual(loops.fromTurn(operation.id, 'call', input), saved);
+    assert.deepEqual(loops.fromTurn(operation.id, 'regenerated-id', input), saved);
     assert.equal(loops.get(p, saved.id).evidence, store.messages(p, conversation.id)[0].id);
   } finally { store.close(); }
 });

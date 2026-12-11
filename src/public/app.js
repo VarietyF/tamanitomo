@@ -155,9 +155,12 @@ async function openConversation() {
     const usage = row.reportedUsage
       ? [row.input + row.cacheRead + row.cacheWrite + ' input tokens', row.cacheRead + ' from cache', row.output + ' output tokens']
       : ['Token usage unavailable'];
+    const estimate = row.checkedTextRequests
+      ? [row.largestTextRequestUnits + ' / ' + row.textRequestBudget + ' estimated text units']
+      : [];
     el('turn-timing-list').append(formatArticle(new Date(row.created).toLocaleString() + ' · ' + row.state,
       [row.firstTextMs === null ? 'No streamed text' : row.firstTextMs + ' ms to first text',
-        row.durationMs + ' ms total', ...usage, ...tools].join(' · ')));
+        row.durationMs + ' ms total', ...usage, ...estimate, ...tools].join(' · ')));
   }
 }
 

@@ -3,11 +3,12 @@ import { join } from 'node:path';
 import {
   createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager,
 } from '@earendil-works/pi-coding-agent';
-import { persona, projectHistory, projectHandoff, recallFacts } from './context.mjs';
+import { chatTextBudget, persona, projectChatRequest, projectHistory, projectHandoff, recallFacts } from './context.mjs';
 
 import { ModelPreferences } from './model-preferences.mjs';
 import { vaultTools } from './vault-tools.mjs';
 import { registerRoutes } from './model-routes.mjs';
+import { Rejected } from './store.mjs';
 
 function selectedNoteTool(name, label, ids, read) {
   return {
@@ -50,7 +51,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
   async function loaderFor(settings, prompt) {
     const loader = new DefaultResourceLoader({
       cwd, agentDir: cwd, settingsManager: settings,
-      noContextFiles: true, noExtensions: true, noPrompts: true, noSkills: true,
+      noContextFiles: true, noExtensions: true, noPromptTemplates: true, noSkills: true,
       systemPromptOverride: () => prompt, appendSystemPromptOverride: () => [],
     });
     await loader.reload();
@@ -303,6 +304,20 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
           },
         }, ...noteTools, ...loopTools, ...investigationTools],
       });
+      const transform = session.agent.transformContext;
+      let largestTextRequestUnits = 0;
+      let checkedTextRequests = 0;
+      let budgetFailure;
+      session.agent.transformContext = async (messages, abortSignal) => {
+        const projected = projectChatRequest(transform ? await transform(messages, abortSignal) : messages);
+        if (!projected.messages) {
+          budgetFailure = new Rejected(503, 'This turn exceeds the conversation text budget. Shorten the message or ask for a smaller tool result.');
+          throw budgetFailure;
+        }
+        largestTextRequestUnits = Math.max(largestTextRequestUnits, projected.units);
+        checkedTextRequests++;
+        return projected.messages;
+      };
       let failed = false;
       let active = true;
       let firstTextMs = null;
@@ -340,8 +355,11 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
         signal.throwIfAborted();
         await session.prompt(turn.input, { expandPromptTemplates: false, ...(images.length ? { images } : {}) });
         signal.throwIfAborted();
+        if (budgetFailure) throw budgetFailure;
         if (failed || !session.getLastAssistantText()?.trim()) throw new Error('Provider failed to return a reply');
         return session.getLastAssistantText();
+      } catch (error) {
+        throw budgetFailure ?? error;
       } finally {
         active = false;
         signal.removeEventListener('abort', abort);
@@ -350,6 +368,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
         emit('timing', {
           firstTextMs, durationMs: Math.round(performance.now() - started),
           models: [...modelsUsed], ...modelResults, tools: Object.fromEntries(toolsUsed),
+          textRequestBudget: chatTextBudget, largestTextRequestUnits, checkedTextRequests,
         });
       }
     },

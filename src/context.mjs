@@ -15,6 +15,47 @@ export function projectHistory(history) {
   return selected;
 }
 
+export const chatTextBudget = 8192;
+
+function textUnits(value) {
+  // Byte weighting accounts for dense non-ASCII text more conservatively than chars / 4.
+  return Math.ceil(Buffer.byteLength(value) / 2);
+}
+
+function requestUnits(message) {
+  let cost = 16;
+  if (typeof message.content === 'string') cost += textUnits(message.content);
+  else for (const part of message.content ?? []) {
+    if (part.type === 'text') cost += textUnits(part.text);
+    if (part.type === 'thinking') cost += textUnits(part.thinking);
+    if (part.type === 'toolCall') cost += textUnits(JSON.stringify([part.id, part.name, part.arguments]));
+  }
+  if (message.role === 'system') {
+    cost += textUnits(JSON.stringify([message.sections, message.toolsAdded, message.toolsRemoved]));
+  }
+  if (message.role === 'toolResult') cost += textUnits(message.toolName + ' ' + message.toolCallId);
+  return cost;
+}
+
+export function projectChatRequest(messages) {
+  const turn = messages.findLastIndex(message => message.role === 'user');
+  const required = messages.filter((message, index) => message.role === 'system' || index >= turn);
+  const history = messages.slice(0, turn).filter(message => message.role !== 'system');
+  let units = required.reduce((total, message) => total + requestUnits(message), 256);
+  if (units > chatTextBudget) return { units };
+  const keep = new Set(required);
+  for (let i = history.length - 2; i >= 0; i -= 2) {
+    const owner = history[i], companion = history[i + 1];
+    if (owner.role !== 'user' || companion.role !== 'assistant') break;
+    const cost = requestUnits(owner) + requestUnits(companion);
+    if (units + cost > chatTextBudget) break;
+    units += cost;
+    keep.add(owner);
+    keep.add(companion);
+  }
+  return { messages: messages.filter(message => keep.has(message)), units };
+}
+
 export function persona(profile) {
   return [
     `You are ${profile.name}, a personal companion to ${profile.owner}.`,

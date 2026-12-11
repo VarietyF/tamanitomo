@@ -1,0 +1,18 @@
+{
+  "node": "v24.9.0",
+  "os": "darwin",
+  "architecture": "arm64",
+  "turns": 50,
+  "providerRequests": 53,
+  "toolReceipts": 3,
+  "estimatedTextBudget": 8192,
+  "largestEstimatedTextUnits": 2625,
+  "firstRequestBytes": 2808,
+  "lastRequestBytes": 4804,
+  "largestRequestBytes": 5159,
+  "warmP95MsToProvider": 4.55499999999995,
+  "warmP95MsToFirstText": 4,
+  "warmP95MsToRuntimeCompletion": 5,
+  "warmP95MsToSseEnd": 6.796375000000012,
+  "caveat": "Scripted loopback model, no network or production inference, native HTTP ingress and SQLite persisted turns."
+}

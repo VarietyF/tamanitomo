@@ -38,6 +38,7 @@ export class OpenLoops {
         UNIQUE(profile,request_key)
       ) STRICT;
       CREATE INDEX IF NOT EXISTS open_loops_profile ON open_loops(profile,state,updated);
+      CREATE INDEX IF NOT EXISTS open_loops_evidence ON open_loops(evidence);
       CREATE TABLE IF NOT EXISTS loop_revisions (
         loop TEXT NOT NULL REFERENCES open_loops(id), version INTEGER NOT NULL, change_key TEXT NOT NULL,
         snapshot TEXT NOT NULL, note TEXT NOT NULL, updated INTEGER NOT NULL,
@@ -80,7 +81,9 @@ export class OpenLoops {
       }
       const turn = this.store.turnInput(operation);
       if (!turn.input.includes(value.quote)) throw new Rejected(422, 'The quote must appear verbatim in this owner message.');
-      const loop = this.insert(turn.profile, 'turn:' + operation + ':' + call, value, turn.evidence, value.quote);
+      const existing = this.store.one('SELECT id FROM open_loops WHERE evidence=? AND original=? ORDER BY rowid LIMIT 1',
+        turn.evidence, args);
+      const loop = existing ?? this.insert(turn.profile, 'turn:' + operation + ':' + call, value, turn.evidence, value.quote);
       const result = { status: 'committed', id: loop.id, evidence: turn.evidence };
       this.store.run('INSERT INTO receipts VALUES (?,?,?,?)', operation, call, args, JSON.stringify(result));
       return result;

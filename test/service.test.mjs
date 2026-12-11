@@ -9,7 +9,7 @@ import { createService } from '../src/service.mjs';
 import { createPiRuntime } from '../src/pi-runtime.mjs';
 import { OpenLoops } from '../src/open-loops.mjs';
 import { createVault } from '../src/vault.mjs';
-import { projectHistory } from '../src/context.mjs';
+import { chatTextBudget, projectChatRequest, projectHistory } from '../src/context.mjs';
 
 const listen = async server => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -33,14 +33,15 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
       return;
     }
     const first = requests.length === 1;
+    const duplicate = requests.length === 3;
     const searchNote = input.messages.at(-1).role === 'user' &&
       JSON.stringify(input.messages.at(-1).content).includes('Fetch the kitchen note');
     const ownerLoop = input.messages.at(-1).role === 'user' && JSON.stringify(input.messages.at(-1).content).includes('Remember to ask about my kiln');
     const recall = input.messages.at(-1).role === 'user' &&
       JSON.stringify(input.messages.at(-1).content).includes('Look up the basil commitment');
-    const wantsTool = first || searchNote || ownerLoop || recall;
-    const delta = first
-      ? { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-fixture', type: 'function',
+    const wantsTool = first || duplicate || searchNote || ownerLoop || recall;
+    const delta = first || duplicate
+      ? { role: 'assistant', tool_calls: [{ index: 0, id: duplicate ? 'regenerated-tool-id' : 'tool-fixture', type: 'function',
         function: { name: 'record_commitment', arguments: JSON.stringify({ summary: 'Water basil' }) } }] }
       : searchNote ? { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-note', type: 'function',
         function: { name: 'read_shared_note', arguments: JSON.stringify({ path: 'kitchen.md' }) } }] }
@@ -103,12 +104,20 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
     assert.deepEqual(history.map(x => x.content), [request.text, 'Fixture reply.']);
     assert.equal((await api('/' + p.id + '/commitments'))[0].evidence, history[0].id);
     assert.deepEqual(await api('/' + q.id + '/commitments'), []);
-    assert.match(JSON.stringify(requests[2].messages), /committed/);
+    const originalReceipt = requests[2].messages.filter(message => message.role === 'tool').at(-1);
+    const repeatedReceipt = requests[3].messages.filter(message => message.role === 'tool').at(-1);
+    assert.match(originalReceipt.content, /committed/);
+    assert.notEqual(repeatedReceipt.tool_call_id, originalReceipt.tool_call_id);
+    assert.equal(repeatedReceipt.content, originalReceipt.content);
     assert.deepEqual(endpoints, [
       { url: '/primary/v1/chat/completions', auth: 'Bearer fixture-primary' },
       { url: '/primary/v1/chat/completions', auth: 'Bearer fixture-primary' },
       { url: '/backup/v1/chat/completions', auth: 'Bearer fixture-backup' },
+      { url: '/backup/v1/chat/completions', auth: 'Bearer fixture-backup' },
     ]);
+    const [fallbackTiming] = await api(scope + '/timing');
+    assert.equal(fallbackTiming.checkedTextRequests, 4);
+    assert.ok(fallbackTiming.largestTextRequestUnits <= chatTextBudget);
     await service.stop();
     store.close();
     service = store = undefined;
@@ -153,6 +162,15 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
     assert.match(recalled, /Record a commitment to water basil/);
     assert.doesNotMatch(recalled, /Look up the basil commitment/);
     await assert.rejects(vault.readShared(p.id, 'kitchen.md'), /No shared note/);
+
+    const sent = requests.length;
+    const input = '界'.repeat(6500);
+    const oversized = await api(scope + '/turns', { key: 'over-budget', text: input }, 202);
+    const oversizedEvents = await api('/' + p.id + '/operations/' + oversized.id + '/events');
+    assert.match(oversizedEvents, /event: failed/);
+    assert.match(oversizedEvents, /exceeds the conversation text budget/);
+    assert.equal(requests.length, sent);
+    assert.equal((await api(scope + '/messages')).at(-1).content, input);
   } finally {
     if (service) await service.stop();
     store?.close();
@@ -171,6 +189,7 @@ test('restart records interrupted turns without losing input or replaying commit
     assert.throws(() => store.accept(p.id, c.id, { key: 'two', text: 'Second' }), /running turn/);
     const receipt = store.commit(operation.id, 'tool', 'Keep records');
     assert.deepEqual(store.commit(operation.id, 'tool', 'Keep records'), receipt);
+    assert.deepEqual(store.commit(operation.id, 'regenerated-id', 'Keep records'), receipt);
     assert.throws(() => store.commit(operation.id, 'tool', 'Reused key'), /different commitment/);
     store.recover();
     assert.equal(store.operation(p.id, operation.id).state, 'interrupted');
@@ -186,6 +205,23 @@ test('history projection retains a bounded tail of complete pairs', () => {
   const history = Array.from({ length: 60 }, (_, i) => ({ ...pair, speaker: i % 2 ? 'companion' : 'owner' }));
   assert.equal(projectHistory(history).length, 4);
   assert.equal(history.length, 60);
+});
+
+test('request projection drops whole history pairs and accounts for tools and their results', () => {
+  const system = { role: 'system', content: 'Persona', toolsAdded: [{ name: 'lookup',
+    description: 'S'.repeat(1000), parameters: { type: 'object' } }] };
+  const old = [{ role: 'user', content: 'O'.repeat(900) }, { role: 'assistant', content: 'R'.repeat(900) }];
+  const recent = [{ role: 'user', content: 'recent' }, { role: 'assistant', content: 'recent reply' }];
+  const owner = { role: 'user', content: 'U'.repeat(11000) };
+  const toolCall = { role: 'assistant', content: [{ type: 'toolCall', id: 'tool', name: 'lookup', arguments: {} }] };
+  const result = { role: 'toolResult', toolCallId: 'tool', toolName: 'lookup',
+    content: [{ type: 'text', text: '界'.repeat(1000) }] };
+  const projected = projectChatRequest([system, ...old, ...recent, owner, toolCall, result]);
+  assert.deepEqual(projected.messages, [system, ...recent, owner, toolCall, result]);
+  assert.ok(projected.units <= chatTextBudget);
+  result.content[0].text += '界'.repeat(600);
+  assert.ok(projectChatRequest([system, owner, toolCall, result]).units > chatTextBudget);
+  assert.equal(projectChatRequest([system, owner, toolCall, result]).messages, undefined);
 });
 
 test('memory cites a verbatim profile-owned message and supports supersession and forgetting', () => {

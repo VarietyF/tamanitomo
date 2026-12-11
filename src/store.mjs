@@ -54,6 +54,7 @@ export class Store {
         evidence TEXT NOT NULL REFERENCES messages(id), created INTEGER NOT NULL
       ) STRICT;
       CREATE INDEX IF NOT EXISTS commitments_profile ON commitments(profile, created);
+      CREATE INDEX IF NOT EXISTS commitments_evidence ON commitments(evidence);
       CREATE TABLE IF NOT EXISTS external_turns (
         profile TEXT NOT NULL REFERENCES profiles(id), channel TEXT NOT NULL,
         external_id TEXT NOT NULL, operation TEXT NOT NULL UNIQUE REFERENCES operations(id),
@@ -359,8 +360,12 @@ export class Store {
         throw new Rejected(409, 'The turn is no longer active.');
       }
       const turn = this.turnInput(id);
-      const result = { status: 'committed', id: randomUUID(), evidence: turn.evidence };
-      this.run('INSERT INTO commitments VALUES (?,?,?,?,?)', result.id, turn.profile, clean, turn.evidence, this.clock());
+      const existing = this.one('SELECT id FROM commitments WHERE evidence=? AND summary=? ORDER BY created,rowid LIMIT 1',
+        turn.evidence, clean);
+      const result = { status: 'committed', id: existing?.id ?? randomUUID(), evidence: turn.evidence };
+      if (!existing) {
+        this.run('INSERT INTO commitments VALUES (?,?,?,?,?)', result.id, turn.profile, clean, turn.evidence, this.clock());
+      }
       this.run('INSERT INTO receipts VALUES (?,?,?,?)', id, call, clean, JSON.stringify(result));
       return result;
     });
