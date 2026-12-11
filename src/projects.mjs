@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { localClock } from './outbox.mjs';
 import { Rejected, text } from './store.mjs';
+import { evidenceReader } from './work-notes.mjs';
 
 const types = ['learning', 'project', 'problem', 'work', 'people', 'health', 'other'];
 const dispositions = ['open', 'resolved', 'dropped'];
@@ -86,31 +87,11 @@ export class Projects {
     const active = this.active(profile).filter(row => !this.store.one(
       "SELECT 1 FROM life_project_events WHERE project=? AND day=? AND kind='progress'", row.id, day));
     const notes = active.flatMap(row => row.notes.map((note, i) => ({ ...note, project: row.id, id: row.id + ':' + (i + 1) })));
-    const receipts = new Map();
-    let attempts = 0;
     return {
       projects: active.map(row => ({ id: row.id, revision: row.revision, title: row.title, premise: row.premise,
         nextAction: row.next_action, obstacle: row.obstacle,
         notes: notes.filter(note => note.project === row.id).map(({ id, path }) => ({ id, path })) })),
-      day, receipts,
-      read: async (id, phrase) => {
-        if (++attempts > 3) return { status: 'read_limit' };
-        const target = notes.find(note => note.id === id);
-        if (!target) throw new Rejected(404, 'Project note not found.');
-        const wanted = optional(phrase, 'Exact phrase', 100);
-        const current = await this.vault.read(profile, target.path).catch(error => {
-          if (error instanceof Rejected && error.status === 404) return null;
-          throw error;
-        });
-        if (!current || current.version !== target.version) return { status: current ? 'changed' : 'missing', id };
-        const at = wanted ? current.content.indexOf(wanted) : 0;
-        if (at < 0 || !current.content.trim()) return { status: 'no_excerpt', id };
-        const start = Math.max(0, at - 300);
-        const excerpt = current.content.slice(start, start + 1200).toWellFormed();
-        const receipt = { project: target.project, path: target.path, version: target.version };
-        receipts.set(id, receipt);
-        return { status: 'read', id, ...receipt, excerpt };
-      },
+      day, ...evidenceReader(this.vault, profile, notes, 'project'),
     };
   }
   progressLocked(profile, input, session, key) {

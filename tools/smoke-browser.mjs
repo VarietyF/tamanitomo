@@ -96,6 +96,19 @@ try {
   await check('#project-list', 'resolved');
   await button('Show progress').click();
   await check('#project-list', 'Samples selected.');
+  await text('Investigations').click();
+  await label('#investigation-start', 'Question').fill('Did Sam test the kiln?');
+  await label('#investigation-start', 'Why it matters').fill('Plan the studio work.');
+  await label('#investigation-start', 'Next step').fill('Ask Sam when convenient.');
+  await page.locator('#investigation-start select[name=mode]').selectOption('human');
+  await button('Start investigation').click();
+  await check('#investigation-list', 'Did Sam test the kiln?');
+  await page.getByLabel('Investigation status').selectOption('resolved');
+  await page.getByRole('textbox', { name: 'Investigation result or obstacle' }).fill('It held its temperature.');
+  await button('Update investigation').click();
+  await check('#investigation-list', 'resolved');
+  await button('Show investigation history').click();
+  await check('#investigation-list', 'It held its temperature.');
   await button('Jobs').click();
   await text('Model per routine').click();
   await page.locator('#routine-model select[name=kind]').selectOption('daily');
@@ -108,7 +121,7 @@ try {
   await button('Send').click();
   await check('#messages', 'Browser fixture reply.');
   assert.deepEqual(errors, []);
-  console.log('Chrome passed fresh login, profile, fictional cast, episode, calendar, project lifecycle, model overrides, and a streamed Pi chat reply.');
+  console.log('Chrome passed fresh login, profile, fictional cast, episode, calendar, project and investigation lifecycles, model overrides, and a streamed Pi chat reply.');
 } finally {
   await browser?.close();
   lines.close();

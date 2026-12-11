@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Rejected, text } from './store.mjs';
 
 export class WorkWindow {
-  constructor(store, { vault, presence, sensors, loops, projects, cast, notebook, outbox, outreachTarget = () => null, generate }) {
-    Object.assign(this, { store, vault, presence, sensors, loops, projects, cast, notebook, outbox, outreachTarget, generate });
+  constructor(store, { vault, presence, sensors, loops, projects, investigations, cast, notebook, outbox, outreachTarget = () => null, generate }) {
+    Object.assign(this, { store, vault, presence, sensors, loops, projects, investigations, cast, notebook, outbox, outreachTarget, generate });
     store.db.exec(`
       CREATE TABLE IF NOT EXISTS missions (
         id TEXT PRIMARY KEY, profile TEXT NOT NULL REFERENCES profiles(id), request_key TEXT NOT NULL,
@@ -110,7 +110,7 @@ export class WorkWindow {
         const output = await this.generate({ profile: this.store.profile(profile), kind: 'notebook', context });
         return this.notebook.save(profile, occurrence, output, privateContext);
       }
-      const session = this.projects?.session(profile, occurrence, zone);
+      const session = this.workScopes(profile, occurrence, zone);
       const output = await this.personal(profile, 'window', this.context(profile, occurrence), session);
       return this.store.transaction(() => this.recordLocked(profile, 'window', occurrence, output, session));
     }
@@ -166,9 +166,17 @@ export class WorkWindow {
     this.store.run("UPDATE missions SET state='pending',updated=?,detail=? WHERE id=? AND state='claimed'",
       this.store.clock(), detail, id);
   }
+  workScopes(profile, occurrence, zone) {
+    return {
+      projects: this.projects?.session(profile, occurrence, zone),
+      investigations: this.investigations?.session(profile, occurrence, zone),
+    };
+  }
   personal(profile, kind, context, session) {
     return this.generate({ profile: this.store.profile(profile), kind, context,
-      ...(session?.projects.length ? { projects: session.projects, readProject: session.read } : {}) });
+      ...(session.projects?.projects.length ? { projects: session.projects.projects, readProject: session.projects.read } : {}),
+      ...(session.investigations?.investigations.length
+        ? { investigations: session.investigations.investigations, readInvestigation: session.investigations.read } : {}) });
   }
   recordLocked(profile, kind, occurrence, output, session) {
     if (output?.kind === 'new_person') {
@@ -179,13 +187,23 @@ export class WorkWindow {
       const person = this.cast.addLocked(profile, 'routine:' + kind + ':' + occurrence, output);
       return this.activity(profile, kind, occurrence, { kind: 'fictional', title: 'Introduced ' + person.name, detail: person.description });
     }
+    if (output?.kind === 'investigation') {
+      if (!session.investigations) throw new Rejected(400, 'No investigation is available in this window.');
+      if (this.store.one('SELECT 1 FROM independent_activity WHERE profile=? AND kind=? AND occurrence=?', profile, kind, occurrence)) {
+        return { state: 'skipped', detail: 'An activity already exists for this occurrence.' };
+      }
+      const id = this.investigations.progressLocked(profile, output, session.investigations, kind + ':' + occurrence);
+      this.store.run('INSERT INTO independent_activity VALUES (?,?,?,?,?,?)',
+        profile, kind, occurrence, 'Investigation step', 'Recorded investigation step ' + id, output.basis);
+      return { state: 'completed', detail: 'Recorded investigation step ' + id };
+    }
     if (output?.kind !== 'project') return this.activity(profile, kind, occurrence, output);
-    if (!session) throw new Rejected(400, 'No project is available in this window.');
+    if (!session.projects) throw new Rejected(400, 'No project is available in this window.');
     if (this.store.one('SELECT 1 FROM independent_activity WHERE profile=? AND kind=? AND occurrence=?', profile, kind, occurrence)) {
       return { state: 'skipped', detail: 'An activity already exists for this occurrence.' };
     }
-    const id = this.projects.progressLocked(profile, output, session, kind + ':' + occurrence);
-    const project = session.projects.find(row => row.id === output.id);
+    const id = this.projects.progressLocked(profile, output, session.projects, kind + ':' + occurrence);
+    const project = session.projects.projects.find(row => row.id === output.id);
     this.store.run('INSERT INTO independent_activity VALUES (?,?,?,?,?,?)',
       profile, kind, occurrence, project.title, 'Recorded project step ' + id, output.basis);
     return { state: 'completed', detail: 'Recorded project step ' + id };
@@ -198,10 +216,10 @@ export class WorkWindow {
   }
   async autonomy({ profile, occurrence, zone = 'UTC' }) {
     const context = this.context(profile, occurrence);
-    const session = this.projects?.session(profile, occurrence, zone);
+    const session = this.workScopes(profile, occurrence, zone);
     context.canSuggestOutreach = Boolean(this.target(profile));
     const snapshot = JSON.stringify({ scene: context.scene, observations: context.observations, callbacks: context.callbacks, company: context.company,
-      canSuggestOutreach: context.canSuggestOutreach, projects: session?.projects, pendingMissions: this.store.one("SELECT count(*) AS n FROM missions WHERE profile=? AND state='pending'", profile).n });
+      canSuggestOutreach: context.canSuggestOutreach, projects: session.projects?.projects, investigations: session.investigations?.investigations, pendingMissions: this.store.one("SELECT count(*) AS n FROM missions WHERE profile=? AND state='pending'", profile).n });
     const previous = this.store.one('SELECT snapshot,considered FROM autonomy_input WHERE profile=?', profile);
     if (previous?.snapshot === snapshot && occurrence - previous.considered < 4 * 3600000) {
       return { state: 'skipped', detail: 'No material background state changed.' };

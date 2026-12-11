@@ -159,6 +159,11 @@ reasons, uncertainty, and links to the encounter that informed it. Under
 **Memory → Companion perspectives**, you can inspect revisions and mark evidence
 corrected. Unsupported perspectives stay in history and drop out of chat recall.
 
+Under **Journal → Investigations**, track owner follow-ups, independent
+research, or making work. The companion can link an investigation to a
+perspective, cite selected notes it read, and leave an obstacle when a source
+changes. Making work can leave a downloadable Markdown artifact.
+
 Search past owner messages in **Memory** using distinctive words. Matches with
 all query words rank above more recent partial matches. The companion can use
 the same search on request and gets verbatim excerpts with message IDs.

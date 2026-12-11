@@ -80,6 +80,20 @@
         </form>
         <div id="project-list"></div>
       </details>
+      <details>
+        <summary>Investigations</summary>
+        <form id="investigation-start">
+          <label>Question<input name="question" maxlength="500" required></label>
+          <label>Mode<select name="mode"><option value="independent">Independent research</option><option value="making">Make an artifact</option><option value="human">Owner follow-up</option></select></label>
+          <label>Why it matters<textarea name="reason" maxlength="600" required></textarea></label>
+          <label>Next step<input name="nextStep" maxlength="600" required></label>
+          <label>Due time (optional)<input name="due" type="datetime-local"></label>
+          <label>Evidence notes (up to three)<select name="paths" multiple size="4"></select></label>
+          <label>Linked perspectives (up to three)<select name="perspectives" multiple size="4"></select></label>
+          <button>Start investigation</button>
+        </form>
+        <div id="investigation-list"></div>
+      </details>
       <form id="journal-note">
         <label>Date<input type="date" name="day" required></label>
         <label>Note<textarea name="content" maxlength="10000" required></textarea></label>

@@ -302,7 +302,7 @@ async function refreshPanel() {
   const list = el(view === 'journal' ? 'journal-entries' : 'jobs-list');
   list.replaceChildren();
   if (!profile) return;
-  const [rows, health, outreach, quiet, reflections, work, notes, months, outbox, projects, models] = await Promise.all([
+  const [rows, health, outreach, quiet, reflections, work, notes, months, outbox, projects, models, investigations, perspectives] = await Promise.all([
     api('/profiles/' + selected + '/' + view),
     view === 'jobs' ? api('/profiles/' + selected + '/health') : null,
     view === 'jobs' ? api('/profiles/' + selected + '/outreach') : null,
@@ -314,6 +314,8 @@ async function refreshPanel() {
     view === 'jobs' ? api('/profiles/' + selected + '/outbox') : null,
     view === 'journal' ? api('/profiles/' + selected + '/projects') : null,
     view === 'jobs' ? api('/profiles/' + selected + '/model-settings') : null,
+    view === 'journal' ? api('/profiles/' + selected + '/investigations') : null,
+    view === 'journal' ? api('/profiles/' + selected + '/perspectives') : null,
   ]);
   if (selected !== profile || view !== panel) return;
   if (view === 'journal') {
@@ -322,6 +324,7 @@ async function refreshPanel() {
     el('reflections').replaceChildren(...reflections.map(entry => formatArticle(entry.kind + ' · ' + entry.start_day, entry.content)));
     displayWork(selected, work, notes);
     displayProjects(selected, projects, notes);
+    displayInvestigations(selected, investigations, notes, perspectives);
     const archive = el('archive-month');
     archive.replaceChildren(new Option('Choose a month', ''), ...months.map(row =>
       new Option(row.month + ' · ' + row.journal + ' journal, ' + row.activities + ' work', row.month)));
@@ -1282,3 +1285,89 @@ function displayPerspectives(selected, rows) {
     el('companion-perspectives').append(row);
   }
 }
+
+function displayInvestigations(selected, investigations, notes, perspectives) {
+  const creator = el('investigation-start').elements;
+  creator.paths.replaceChildren(...notes.map(path => new Option(path, path)));
+  creator.perspectives.replaceChildren(...perspectives.filter(row => row.change !== 'withdraw').map(row => new Option(row.subject, row.id)));
+  const list = el('investigation-list');
+  list.replaceChildren();
+  for (const item of investigations) {
+    const row = formatArticle(item.question + ' · ' + item.status, [item.mode, item.next_step, item.obstacle].filter(Boolean).join(' · '));
+    const path = '/profiles/' + selected + '/investigations/' + item.id;
+    const history = document.createElement('div');
+    const show = document.createElement('button');
+    show.type = 'button';
+    show.textContent = 'Show investigation history';
+    show.addEventListener('click', () => void (async () => {
+      const events = await api(path);
+      if (profile !== selected || !row.isConnected) return;
+      history.replaceChildren(...events.map(({ day, data }) => {
+        const card = formatArticle(day + ' · ' + data.status,
+          [data.result, data.obstacle, ...(data.evidence ?? []).map(note => typeof note === 'string' ? 'Owner message ' + note : note.path)].filter(Boolean).join(' · '));
+        if (data.artifact) {
+          const preview = document.createElement('pre');
+          preview.textContent = data.artifact.content;
+          const download = document.createElement('button');
+          download.type = 'button';
+          download.textContent = 'Download ' + data.artifact.title;
+          download.addEventListener('click', () => {
+            const url = URL.createObjectURL(new Blob([data.artifact.content], { type: 'text/markdown;charset=utf-8' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'investigation.md';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          });
+          card.append(preview, download);
+        }
+        return card;
+      }));
+    })().catch(error => say(error.message)));
+    row.append(show, history);
+    if (['open', 'paused', 'blocked'].includes(item.status)) {
+      const form = document.createElement('form');
+      const status = document.createElement('select');
+      status.setAttribute('aria-label', 'Investigation status');
+      for (const state of ['open', 'paused', 'blocked', 'resolved', 'dropped']) status.append(new Option(state, state, false, state === item.status));
+      const result = document.createElement('input');
+      result.setAttribute('aria-label', 'Investigation result or obstacle');
+      result.placeholder = 'Result or obstacle';
+      result.maxLength = 600;
+      const update = document.createElement('button');
+      update.textContent = 'Update investigation';
+      form.append(status, result, update);
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        void (async () => {
+          await api(path, post({ key: crypto.randomUUID(), revision: item.revision, status: status.value,
+            [status.value === 'blocked' ? 'obstacle' : 'result']: result.value }));
+          if (selected === profile) await refreshPanel();
+        })().catch(error => say(error.message));
+      });
+      row.append(form);
+      if (item.notes.length) {
+        const approve = document.createElement('button');
+        approve.type = 'button';
+        approve.textContent = 'Approve current investigation notes';
+        approve.addEventListener('click', () => void (async () => {
+          await api(path, post({ key: crypto.randomUUID(), revision: item.revision, status: 'open', paths: item.notes.map(note => note.path) }));
+          if (selected === profile) await refreshPanel();
+        })().catch(error => say(error.message)));
+        row.append(approve);
+      }
+    }
+    list.append(row);
+  }
+}
+handle('investigation-start', 'submit', async e => {
+  const selected = profile;
+  const { question, mode, reason, nextStep, due, paths, perspectives } = e.target.elements;
+  await api('/profiles/' + selected + '/investigations', post({
+    key: crypto.randomUUID(), question: question.value, mode: mode.value, reason: reason.value, nextStep: nextStep.value,
+    due: due.value ? new Date(due.value).getTime() : null,
+    paths: Array.from(paths.selectedOptions, row => row.value),
+    perspectives: Array.from(perspectives.selectedOptions, row => row.value),
+  }));
+  if (selected === profile) { e.target.reset(); await refreshPanel(); }
+});

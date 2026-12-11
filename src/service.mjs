@@ -50,7 +50,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, projects, calendar, cast, hygiene, loops, perspectives, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, projects, investigations, calendar, cast, hygiene, loops, perspectives, token, log = console }) {
   const operations = new Map();
   const navigation = vault && createVaultNavigation(vault);
   const listeners = new Map();
@@ -272,6 +272,14 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
       if (action === 'support' && req.method === 'POST') {
         const input = await body(req);
         return json(res, 200, perspectives.markSupport(profile, id, input.status, input.reason));
+      }
+    }
+    if (investigations && section === 'investigations') {
+      if (parts.length === 4 && req.method === 'GET') return json(res, 200, investigations.list(profile));
+      if (parts.length === 4 && req.method === 'POST') return json(res, 201, await investigations.start(profile, await body(req)));
+      if (parts.length === 5 && req.method === 'GET') return json(res, 200, investigations.history(profile, id));
+      if (parts.length === 5 && req.method === 'POST') {
+        return json(res, 200, { id: await investigations.update(profile, id, await body(req), outbox?.policy(profile).zone ?? 'UTC') });
       }
     }
     if (projects && section === 'projects') {
