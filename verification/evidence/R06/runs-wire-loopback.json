@@ -1,0 +1,48 @@
+{
+  "baselineTamanitomo": "7460814b2efac6cc32eaa2ef9e4de11e22a31534",
+  "baselineRuntime": "bddd22be7c2e5f7630c3d90507e6e7280ff092e3",
+  "instrumentation": "One text turn per runtime via the actual HTTP service and a single scripted loopback provider, both completed and returned matching output. Fixture run IDs redacted.",
+  "cases": [
+    {
+      "arm": "stock",
+      "admission": {
+        "run_id": "<fixture>",
+        "status": "started",
+        "replayed": false
+      },
+      "status": "completed",
+      "object": "hermes.run",
+      "eventNames": [
+        "message.delta",
+        "reasoning.available",
+        "run.completed"
+      ],
+      "replayStatus": 202,
+      "stopAfterCompletion": "completed"
+    },
+    {
+      "arm": "pi",
+      "admission": {
+        "run_id": "<fixture>",
+        "status": "started",
+        "replayed": false
+      },
+      "status": "completed",
+      "object": "hermes.run",
+      "eventNames": [
+        "run.queued",
+        "run.running",
+        "message.delta",
+        "run.completed"
+      ],
+      "replayStatus": 202,
+      "stopAfterCompletion": "completed"
+    }
+  ],
+  "rewriteIntegration": "node --test test/compatibility-runs.test.mjs",
+  "limits": [
+    "The stock fixture and rewrite publish different optional event types.",
+    "Cursor numbers are opaque. The rewrite preserves its own persisted cursors across process restarts.",
+    "The rewrite uses its configured typed tools and has no run approval, steering, or room dispatch in this slice."
+  ]
+}

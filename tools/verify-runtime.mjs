@@ -9,6 +9,9 @@ assert.ok(Object.keys(lock.packages).every(path => !/(hermes-agent|deepseek-ai\/
 const src = new URL('../src/', import.meta.url);
 for (const path of await readdir(src, { recursive: true })) {
   if (!path.endsWith('.mjs') && !path.endsWith('.js')) continue;
-  assert.doesNotMatch(await readFile(new URL(path, src), 'utf8'), /hermes|deepseek-ai\/dsh/i);
+  const code = await readFile(new URL(path, src), 'utf8');
+  // Existing gateway clients use this exact public discriminator.
+  const source = path === 'compatibility-runs.mjs' ? code.replace("object: 'hermes.run'", '') : code;
+  assert.doesNotMatch(source, /hermes|deepseek-ai\/dsh/i);
 }
 console.log('Production dependency lock, release file list, and service code use Pi only.');

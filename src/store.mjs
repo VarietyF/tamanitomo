@@ -46,7 +46,7 @@ export class Store {
       ) STRICT;
       CREATE INDEX IF NOT EXISTS messages_conversation ON messages(conversation, seq);
       CREATE TABLE IF NOT EXISTS events (
-        seq INTEGER PRIMARY KEY, operation TEXT NOT NULL REFERENCES operations(id), kind TEXT NOT NULL, data TEXT NOT NULL
+        seq INTEGER PRIMARY KEY, operation TEXT NOT NULL REFERENCES operations(id), kind TEXT NOT NULL, data TEXT NOT NULL, at INTEGER
       ) STRICT;
       CREATE INDEX IF NOT EXISTS events_operation ON events(operation, seq);
       CREATE TABLE IF NOT EXISTS commitments (
@@ -60,6 +60,11 @@ export class Store {
         external_id TEXT NOT NULL, operation TEXT NOT NULL UNIQUE REFERENCES operations(id),
         reply_state TEXT NOT NULL CHECK(reply_state IN ('pending','sending','sent','failed','unknown')),
         PRIMARY KEY(profile,channel,external_id)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS compatibility_runs (
+        operation TEXT PRIMARY KEY REFERENCES operations(id),
+        profile TEXT NOT NULL REFERENCES profiles(id), client_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
+        UNIQUE(profile,client_key)
       ) STRICT;
       CREATE TABLE IF NOT EXISTS facts (
         seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, profile TEXT NOT NULL REFERENCES profiles(id),
@@ -78,6 +83,9 @@ export class Store {
     `);
     if (!this.db.prepare('PRAGMA table_info(conversations)').all().some(column => column.name === 'closed')) {
       this.db.exec('ALTER TABLE conversations ADD COLUMN closed INTEGER');
+    }
+    if (!this.db.prepare('PRAGMA table_info(events)').all().some(column => column.name === 'at')) {
+      this.db.exec('ALTER TABLE events ADD COLUMN at INTEGER');
     }
     installTranscriptIndex(this);
     this.attachments = new Attachments(this);
@@ -255,7 +263,7 @@ export class Store {
       randomUUID(), conversation, operation, speaker, content, created);
   }
   appendEvent(id, kind, data) {
-    this.run('INSERT INTO events(operation,kind,data) VALUES (?,?,?)', id, kind, JSON.stringify(data));
+    this.run('INSERT INTO events(operation,kind,data,at) VALUES (?,?,?,?)', id, kind, JSON.stringify(data), this.clock());
   }
   turnTiming(profile, conversation) {
     this.conversation(profile, conversation);
@@ -265,7 +273,7 @@ export class Store {
   }
   events(profile, id, after) {
     this.operation(profile, id);
-    return this.all('SELECT seq,kind,data FROM events WHERE operation=? AND seq>? ORDER BY seq LIMIT 200', id, after);
+    return this.all('SELECT seq,kind,data,at FROM events WHERE operation=? AND seq>? ORDER BY seq LIMIT 200', id, after);
   }
   claim(id) {
     return this.transaction(() => {

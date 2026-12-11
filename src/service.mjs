@@ -7,6 +7,7 @@ import { audioInputType, audioLimit } from './speech.mjs';
 import { Rejected } from './store.mjs';
 import { createVaultNavigation } from './vault-navigation.mjs';
 import { chatCompletion, compatibleBodyLimit, createResponse, listCompanionModels, openAIError } from './openai-ingress.mjs';
+import { createRun, runRoute } from './compatibility-runs.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -145,6 +146,14 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     void done.catch(() => log.error('Could not settle an operation', { operation: id })).finally(() => operations.delete(id));
   }
 
+  function stopRun(id) {
+    const running = operations.get(id);
+    if (!running || running.controller.signal.aborted) return;
+    store.appendEvent(id, 'stopping', {});
+    wake(id);
+    running.controller.abort();
+  }
+
   async function settleTelegram(id) {
     if (!telegram) return;
     try { await telegram.ingress.reply(id); }
@@ -203,6 +212,14 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (!sameToken(expected, (req.headers.authorization ?? '').replace(/^Bearer /, ''))) {
       throw new Rejected(401, 'Enter the server access token.');
+    }
+    if (parts[0] === 'v1' && parts[1] === 'runs') {
+      if (parts.length === 2 && req.method === 'POST') {
+        return createRun({ store, input: await body(req, compatibleBodyLimit), request: req, response: res, start, checkImages, json });
+      }
+      if (parts.length === 3 || parts.length === 4) {
+        return runRoute({ store, request: req, response: res, id: parts[2], action: parts[3], url, waitForTurn, stop: stopRun, json });
+      }
     }
     if (url.pathname === '/v1/models' && req.method === 'GET') return json(res, 200, listCompanionModels(store));
     if (url.pathname === '/v1/chat/completions' && req.method === 'POST') {

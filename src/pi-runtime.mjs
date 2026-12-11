@@ -343,7 +343,12 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
             }
           }
         }
+        if (event.type === 'tool_execution_start') {
+          emit('tool.started', { tool: event.toolName });
+        }
         if (event.type === 'tool_execution_end') {
+          emit('tool.completed', { tool: event.toolName, error: event.isError,
+            ...(event.durationMs !== undefined ? { duration: event.durationMs / 1000 } : {}) });
           const totals = toolsUsed.get(event.toolName) ?? { calls: 0, errors: 0 };
           totals.calls++;
           if (event.isError) totals.errors++;

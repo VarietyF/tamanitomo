@@ -213,6 +213,20 @@ With a vision-capable plan, include inline data URLs alongside text using
 previously uploaded image IDs in `tamanitomo_attachments`. Remote images and
 provider file IDs are unsupported.
 
+### Asynchronous API runs
+
+Submit `POST /v1/runs` with the companion ID as `model` and the owner turn as
+`input`. The response returns a `run_id` immediately. Send the `session_id` from
+a previous run's status to continue that conversation. A fresh request without
+a session gets its own conversation. Reuse an `Idempotency-Key` to retrieve a
+previous admission without submitting another turn.
+
+Poll `GET /v1/runs/{run_id}` for status and output, or stream
+`GET /v1/runs/{run_id}/events`. Reconnect with the last SSE ID as
+`Last-Event-ID` or `last_seq`. Tool events report names and outcomes. Use
+`POST /v1/runs/{run_id}/stop` to cancel an active run. A service restart
+preserves the history and records any unfinished run as interrupted.
+
 ## Verification
 
 Run `npm test` and `npm run verify:runtime`. With Chrome installed, run

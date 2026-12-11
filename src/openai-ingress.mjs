@@ -38,6 +38,14 @@ function apiRetry(store, profile, target, key) {
     ORDER BY o.created DESC LIMIT 1`, profile, key);
 }
 
+function runRetry(store, profile, { key, fingerprint }) {
+  const row = store.one(`SELECT r.operation AS id,o.conversation,r.fingerprint
+    FROM compatibility_runs r JOIN operations o ON o.id=r.operation WHERE r.profile=? AND r.client_key=?`, profile, key);
+  if (!row) return;
+  if (row.fingerprint !== fingerprint) throw new Rejected(409, 'Idempotency-Key already names a different run request.');
+  return row;
+}
+
 function messageContent(message) {
   if (typeof message?.content === 'string') return { content: message.content.trim(), images: [] };
   if (!Array.isArray(message?.content)) throw new Rejected(400, 'Send text or image content.');
@@ -53,11 +61,16 @@ function messageContent(message) {
   return { content: strings.join('').trim(), images };
 }
 
-async function acceptChat(store, input, request, checkImages, prior = null) {
+export async function acceptChat(store, input, request, checkImages, prior = null, run = null) {
   const profile = text(input.model, 'Model', 128);
   const target = request.headers['x-tamanitomo-conversation'] ?? prior;
   if (prior && target !== prior) throw new Rejected(409, 'The previous response belongs to a different conversation.');
-  const key = text(request.headers['idempotency-key'] ?? randomUUID(), 'Request key', 128);
+  const key = run ? 'run:' + randomUUID() : text(request.headers['idempotency-key'] ?? randomUUID(), 'Request key', 128);
+  if (run) {
+    store.profile(profile);
+    const previous = runRetry(store, profile, run);
+    if (previous) return { profile, conversation: previous.conversation, operation: store.operation(profile, previous.id), created: false };
+  }
   const messages = input.messages;
   if (!Array.isArray(messages) || messages.length > 101 || messages.at(-1)?.role !== 'user' ||
       (input.stream !== undefined && typeof input.stream !== 'boolean') ||
@@ -76,7 +89,7 @@ async function acceptChat(store, input, request, checkImages, prior = null) {
     if (latest.images.reduce((sum, image) => sum + image.bytes.length, 0) > 2 * chatImageLimit) {
       throw new Rejected(413, 'Images must total at most 6 MiB per turn.');
     }
-    text(latest.content, 'Message', 12000);
+    if (latest.content) text(latest.content, 'Message', 12000);
     store.profile(profile);
     if (target) store.conversation(profile, target);
     const previous = apiRetry(store, profile, target, key);
@@ -89,7 +102,7 @@ async function acceptChat(store, input, request, checkImages, prior = null) {
       checkImages(profile);
       attachments = [];
       for (const [index, image] of latest.images.entries()) {
-        const uploadKey = createHash('sha256').update(JSON.stringify([target, key, index]))
+        const uploadKey = createHash('sha256').update(JSON.stringify([target, run ? 'run:' + run.key : key, index]))
           .update(image.bytes).digest('hex');
         const row = await store.attachments.upload(profile, { key: 'inline:' + uploadKey,
           name: 'Image ' + (index + 1) + '.' + image.extension, bytes: image.bytes });
@@ -99,10 +112,14 @@ async function acceptChat(store, input, request, checkImages, prior = null) {
   }
   return store.transaction(() => {
     store.profile(profile);
-    const previous = apiRetry(store, profile, target, key);
-    const existing = target || previous?.conversation || store.one(`SELECT id FROM conversations WHERE profile=? AND channel='openai'
-      AND place='API Chat' AND closed IS NULL ORDER BY created DESC,rowid DESC LIMIT 1`, profile)?.id;
-    const conversation = existing ? store.conversation(profile, existing) : store.addConversation(profile, { place: 'API Chat' }, 'openai');
+    const previous = run ? runRetry(store, profile, run) : apiRetry(store, profile, target, key);
+    if (run && previous) {
+      return { profile, conversation: previous.conversation, operation: store.operation(profile, previous.id), created: false };
+    }
+    const existing = target || previous?.conversation || (!run && store.one(`SELECT id FROM conversations WHERE profile=? AND channel='openai'
+      AND place='API Chat' AND closed IS NULL ORDER BY created DESC,rowid DESC LIMIT 1`, profile)?.id);
+    const conversation = existing ? store.conversation(profile, existing) :
+      store.addConversation(profile, { place: run ? 'API Run' : 'API Chat' }, 'openai');
     if (!previous && supplied.length) {
       const current = store.all('SELECT speaker,content,operation FROM messages WHERE conversation=? ORDER BY seq DESC LIMIT ?',
         conversation.id, supplied.length).reverse();
@@ -118,6 +135,7 @@ async function acceptChat(store, input, request, checkImages, prior = null) {
       }
     }
     const accepted = store.acceptLocked(profile, conversation.id, { key, text: latest.content, attachments }, checkImages);
+    if (run) store.run('INSERT INTO compatibility_runs VALUES (?,?,?,?)', accepted.operation.id, profile, run.key, run.fingerprint);
     return { profile, conversation: conversation.id, ...accepted };
   });
 }
@@ -129,8 +147,7 @@ function usageOf(timing) {
     prompt_tokens_details: { cached_tokens: timing.cacheRead } };
 }
 
-async function *changes(store, profile, id, response, waitForTurn) {
-  let after = 0;
+export async function *changes(store, profile, id, response, waitForTurn, after = 0) {
   while (!response.destroyed) {
     const rows = store.events(profile, id, after);
     for (const row of rows) {
@@ -143,9 +160,10 @@ async function *changes(store, profile, id, response, waitForTurn) {
   }
 }
 
-async function write(response, value, event = null) {
+export async function writeEvent(response, value, event = null, id = null) {
   if (response.destroyed) return;
-  const prefix = event ? 'event: ' + event + '\n' : '';
+  const cursor = id === null ? '' : 'id: ' + id + '\n';
+  const prefix = cursor + (event ? 'event: ' + event + '\n' : '');
   if (!response.write(prefix + 'data: ' + value + '\n\n')) {
     const abort = new AbortController();
     const closed = () => abort.abort();
@@ -169,13 +187,13 @@ export async function chatCompletion({ store, input, request, response, start, w
   }
   if (usingStream) {
     response.writeHead(200, headers);
-    await write(response, JSON.stringify(chunk({ role: 'assistant', content: '' })));
+    await writeEvent(response, JSON.stringify(chunk({ role: 'assistant', content: '' })));
   }
   for await (const event of changes(store, profile, operation.id, response, waitForTurn)) {
     if (event.kind === 'timing') timing = JSON.parse(event.data);
     if (usingStream && event.kind === 'delta') {
       sentText = true;
-      await write(response, JSON.stringify(chunk({ content: JSON.parse(event.data).text })));
+      await writeEvent(response, JSON.stringify(chunk({ content: JSON.parse(event.data).text })));
     }
   }
   if (response.destroyed) return;
@@ -183,7 +201,7 @@ export async function chatCompletion({ store, input, request, response, start, w
   if (final.state !== 'completed') {
     const error = openAIError(502, final.error || ('Companion turn ended as ' + final.state + '.'));
     if (!usingStream) return json(response, 502, error);
-    await write(response, JSON.stringify(error));
+    await writeEvent(response, JSON.stringify(error));
     response.end('data: [DONE]\n\n');
     return;
   }
@@ -191,12 +209,24 @@ export async function chatCompletion({ store, input, request, response, start, w
   const usage = usageOf(timing);
   if (!usingStream) return json(response, 200, { ...base, object: 'chat.completion', usage,
     choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] });
-  if (!sentText && content) await write(response, JSON.stringify(chunk({ content })));
-  await write(response, JSON.stringify(chunk({}, 'stop')));
+  if (!sentText && content) await writeEvent(response, JSON.stringify(chunk({ content })));
+  await writeEvent(response, JSON.stringify(chunk({}, 'stop')));
   if (input.stream_options?.include_usage && usage) {
-    await write(response, JSON.stringify({ ...base, object: 'chat.completion.chunk', choices: [], usage }));
+    await writeEvent(response, JSON.stringify({ ...base, object: 'chat.completion.chunk', choices: [], usage }));
   }
   response.end('data: [DONE]\n\n');
+}
+
+export function priorResponseConversation(store, input) {
+  if (input.previous_response_id != null) {
+    if (typeof input.previous_response_id !== 'string' || !/^resp_[a-f0-9-]{36}$/.test(input.previous_response_id)) {
+      throw new Rejected(400, 'Use a valid previous response ID.');
+    }
+    const original = store.operation(text(input.model, 'Model', 128), input.previous_response_id.slice(5));
+    if (original.state !== 'completed') throw new Rejected(409, 'Wait for the previous response to finish.');
+    return original.conversation;
+  }
+  return null;
 }
 
 export async function createResponse({ store, input, request, response, start, waitForTurn, checkImages, json }) {
@@ -204,15 +234,7 @@ export async function createResponse({ store, input, request, response, start, w
       (input.text?.format && input.text.format.type !== 'text')) {
     throw new Rejected(400, 'This endpoint accepts durable companion text responses with the configured persona and tools.');
   }
-  let prior = null;
-  if (input.previous_response_id != null) {
-    if (typeof input.previous_response_id !== 'string' || !/^resp_[a-f0-9-]{36}$/.test(input.previous_response_id)) {
-      throw new Rejected(400, 'Use a valid previous response ID.');
-    }
-    const original = store.operation(text(input.model, 'Model', 128), input.previous_response_id.slice(5));
-    if (original.state !== 'completed') throw new Rejected(409, 'Wait for the previous response to finish.');
-    prior = original.conversation;
-  }
+  const prior = priorResponseConversation(store, input);
   const messages = typeof input.input === 'string' ? [{ role: 'user', content: input.input }] : input.input;
   const { profile, conversation, operation, created } = await acceptChat(store, { ...input, messages }, request, checkImages, prior);
   if (created) start(operation.id);
@@ -229,7 +251,7 @@ export async function createResponse({ store, input, request, response, start, w
   let timing;
   let sentText = false;
   function event(type, fields) {
-    return write(response, JSON.stringify({ type, sequence_number: sequence++, ...fields }), type);
+    return writeEvent(response, JSON.stringify({ type, sequence_number: sequence++, ...fields }), type);
   }
   if (streaming) {
     response.writeHead(200, headers);

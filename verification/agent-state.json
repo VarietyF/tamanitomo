@@ -131,11 +131,13 @@
         "Telegram reply settlement with no automatic replay after ambiguous send",
         "Telegram-to-workspace handoff",
         "authenticated profile model listing, OpenAI-compatible Chat Completions and Responses streaming, including inline image turns against a loopback Pi vision route",
-        "API idempotency, exact history tails, native persistence, and previous response profile isolation"
+        "API idempotency, exact history tails, native persistence, and previous response profile isolation",
+        "asynchronous Runs admission, durable status, cursor replay and stop use the same Pi operations as native chat",
+        "local wire probe checks stock and Pi admission, idempotency replay, text and completion events, and stop after completion"
       ],
       "remaining": [
         "live Telegram credentials and delivery evidence",
-        "Matrix, OpenAI-compatible run endpoints, channel media beyond native chat images, the two OpenAI-compatible image endpoints, and inbound Telegram photos, and wider gateway parity"
+        "Matrix, run steering and approvals, session-key and room dispatch policies, wider gateway parity, and additional channel media"
       ]
     },
     "R04": {
