@@ -39,12 +39,13 @@ const routes = routesConfig && JSON.parse(routesConfig).map(({ credentialEnv, ..
 }));
 const unlock = lockInstance(directory);
 const store = new Store(join(directory, 'companion.sqlite'));
+const vault = createVault(directory, store);
 const presence = new Presence(store);
 const offRecord = new OffRecord(store, request => runtime.offRecord(request));
 const sensors = new Sensors(store, { offRecord });
 const relationship = new Relationship(store, offRecord);
 const runtime = await createPiRuntime({
-  directory, store, presence, sensors, model, routes, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
+  directory, store, presence, sensors, vault, model, routes, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
   provider: process.env.TAMANITOMO_PROVIDER || 'openai',
   baseUrl: process.env.TAMANITOMO_BASE_URL,
   apiKey: process.env.TAMANITOMO_API_KEY,
@@ -71,7 +72,6 @@ const outbox = new Outbox(store, { transports, offRecord });
 const quietHours = new AdaptiveQuietHours(store, outbox);
 const journal = new Journal(store);
 const reflections = new Reflections(store, request => runtime.reflect(request));
-const vault = createVault(directory, store);
 const work = new WorkWindow(store, { vault, presence, sensors, generate: request => runtime.independent(request) });
 const hygiene = new Hygiene(store);
 const checkin = new Checkin(store, request => runtime.checkin(request));

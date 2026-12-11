@@ -5,9 +5,10 @@ import {
 } from '@earendil-works/pi-coding-agent';
 import { persona, projectHistory, projectHandoff, recallFacts } from './context.mjs';
 
+import { vaultTools } from './vault-tools.mjs';
 import { registerRoutes } from './model-routes.mjs';
 
-export async function createPiRuntime({ directory, provider, model, baseUrl, apiKey, routes, allowRemoteFallback, store, presence, sensors }) {
+export async function createPiRuntime({ directory, provider, model, baseUrl, apiKey, routes, allowRemoteFallback, store, presence, sensors, vault }) {
   const cwd = join(directory, 'pi-workspace');
   await mkdir(cwd, { recursive: true, mode: 0o700 });
   const models = await ModelRuntime.create({ authPath: join(cwd, 'auth.json'), modelsPath: join(cwd, 'models.json') });
@@ -110,6 +111,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
         JSON.stringify(handoff) : '';
       const selected = models.getModel(plan.selected.provider, plan.selected.model);
       if (!selected) throw new Error('Configured model unavailable');
+      const noteTools = vault?.hasShared(turn.profile) ? vaultTools(vault, turn.profile, signal) : [];
       const settings = settingsForTurn();
       const loader = await loaderFor(settings, persona(profile) + lifeContext + sensed + context + handoffContext);
       const sessionManager = SessionManager.inMemory(cwd);
@@ -125,7 +127,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
       const { session } = await createAgentSession({
         cwd, agentDir: cwd, settingsManager: settings, resourceLoader: loader,
         sessionManager, modelRuntime: models, model: selected, thinkingLevel: plan.selected.reasoning,
-        tools: ['record_commitment', 'recall_memory'],
+        tools: ['record_commitment', 'recall_memory', ...noteTools.map(tool => tool.name)],
         customTools: [{
           name: 'record_commitment', label: 'Record commitment',
           description: 'Record a short commitment explicitly made or requested by the owner in the current turn.',
@@ -147,7 +149,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
             const results = recallFacts(store.facts(turn.profile, 1000), query);
             return { content: [{ type: 'text', text: JSON.stringify(results) }], details: { count: results.length } };
           },
-        }],
+        }, ...noteTools],
       });
       let failed = false;
       let active = true;

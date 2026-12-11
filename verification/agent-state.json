@@ -144,10 +144,12 @@
         "scheduled local Git snapshots for Markdown notes",
         "profile-owned wardrobe, fictional presence history, protected state transitions, and recency in chat",
         "profile-owned ambient settings and recent observations in chat",
-        "relationship settings, owner-entered experiences, and expected absences"
+        "relationship settings, owner-entered experiences, and expected absences",
+        "owner grants and revokes model access to exact vault note versions",
+        "Pi typed note tool returns bounded excerpts only in the granting profile"
       ],
       "remaining": [
-        "vault Git maintenance, search and backlinks, share policy, remaining senses and relationship behavior, viewing and devices"
+        "vault Git maintenance, full-text search and backlinks, broader share policy, remaining senses and relationship behavior, viewing and devices"
       ]
     },
     "R07": {

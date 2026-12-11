@@ -69,6 +69,10 @@ async function note(path) {
 export function createVault(directory, store) {
   const root = join(directory, 'vault');
   const locks = new Map();
+  store.db.exec(`CREATE TABLE IF NOT EXISTS vault_shares (
+    profile TEXT NOT NULL REFERENCES profiles(id), path TEXT NOT NULL, version TEXT NOT NULL,
+    PRIMARY KEY(profile,path)
+  ) STRICT`);
 
   async function profileRoot(id) {
     if (!rootId.test(id)) throw new Rejected(404, 'Profile not found.');
@@ -120,6 +124,40 @@ export function createVault(directory, store) {
     async read(id, path) {
       return note(await locate(id, path));
     },
+    shared(id, path, version) {
+      return Boolean(store.one('SELECT 1 FROM vault_shares WHERE profile=? AND path=? AND version=?', id, path, version));
+    },
+    share(id, path, input) {
+      parse(path);
+      if (typeof input.enabled !== 'boolean') throw new Rejected(400, 'Specify whether to share this note version.');
+      return serialized(id + '/' + path.toLowerCase(), async () => {
+        const current = await note(await locate(id, path));
+        if (input.enabled && current.version !== input.version) throw new Rejected(409, 'Reload the note before sharing.');
+        if (input.enabled) {
+          store.run(`INSERT INTO vault_shares VALUES (?,?,?) ON CONFLICT(profile,path)
+            DO UPDATE SET version=excluded.version`, id, path, current.version);
+        } else store.run('DELETE FROM vault_shares WHERE profile=? AND path=?', id, path);
+        return { shared: input.enabled };
+      });
+    },
+    hasShared(id) {
+      return Boolean(store.one('SELECT 1 FROM vault_shares WHERE profile=? LIMIT 1', id));
+    },
+    findShared(id, query) {
+      const term = query.normalize('NFKC').toLowerCase();
+      return store.all('SELECT path FROM vault_shares WHERE profile=? ORDER BY path', id)
+        .map(row => row.path).filter(path => path.normalize('NFKC').toLowerCase().includes(term)).slice(0, 6);
+    },
+    async readShared(id, path) {
+      if (typeof path !== 'string') throw new Rejected(400, 'A vault path is required.');
+      const allowed = store.one('SELECT version FROM vault_shares WHERE profile=? AND path=?', id, path);
+      if (!allowed) throw new Rejected(404, 'No shared note at that path.');
+      const current = await note(await locate(id, path));
+      if (current.version !== allowed.version || !this.shared(id, path, allowed.version)) {
+        throw new Rejected(404, 'No shared note at that path.');
+      }
+      return current;
+    },
     write(id, path, input) {
       parse(path);
       if (typeof input.content !== 'string' || Buffer.byteLength(input.content) > noteLimit) {
@@ -141,6 +179,8 @@ export function createVault(directory, store) {
           try { await fd.writeFile(input.content); await fd.sync(); }
           finally { await fd.close(); }
           await rename(tmp, file);
+          const version = digest(input.content);
+          store.run('DELETE FROM vault_shares WHERE profile=? AND path=? COLLATE NOCASE AND version<>?', id, path, version);
         } finally { await rm(tmp, { force: true }); }
         return { version: digest(input.content) };
       });

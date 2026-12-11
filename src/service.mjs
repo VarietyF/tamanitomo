@@ -148,7 +148,12 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (vault && section === 'vault' && parts.length === 4 && req.method === 'GET') {
       const notePath = url.searchParams.get('path');
-      return json(res, 200, notePath === null ? await vault.list(profile) : await vault.read(profile, notePath));
+      if (notePath === null) return json(res, 200, await vault.list(profile));
+      const note = await vault.read(profile, notePath);
+      return json(res, 200, { ...note, shared: vault.shared(profile, notePath, note.version) });
+    }
+    if (vault && section === 'vault' && id === 'share' && parts.length === 5 && req.method === 'POST') {
+      return json(res, 200, await vault.share(profile, url.searchParams.get('path'), await body(req)));
     }
     if (vault && section === 'vault' && parts.length === 4 && req.method === 'PUT') {
       return json(res, 200, await vault.write(profile, url.searchParams.get('path'), await body(req, 7 * 1024 * 1024)));

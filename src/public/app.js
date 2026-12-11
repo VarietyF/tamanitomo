@@ -369,7 +369,15 @@ handle('job-form', 'submit', async e => {
   await refreshPanel();
 });
 
+let vaultShared = false;
+function showVaultSharing(shared, available) {
+  vaultShared = shared;
+  const control = el('vault-share');
+  control.disabled = !available;
+  control.textContent = shared ? 'Stop sharing with companion' : 'Share saved version with companion';
+}
 function resetVault() {
+  showVaultSharing(false, false);
   vaultVersion = null;
   const form = el('vault-form');
   form.reset();
@@ -391,19 +399,35 @@ handle('vault-open', 'click', async () => {
   form.elements.notePath.value = address;
   form.elements.notePath.readOnly = true;
   form.elements.content.value = result.content;
+  showVaultSharing(result.shared, true);
 });
 handle('vault-form', 'submit', async e => {
   const selected = profile;
   if (!selected) return;
   const { notePath, content } = e.target.elements;
+  const previous = vaultVersion;
   const result = await api('/profiles/' + selected + '/vault?path=' + encodeURIComponent(notePath.value), {
     method: 'PUT', body: JSON.stringify({ content: content.value, version: vaultVersion }),
   });
   if (profile !== selected) return;
   vaultVersion = result.version;
   notePath.readOnly = true;
+  showVaultSharing(previous === result.version && vaultShared, true);
   say('Vault note saved.');
   await refreshPanel();
+});
+
+handle('vault-share', 'click', async () => {
+  const selected = profile;
+  const { notePath } = el('vault-form').elements;
+  const address = notePath.value;
+  const version = vaultVersion;
+  const result = await api('/profiles/' + selected + '/vault/share?path=' + encodeURIComponent(address),
+    post({ version, enabled: !vaultShared }));
+  if (selected === profile && notePath.value === address && version === vaultVersion) {
+    showVaultSharing(result.shared, true);
+    say(result.shared ? 'This saved version is available to the companion’s model.' : 'Sharing ended.');
+  }
 });
 
 function displayPrivate(row) {

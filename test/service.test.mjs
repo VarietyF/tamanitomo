@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { Store } from '../src/store.mjs';
 import { createService } from '../src/service.mjs';
 import { createPiRuntime } from '../src/pi-runtime.mjs';
+import { createVault } from '../src/vault.mjs';
 import { projectHistory } from '../src/context.mjs';
 
 const listen = async server => {
@@ -31,12 +32,17 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
       return;
     }
     const first = requests.length === 1;
+    const searchNote = input.messages.at(-1).role === 'user' &&
+      JSON.stringify(input.messages.at(-1).content).includes('Fetch the kitchen note');
+    const wantsTool = first || searchNote;
     const delta = first
       ? { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-fixture', type: 'function',
         function: { name: 'record_commitment', arguments: JSON.stringify({ summary: 'Water basil' }) } }] }
+      : searchNote ? { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-note', type: 'function',
+        function: { name: 'read_shared_note', arguments: JSON.stringify({ path: 'kitchen.md' }) } }] }
       : { role: 'assistant', content: 'Fixture reply.' };
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    for (const [part, finish_reason] of [[delta, null], [{}, first ? 'tool_calls' : 'stop']]) {
+    for (const [part, finish_reason] of [[delta, null], [{}, wantsTool ? 'tool_calls' : 'stop']]) {
       res.write('data: ' + JSON.stringify({
         id: 'reply', object: 'chat.completion.chunk', created: 1, model: input.model,
         choices: [{ index: 0, delta: part, finish_reason }],
@@ -45,14 +51,15 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
     res.end('data: [DONE]\n\n');
   });
   const providerUrl = await listen(provider);
-  let service, store, origin;
+  let service, store, origin, vault;
   async function boot() {
     store = new Store(db);
-    const runtime = await createPiRuntime({ directory: dir, store, routes: [
+    vault = createVault(dir, store);
+    const runtime = await createPiRuntime({ directory: dir, store, vault, routes: [
       { baseUrl: providerUrl + '/primary/v1', model: 'fixture', apiKey: 'fixture-primary' },
       { baseUrl: providerUrl + '/backup/v1', model: 'fixture', apiKey: 'fixture-backup' },
     ] });
-    service = createService({ store, runtime, token: 'test-token', log: { error() {} } });
+    service = createService({ store, runtime, vault, token: 'test-token', log: { error() {} } });
     origin = await listen(service.server);
   }
   async function api(path, body, expected = 200) {
@@ -101,6 +108,19 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
     assert.ok(last.some(x => x.role === 'user' && JSON.stringify(x.content).includes(request.text)));
     assert.ok(last.some(x => x.role === 'assistant' && JSON.stringify(x.content).includes('Fixture reply.')));
     assert.equal((await api('/' + p.id + '/commitments')).length, 1);
+
+    const note = await vault.write(p.id, 'kitchen.md', { version: null, content: 'Fixture note text about sourdough.' });
+    await assert.rejects(vault.readShared(p.id, 'kitchen.md'), /No shared note/);
+    const grant = await api('/' + p.id + '/vault/share?path=kitchen.md', { version: note.version, enabled: true });
+    assert.equal(grant.shared, true);
+    const noteTurn = await api(scope + '/turns', { key: 'note', text: 'Fetch the kitchen note' }, 202);
+    assert.match(await api('/' + p.id + '/operations/' + noteTurn.id + '/events'), /event: completed/);
+    assert.ok(requests.at(-2).tools.some(tool => tool.function.name === 'read_shared_note'));
+    assert.match(JSON.stringify(requests.at(-1).messages.filter(message => message.role === 'tool')), /Fixture note text about sourdough/);
+    await assert.rejects(vault.readShared(q.id, 'kitchen.md'), /No shared note/);
+    await vault.write(p.id, 'kitchen.md', { version: note.version, content: 'Private updated version.' });
+    assert.equal(vault.hasShared(p.id), false);
+    await assert.rejects(vault.readShared(p.id, 'kitchen.md'), /No shared note/);
   } finally {
     if (service) await service.stop();
     store?.close();

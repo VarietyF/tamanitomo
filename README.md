@@ -93,6 +93,11 @@ appear in Journal. **Autonomy** records private thoughts or fictional activities
 and usually skips unchanged state. **Archive maintenance** files older journal
 entries and activities by month while keeping the original records retrievable.
 
+Vault notes are private by default. From Vault, share a saved version to make it
+available to the chat model on request. Saving changed content ends sharing for
+that version. Note tools are absent from profiles without shared notes and read
+bounded excerpts on demand.
+
 ## Verification
 
 Run `npm test` and `npm run verify:runtime`. The strict `npm run verify:parity`
