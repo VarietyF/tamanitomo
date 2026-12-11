@@ -118,6 +118,9 @@ async function openProfile() {
   el('transcript-search').reset();
   el('transcript-results').replaceChildren();
   resetVault();
+  vaultNotes = [];
+  options('vault-folders', [{ id: '', path: 'All folders' }], 'path');
+  el('vault-trash-list').replaceChildren();
   currentEpisode = null;
   el('calendar-range').reset();
   conversation = '';
@@ -379,12 +382,31 @@ async function refreshPanel() {
     return;
   }
   if (view === 'vault') {
-    el('vault-notes').replaceChildren();
     if (!selected) return;
-    const notes = await api('/profiles/' + selected + '/vault');
-    if (selected === profile && view === panel) {
-      options('vault-notes', notes.map(path => ({ id: path, path })), 'path');
-    }
+    const prefix = '/profiles/' + selected + '/vault';
+    const [notes, folders, trash] = await Promise.all([api(prefix), api(prefix + '/folders'), api(prefix + '/trash')]);
+    if (selected !== profile || view !== panel) return;
+    const folder = el('vault-folders').value;
+    const note = el('vault-notes').value;
+    vaultNotes = notes;
+    options('vault-folders', [{ id: '', path: 'All folders' }, ...folders.map(path => ({ id: path, path }))], 'path');
+    if (folders.includes(folder)) el('vault-folders').value = folder;
+    filterVaultNotes(note);
+    el('vault-trash-list').replaceChildren(...trash.map(item => {
+      const row = formatArticle(item.path, new Date(item.created).toLocaleString());
+      const restore = document.createElement('button');
+      restore.type = 'button';
+      restore.textContent = 'Restore ' + item.path;
+      restore.addEventListener('click', () => void (async () => {
+        const result = await api(prefix + '/restore', post({ id: item.id }));
+        if (selected !== profile || panel !== 'vault') return;
+        await refreshPanel();
+        await readVault(result.restored);
+        say('Vault note restored.');
+      })().catch(error => say(error.message)));
+      row.append(restore);
+      return row;
+    }));
     return;
   }
   const list = el(view === 'journal' ? 'journal-entries' : 'jobs-list');
@@ -575,6 +597,15 @@ handle('job-form', 'submit', async e => {
   await refreshPanel();
 });
 
+let vaultNotes = [];
+let vaultFileAttempt;
+function filterVaultNotes(preferred) {
+  const folder = el('vault-folders').value;
+  const notes = vaultNotes.filter(path => !folder || path.startsWith(folder + '/'));
+  options('vault-notes', notes.map(path => ({ id: path, path })), 'path');
+  if (notes.includes(preferred)) el('vault-notes').value = preferred;
+}
+
 let vaultShared = false;
 let vaultMoveAttempt;
 function showVaultSharing(shared, available) {
@@ -586,6 +617,9 @@ function showVaultSharing(shared, available) {
 function resetVault() {
   showVaultSharing(false, false);
   el('vault-related').disabled = true;
+  el('vault-download').disabled = true;
+  el('vault-copy').disabled = true;
+  el('vault-trash').disabled = true;
   el('vault-search-results').replaceChildren();
   el('vault-search').reset();
   el('vault-backlinks').replaceChildren();
@@ -598,9 +632,60 @@ function resetVault() {
   form.elements.notePath.readOnly = false;
 }
 
+handle('vault-folder-create', 'submit', async e => {
+  const selected = profile;
+  const folder = e.target.elements.folder.value.trim();
+  await api('/profiles/' + selected + '/vault/mkdir', post({ path: folder }));
+  if (selected !== profile || panel !== 'vault') return;
+  e.target.reset();
+  await refreshPanel();
+  el('vault-folders').value = folder;
+  filterVaultNotes();
+  say('Vault folder created.');
+});
+handle('vault-folders', 'change', () => filterVaultNotes());
+
+async function savedNoteAction(action) {
+  const selected = profile;
+  const path = el('vault-form').elements.notePath.value;
+  const version = vaultVersion;
+  if (!selected || !version) return;
+  const name = JSON.stringify([selected, path, version, action]);
+  if (vaultFileAttempt?.name !== name) vaultFileAttempt = { name, key: crypto.randomUUID() };
+  const result = await api('/profiles/' + selected + '/vault/' + action, post({ path, version, key: vaultFileAttempt.key }));
+  if (selected !== profile || panel !== 'vault') return;
+  vaultFileAttempt = undefined;
+  if (action === 'trash') resetVault();
+  await refreshPanel();
+  if (result.duplicated) await readVault(result.duplicated);
+  say(action === 'trash' ? 'Saved note moved to trash.' : 'Vault note duplicated.');
+}
+async function downloadVault(path, name) {
+  const selected = profile;
+  const response = await api('/profiles/' + selected + '/vault/' + path, { raw: true });
+  const blob = await response.blob();
+  if (selected !== profile) return;
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+handle('vault-export', 'click', () => downloadVault('export', 'companion-vault.zip'));
+handle('vault-download', 'click', () => {
+  const file = el('vault-form').elements.notePath.value;
+  return downloadVault('download?path=' + encodeURIComponent(file), file.split('/').at(-1));
+});
+handle('vault-copy', 'click', () => savedNoteAction('duplicate'));
+handle('vault-trash', 'click', () => savedNoteAction('trash'));
+
 handle('vault-new', 'click', () => {
   resetVault();
-  el('vault-form').elements.notePath.focus();
+  const field = el('vault-form').elements.notePath;
+  const folder = el('vault-folders').value;
+  if (folder) field.value = folder + '/';
+  field.focus();
 });
 async function readVault(address) {
   const selected = profile;
@@ -615,6 +700,9 @@ async function readVault(address) {
   showVaultSharing(result.shared, true);
   el('vault-move').hidden = false;
   el('vault-related').disabled = false;
+  el('vault-download').disabled = false;
+  el('vault-copy').disabled = false;
+  el('vault-trash').disabled = false;
   el('vault-backlinks').replaceChildren();
 }
 handle('vault-open', 'click', () => readVault(el('vault-notes').value));
@@ -632,6 +720,9 @@ handle('vault-form', 'submit', async e => {
   showVaultSharing(previous === result.version && vaultShared, true);
   el('vault-move').hidden = false;
   el('vault-related').disabled = false;
+  el('vault-download').disabled = false;
+  el('vault-copy').disabled = false;
+  el('vault-trash').disabled = false;
   say('Vault note saved.');
   await refreshPanel();
 });

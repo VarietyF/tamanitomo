@@ -200,10 +200,13 @@
         "Pi typed note tool returns bounded excerpts only in the granting profile",
         "profile-local vault search, wiki and relative link resolution, backlinks, and ambiguous references",
         "browser and API move a saved Markdown note, preserving confirmed wiki and relative Markdown destinations while reporting ambiguous links",
-        "a persisted move plan resumes after interruption and revokes model shares on changed paths and versions"
+        "a persisted move plan resumes after interruption and revokes model shares on changed paths and versions",
+        "Chrome covers folder creation, versioned duplication, trash, original-path restore, and ZIP export through the authenticated vault",
+        "file-action retries preserve note bytes and scope, and profile ZIP archives exclude settings, trash and other profiles",
+        "workspace recovery preserves empty folders in addition to SQLite state and exact note versions"
       ],
       "remaining": [
-        "vault Git maintenance, folder moves, trash and export workflows, broader share policy, remaining senses and relationship behavior, viewing and devices"
+        "vault Git maintenance, folder moves, asset archives beyond Markdown, broader share policy, remaining senses and relationship behavior, viewing and devices"
       ]
     },
     "R07": {

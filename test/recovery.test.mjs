@@ -69,6 +69,7 @@ test('workspace recovery restores exact vault versions and suppresses inherited 
     const content = '# Precise content\r\n\r\nHársfa 🌿\r\n';
     const versioned = await vault.write(p.id, 'Journal/Trees.md', { version: null, content });
     await vault.share(p.id, 'Journal/Trees.md', { enabled: true, version: versioned.version });
+    await vault.mkdir(q.id, 'Journal/Empty');
     await vault.write(q.id, 'Journal/Trees.md', { version: null, content: 'Other profile note' });
     await mkdir(join(home, 'pi-workspace'));
     await writeFile(join(home, 'pi-workspace', 'auth.json'), 'CREDENTIAL-FIXTURE');
@@ -97,6 +98,7 @@ test('workspace recovery restores exact vault versions and suppresses inherited 
     try {
       const restoredVault = createVault(restored.restored, copy);
       assert.deepEqual(await restoredVault.readShared(p.id, 'Journal/Trees.md'), { content, version: versioned.version });
+      assert.ok((await restoredVault.folders(q.id)).includes('Journal/Empty'));
       assert.equal((await restoredVault.read(q.id, 'Journal/Trees.md')).content, 'Other profile note');
       assert.deepEqual(copy.externalReplies('telegram'), []);
     } finally { copy.close(); }

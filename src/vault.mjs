@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { link, lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises';
-import { join, basename } from 'node:path';
+import { join, basename, posix } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { Rejected } from './store.mjs';
 
@@ -56,7 +56,7 @@ async function note(path) {
     }
     if (offset > stat.size) throw new Rejected(409, 'Vault note changed. Reload before continuing.');
     const content = bytes.subarray(0, offset);
-    return { content: new TextDecoder('utf-8', { fatal: true }).decode(content), version: digest(content) };
+    return { content: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(content), version: digest(content) };
   } catch (error) {
     if (error.code === 'ENOENT') throw new Rejected(404, 'Vault note not found.');
     if (error.code === 'ELOOP' || error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') {
@@ -66,7 +66,7 @@ async function note(path) {
   } finally { await fd?.close(); }
 }
 
-export function createVault(directory, store) {
+export function createVault(directory, store, { restoring = false } = {}) {
   const root = join(directory, 'vault');
   const locks = new Map();
   store.db.exec(`CREATE TABLE IF NOT EXISTS vault_shares (
@@ -78,6 +78,13 @@ export function createVault(directory, store) {
     profile TEXT NOT NULL REFERENCES profiles(id), request_key TEXT NOT NULL, id TEXT NOT NULL UNIQUE,
     source TEXT NOT NULL, destination TEXT NOT NULL, version TEXT NOT NULL, plan TEXT NOT NULL, finished INTEGER,
     PRIMARY KEY(profile,request_key)
+  ) STRICT`);
+
+  store.db.exec(`CREATE TABLE IF NOT EXISTS vault_file_actions (
+    profile TEXT NOT NULL REFERENCES profiles(id), request_key TEXT NOT NULL, id TEXT NOT NULL UNIQUE,
+    path TEXT NOT NULL, destination TEXT, version TEXT NOT NULL, content TEXT,
+    state TEXT NOT NULL CHECK(state IN ('copying','copied','trashing','trashed','restoring','restored')),
+    created INTEGER NOT NULL, PRIMARY KEY(profile,request_key)
   ) STRICT`);
 
   async function profileRoot(id, create = true) {
@@ -133,9 +140,95 @@ export function createVault(directory, store) {
   }
 
   function assertIdle(id) {
+    if (restoring) return;
     if (store.one('SELECT 1 FROM vault_moves WHERE profile=? AND finished IS NULL', id)) {
       throw new Rejected(409, 'Resume the unfinished vault move before making other vault changes.');
     }
+    if (store.one(`SELECT 1 FROM vault_file_actions WHERE profile=? AND state IN ('copying','trashing','restoring')`, id)) {
+      throw new Rejected(409, 'Resume the unfinished vault action before making other vault changes.');
+    }
+  }
+
+  function discardShare(id, path) {
+    store.run('DELETE FROM vault_shares WHERE profile=? AND path=? COLLATE NOCASE', id, path);
+  }
+
+  async function finishFileAction(row) {
+    if (row.state === 'trashing') {
+      const file = await locate(row.profile, row.path).catch(error => {
+        if (error instanceof Rejected && error.status === 404) return null;
+        throw error;
+      });
+      const saved = file && await currentNote(file);
+      if (saved && saved.version !== row.version) throw new Rejected(409, 'The note changed. Check it before retrying trash.');
+      if (saved) await rm(file);
+      store.run("UPDATE vault_file_actions SET state='trashed' WHERE id=?", row.id);
+    }
+    if (row.state === 'copying' || row.state === 'restoring') {
+      const copying = row.state === 'copying';
+      const target = copying ? row.destination : row.path;
+      const file = await locate(row.profile, target, true);
+      const tmp = join(file.slice(0, -basename(file).length), '.file-' + row.id);
+      await rm(tmp, { force: true });
+      const saved = await currentNote(file);
+      if (saved && saved.version !== row.version) {
+        if (!copying) store.run("UPDATE vault_file_actions SET state='trashed' WHERE id=?", row.id);
+        throw new Rejected(409, 'A vault item already exists at the destination.');
+      }
+      if (!saved) await saveBytes(file, row.content, tmp, false);
+      store.run('UPDATE vault_file_actions SET state=?,content=NULL WHERE id=?', copying ? 'copied' : 'restored', row.id);
+    }
+    if (row.state === 'copying' || row.state === 'copied') return { duplicated: row.destination, version: row.version };
+    if (row.state === 'restoring' || row.state === 'restored') return { restored: row.path, version: row.version };
+    return { trashed: row.path, id: row.id };
+  }
+
+  function snapshotAction(id, input, copying) {
+    const { path, version, key } = input;
+    if (!isNote(parse(path).at(-1)) || !/^[a-f0-9]{64}$/.test(version ?? '') ||
+        typeof key !== 'string' || !/^[!-~]{1,128}$/.test(key)) {
+      throw new Rejected(400, 'Supply a Markdown path, saved note version, and request key.');
+    }
+    return serialized(id, async () => {
+      store.profile(id);
+      const prior = store.one('SELECT * FROM vault_file_actions WHERE profile=? AND request_key=?', id, key);
+      if (prior) {
+        if (prior.path !== path || prior.version !== version || copying !== Boolean(prior.destination)) {
+          throw new Rejected(409, 'Request key already names a different vault action.');
+        }
+        if (!copying && ['restoring','restored'].includes(prior.state)) return { trashed: prior.path, id: prior.id };
+        return finishFileAction(prior);
+      }
+      assertIdle(id);
+      const source = await note(await locate(id, path));
+      if (source.version !== version) throw new Rejected(409, 'Vault note changed. Reload before continuing.');
+      let destination = null;
+      if (copying) {
+        const { name, ext, dir } = posix.parse(path);
+        const home = await locate(id, path);
+        const siblingNames = new Set((await readdir(join(home, '..'))).map(value => value.normalize('NFKC').toLowerCase()));
+        for (let n = 1; n <= 1000; n++) {
+          const label = n === 1 ? ' copy' : ' copy ' + n;
+          const room = Math.min(80, 420 - (dir ? dir.length + 1 : 0)) - ext.length - label.length;
+          if (room < 1) break;
+          const file = name.slice(0, room).toWellFormed().replace(/\uFFFD$/u, '') + label + ext;
+          if (!siblingNames.has(file.normalize('NFKC').toLowerCase())) {
+            destination = posix.join(dir, file);
+            parse(destination);
+            break;
+          }
+        }
+        if (!destination) throw new Rejected(409, 'Choose a different source. This note already has too many copies.');
+      }
+      const row = { id: randomUUID(), profile: id, path, destination, version, content: source.content,
+        state: copying ? 'copying' : 'trashing' };
+      store.transaction(() => {
+        store.run('INSERT INTO vault_file_actions VALUES (?,?,?,?,?,?,?,?,?)', id, key, row.id, path,
+          destination, version, row.content, row.state, store.clock());
+        discardShare(id, destination ?? path);
+      });
+      return finishFileAction(row);
+    });
   }
 
   async function finishMove(id, row) {
@@ -174,7 +267,10 @@ export function createVault(directory, store) {
     for (const entry of children.sort((a, b) => a.name.localeCompare(b.name))) {
       const current = [...parts, entry.name];
       const usable = segment.test(entry.name) && !reserved.test(entry.name) && !/[. ]$/.test(entry.name);
-      yield usable && entry.isFile() && isNote(entry.name) ? current.join('/') : null;
+      const relative = current.join('/');
+      const path = usable && relative.length <= 420 &&
+        ((entry.isDirectory() && current.length < 8) || (entry.isFile() && isNote(entry.name))) ? relative : null;
+      yield { path, directory: entry.isDirectory() };
       if (usable && entry.isDirectory() && current.length < 8) yield* entries(home, current);
     }
   }
@@ -184,8 +280,8 @@ export function createVault(directory, store) {
     async list(id) {
       const notes = [];
       let visited = 0;
-      for await (const path of entries(await profileRoot(id))) {
-        if (path) notes.push(path);
+      for await (const { path, directory } of entries(await profileRoot(id))) {
+        if (path && !directory) notes.push(path);
         if (++visited >= 2000 || notes.length >= 1000) break;
       }
       return notes;
@@ -195,7 +291,65 @@ export function createVault(directory, store) {
         if (error instanceof Rejected && error.status === 404) return null;
         throw error;
       });
-      if (home) for await (const path of entries(home)) if (path) yield path;
+      if (home) for await (const { path, directory } of entries(home)) if (path && !directory) yield path;
+    },
+    exportNotes(id, collect) {
+      return serialized(id, async () => {
+        assertIdle(id);
+        const home = await profileRoot(id);
+        async function *notes() {
+          for await (const { path, directory } of entries(home)) {
+            if (path && !directory) yield { path, ...(await note(await locate(id, path))) };
+          }
+        }
+        return collect(notes());
+      });
+    },
+    async folders(id, limit = 2000) {
+      const folders = [];
+      let seen = 0;
+      for await (const { path, directory } of entries(await profileRoot(id))) {
+        if (path && directory) folders.push(path);
+        if (++seen >= limit) break;
+      }
+      return folders;
+    },
+    mkdir(id, path) {
+      const parts = parse(path);
+      if (parts.length >= 8) throw new Rejected(400, 'Use up to seven folder levels.');
+      return serialized(id, async () => {
+        assertIdle(id);
+        let home = await profileRoot(id);
+        for (const part of parts) {
+          home = join(home, part);
+          await folder(home, true);
+        }
+        return { created: path };
+      });
+    },
+    duplicate(id, input) { return snapshotAction(id, input, true); },
+    trash(id, input) { return snapshotAction(id, input, false); },
+    trashList(id) {
+      store.profile(id);
+      return store.all(`SELECT id,path,created FROM vault_file_actions WHERE profile=? AND state='trashed'
+        ORDER BY created DESC,rowid DESC`, id);
+    },
+    restore(id, entry) {
+      return serialized(id, async () => {
+        store.profile(id);
+        const row = store.one(`SELECT * FROM vault_file_actions WHERE profile=? AND id=?
+          AND state IN ('trashed','restoring','restored')`, id, entry);
+        if (!row) throw new Rejected(404, 'Trash entry not found.');
+        if (row.state !== 'trashed') return finishFileAction(row);
+        assertIdle(id);
+        const file = await locate(id, row.path, true);
+        if (await currentNote(file)) throw new Rejected(409, 'A vault note already exists at the original path.');
+        store.transaction(() => {
+          store.run("UPDATE vault_file_actions SET state='restoring' WHERE id=?", row.id);
+          discardShare(id, row.path);
+        });
+        return finishFileAction({ ...row, state: 'restoring' });
+      });
     },
     async read(id, path) {
       return note(await locate(id, path));
@@ -274,10 +428,17 @@ export function createVault(directory, store) {
         return finishMove(id, row);
       });
     },
-    async recoverMoves() {
+    async recoverChanges() {
       const pending = store.all('SELECT * FROM vault_moves WHERE finished IS NULL');
       for (const row of pending) {
         try { await serialized(row.profile, () => finishMove(row.profile, row)); }
+        catch (error) {
+          if (!(error instanceof Rejected)) throw error;
+        }
+      }
+      const fileActions = store.all("SELECT * FROM vault_file_actions WHERE state IN ('copying','trashing','restoring')");
+      for (const row of fileActions) {
+        try { await serialized(row.profile, () => finishFileAction(row)); }
         catch (error) {
           if (!(error instanceof Rejected)) throw error;
         }

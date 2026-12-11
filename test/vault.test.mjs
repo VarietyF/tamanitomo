@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { crc32, inflateRawSync } from 'node:zlib';
 import { Store } from '../src/store.mjs';
+import { createService } from '../src/service.mjs';
 import { createVaultNavigation } from '../src/vault-navigation.mjs';
 import { createVault } from '../src/vault.mjs';
 
@@ -129,9 +131,106 @@ test('moving a note rewrites resolved links and can finish an interrupted move w
       profile, 'recovery', 'fixture-journal', 'Draft.md', 'Final.md', draft.version, JSON.stringify(interrupted));
     await assert.rejects(() => create('Other.md', 'blocked until recovered'), /unfinished vault move/);
     const reopened = createVault(directory, store);
-    await reopened.recoverMoves();
+    await reopened.recoverChanges();
     await assert.rejects(() => reopened.read(profile, 'Draft.md'), /not found/);
     assert.equal((await reopened.read(profile, 'Final.md')).content, 'saved draft');
     assert.ok(store.one('SELECT finished FROM vault_moves WHERE id=?', 'fixture-journal').finished);
   } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('vault folders, copies, trash, and restore preserve versions, ownership, and retries', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'tamanitomo-vault-files-'));
+  const store = new Store(':memory:');
+  try {
+    const profile = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Gardener' }).id;
+    const foreign = store.addProfile({ name: 'Oak', owner: 'Lee', persona: 'Gardener' }).id;
+    const vault = createVault(directory, store);
+    assert.deepEqual(await vault.mkdir(profile, 'Project/Drafts'), { created: 'Project/Drafts' });
+    assert.deepEqual(await vault.folders(profile), ['Project', 'Project/Drafts']);
+    assert.deepEqual(await vault.folders(foreign), []);
+    const path = 'Project/Drafts/Today.md';
+    const note = await vault.write(profile, path, { version: null, content: '\uFEFFExact Markdown\r\n' });
+    await vault.share(profile, path, { enabled: true, version: note.version });
+    const copyInput = { path, version: note.version, key: 'copy-today' };
+    const [copy, replay] = await Promise.all([vault.duplicate(profile, copyInput), vault.duplicate(profile, copyInput)]);
+    assert.deepEqual(copy, replay);
+    assert.equal(copy.duplicated, 'Project/Drafts/Today copy.md');
+    assert.deepEqual(await vault.read(profile, copy.duplicated), { content: '\uFEFFExact Markdown\r\n', version: note.version });
+    await assert.rejects(() => vault.readShared(profile, copy.duplicated), /No shared note/);
+    const copyTwo = await vault.duplicate(profile, { ...copyInput, key: 'second-copy' });
+    assert.equal(copyTwo.duplicated, 'Project/Drafts/Today copy 2.md');
+
+    await assert.rejects(() => vault.trash(profile, { path, version: '0'.repeat(64), key: 'old-edit' }), /changed/);
+    const input = { path, version: note.version, key: 'trash-1' };
+    const trash = await vault.trash(profile, input);
+    assert.deepEqual(await vault.trash(profile, input), trash);
+    assert.equal(vault.trashList(profile)[0].id, trash.id);
+    assert.deepEqual(vault.trashList(foreign), []);
+    await assert.rejects(() => vault.restore(foreign, trash.id), /not found/);
+    await assert.rejects(() => vault.read(profile, path), /not found/);
+    const replacement = await vault.write(profile, path, { version: null, content: 'New content' });
+    await assert.rejects(() => vault.restore(profile, trash.id), /already exists/);
+    await vault.trash(profile, { path, version: replacement.version, key: 'trash-replacement' });
+    assert.deepEqual(await vault.restore(profile, trash.id), { restored: path, version: note.version });
+    assert.deepEqual(await vault.restore(profile, trash.id), { restored: path, version: note.version });
+    assert.equal((await vault.read(profile, path)).content, '\uFEFFExact Markdown\r\n');
+    await assert.rejects(() => vault.readShared(profile, path), /No shared note/);
+
+    store.run('INSERT INTO vault_file_actions VALUES (?,?,?,?,?,?,?,?,?)', profile, 'recovery', 'fixture-trash',
+      path, null, note.version, '\uFEFFExact Markdown\r\n', 'trashing', Date.now());
+    const reopened = createVault(directory, store);
+    await reopened.recoverChanges();
+    await assert.rejects(() => reopened.read(profile, path), /not found/);
+    await reopened.restore(profile, 'fixture-trash');
+    assert.equal((await reopened.read(profile, path)).version, note.version);
+  } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('vault download and ZIP export require authorization and contain only live profile notes', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'tamanitomo-vault-export-'));
+  const store = new Store(':memory:');
+  let service;
+  try {
+    const profile = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Gardener' }).id;
+    const foreign = store.addProfile({ name: 'Oak', owner: 'Lee', persona: 'Gardener' }).id;
+    const vault = createVault(directory, store);
+    const path = 'Journál/Őszi kert.md';
+    const note = '\uFEFF# Garden\r\nBasil';
+    const auth = { Authorization: 'Bearer fixture-token' };
+    await vault.write(profile, path, { version: null, content: note });
+    const trashed = await vault.write(profile, 'Previously.md', { version: null, content: 'Removed' });
+    await vault.trash(profile, { path: 'Previously.md', version: trashed.version, key: 'trash' });
+    await vault.write(foreign, 'Secret.md', { version: null, content: 'Another profile' });
+    await writeFile(join(await vault.root(profile), '.env'), 'Excluded settings');
+
+    service = createService({ store, vault, token: 'fixture-token', runtime: {} });
+    await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
+    const base = 'http://127.0.0.1:' + service.server.address().port + '/api/profiles/' + profile + '/vault/';
+    assert.equal((await fetch(base + 'export')).status, 401);
+    const download = await fetch(base + 'download?path=' + encodeURIComponent(path), { headers: auth });
+    assert.equal(download.status, 200);
+    assert.deepEqual(Buffer.from(await download.arrayBuffer()), Buffer.from(note));
+    assert.match(download.headers.get('content-disposition'), /%C5%90szi%20kert\.md/);
+
+    const archive = await fetch(base + 'export', { headers: auth });
+    assert.equal(archive.status, 200);
+    assert.equal(archive.headers.get('content-type'), 'application/zip');
+    const zip = Buffer.from(await archive.arrayBuffer());
+    const footer = zip.subarray(zip.length - 22);
+    assert.equal(footer.readUInt32LE(0), 0x06054b50);
+    assert.equal(footer.readUInt16LE(10), 1);
+    const index = zip.subarray(footer.readUInt32LE(16));
+    assert.equal(index.readUInt32LE(0), 0x02014b50);
+    assert.equal(index.subarray(46, 46 + index.readUInt16LE(28)).toString(), path);
+    const entry = zip.subarray(index.readUInt32LE(42));
+    assert.equal(entry.readUInt32LE(0), 0x04034b50);
+    const start = 30 + entry.readUInt16LE(26);
+    const original = inflateRawSync(entry.subarray(start, start + entry.readUInt32LE(18)));
+    assert.deepEqual(original, Buffer.from(note));
+    assert.equal(crc32(original), index.readUInt32LE(16));
+  } finally {
+    if (service) await service.stop();
+    store.close();
+    await rm(directory, { recursive: true, force: true });
+  }
 });

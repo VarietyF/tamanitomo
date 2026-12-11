@@ -161,21 +161,34 @@
         <button>Search</button>
       </form>
       <div id="vault-search-results"></div>
+      <form id="vault-folder-create">
+        <label>Folder path<input name="folder" maxlength="420" required></label>
+        <button>Create folder</button>
+      </form>
+      <label>Folder<select id="vault-folders"><option value="">All folders</option></select></label>
       <label>Notes<select id="vault-notes"></select></label>
       <button type="button" id="vault-open">Open note</button>
       <button type="button" id="vault-new">New note</button>
+      <button type="button" id="vault-export">Export vault ZIP</button>
       <form id="vault-form">
         <label>Path<input name="notePath" placeholder="Journal/Today.md" required></label>
         <label>Markdown<textarea name="content"></textarea></label>
         <button>Save note</button>
         <button type="button" id="vault-share" disabled>Share saved version with companion</button>
         <button type="button" id="vault-related" disabled>Find backlinks</button>
+        <button type="button" id="vault-download" disabled>Download saved note</button>
+        <button type="button" id="vault-copy" disabled>Duplicate saved note</button>
+        <button type="button" id="vault-trash" disabled>Move saved note to trash</button>
         <div id="vault-backlinks"></div>
       </form>
       <form id="vault-move" hidden>
         <label>New path<input name="destination" maxlength="420" required></label>
         <button>Move saved note</button>
       </form>
+      <details>
+        <summary>Trash</summary>
+        <div id="vault-trash-list"></div>
+      </details>
     </section>
     <section id="memory-panel" aria-label="Memory review" hidden>
       <h2>Memory</h2>

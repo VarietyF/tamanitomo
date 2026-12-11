@@ -5,6 +5,7 @@ import { chatImageLimit } from './attachments.mjs';
 import { imageLimit } from './image-providers.mjs';
 import { audioInputType, audioLimit } from './speech.mjs';
 import { Rejected } from './store.mjs';
+import { zipVault } from './vault-export.mjs';
 import { createVaultNavigation } from './vault-navigation.mjs';
 import { chatCompletion, compatibleBodyLimit, createResponse, listCompanionModels, openAIError } from './openai-ingress.mjs';
 import { createRun, runRoute } from './compatibility-runs.mjs';
@@ -45,6 +46,15 @@ async function requestBytes(req, limit) {
 function json(res, status, content) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(content));
+}
+
+function download(response, name, mime, bytes) {
+  const encoded = encodeURIComponent(name).replace(/[!'()*]/gu, char => '%' + char.charCodeAt(0).toString(16));
+  response.writeHead(200, {
+    'Content-Type': mime, 'Content-Length': bytes.length, 'Cache-Control': 'no-store',
+    'Content-Disposition': "attachment; filename*=UTF-8''" + encoded,
+  });
+  response.end(bytes);
 }
 
 function sameToken(expected, candidate) {
@@ -251,6 +261,31 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
       if (parts.length === 5 && req.method === 'POST') {
         const input = await body(req);
         return json(res, 200, runtime.approvals.respond(profile, null, { ...input, request_id: id }));
+      }
+    }
+    if (vault && section === 'vault' && parts.length === 5) {
+      if (id === 'download' && req.method === 'GET') {
+        const path = url.searchParams.get('path');
+        const { content } = await vault.read(profile, path);
+        return download(res, path.split('/').at(-1), 'text/markdown; charset=utf-8', Buffer.from(content));
+      }
+      if (id === 'export' && req.method === 'GET') {
+        const closed = new AbortController();
+        const abort = () => closed.abort();
+        res.once('close', abort);
+        try {
+          const archive = await vault.exportNotes(profile, notes => zipVault(notes, closed.signal));
+          if (!res.destroyed) return download(res, 'companion-vault.zip', 'application/zip', archive);
+        } finally { res.off('close', abort); }
+        return;
+      }
+      if (id === 'folders' && req.method === 'GET') return json(res, 200, await vault.folders(profile));
+      if (id === 'trash' && req.method === 'GET') return json(res, 200, vault.trashList(profile));
+      if (req.method === 'POST') {
+        if (id === 'mkdir') return json(res, 201, await vault.mkdir(profile, (await body(req)).path));
+        if (id === 'duplicate') return json(res, 201, await vault.duplicate(profile, await body(req)));
+        if (id === 'trash') return json(res, 200, await vault.trash(profile, await body(req)));
+        if (id === 'restore') return json(res, 200, await vault.restore(profile, (await body(req)).id));
       }
     }
     if (navigation && section === 'vault' && id === 'move' && parts.length === 5 && req.method === 'POST') {

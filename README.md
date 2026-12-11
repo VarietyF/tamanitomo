@@ -148,6 +148,14 @@ from Vault to update confirmed inbound links and relative links in that note.
 Review the reported ambiguous links separately. Interrupted moves resume on
 service startup when the affected versions still match.
 
+Create folders, duplicate saved notes, and move notes to **Trash** from Vault.
+Restore a trashed note to its original path after freeing that path if another
+note occupies it. Copies and restored notes are private. **Download saved note**
+exports a Markdown file. **Export vault ZIP** includes the selected profile’s
+live Markdown notes, up to 2,000 files and 64 MiB of uncompressed note content.
+Use a workspace backup to preserve empty folders and trash along with the rest
+of the profile state.
+
 Vault notes are private by default. From Vault, share a saved version to make it
 available to the chat model on request. Saving changed content ends sharing for
 that version. A move ends sharing for the moved note and for notes it rewrites. Note tools are absent from profiles without shared notes and read

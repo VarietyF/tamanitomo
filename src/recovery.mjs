@@ -124,6 +124,9 @@ export async function exportWorkspace(source, destination) {
           yield line({ kind: 'sqlite', data: chunk.toString('base64') });
         }
         for (const profile of store.profiles()) {
+          for (const path of await vault.folders(profile.id, Infinity)) {
+            yield line({ kind: 'folder', profile: profile.id, path });
+          }
           for await (const path of vault.files(profile.id)) {
             const { content, version } = await vault.read(profile.id, path);
             yield line({ kind: 'note', profile: profile.id, path, content, version });
@@ -199,7 +202,7 @@ export async function restoreWorkspace(source, parent) {
           if (typeof row.data !== 'string' || row.data.length > Math.ceil(chunkBytes / 3) * 4 ||
               !/^[A-Za-z0-9+/]+={0,2}$/.test(row.data)) throw new Error('Invalid SQLite archive chunk.');
           await file.writeFile(Buffer.from(row.data, 'base64'));
-        } else if (row?.kind === 'note' || row?.kind === 'end') {
+        } else if (row?.kind === 'note' || row?.kind === 'folder' || row?.kind === 'end') {
           if (file) {
             await file.close();
             file = undefined;
@@ -212,11 +215,14 @@ export async function restoreWorkspace(source, parent) {
           }
           if (!vault) {
             store = new Store(database);
-            vault = createVault(stage, store);
+            vault = createVault(stage, store, { restoring: true });
           }
-          if (typeof row.content !== 'string' || row.version !== hash(row.content)) throw new Error('Vault note integrity check failed.');
-          await vault.write(row.profile, row.path, { version: null, content: row.content });
-          noteCount++;
+          if (row.kind === 'folder') await vault.mkdir(row.profile, row.path);
+          else {
+            if (typeof row.content !== 'string' || row.version !== hash(row.content)) throw new Error('Vault note integrity check failed.');
+            await vault.write(row.profile, row.path, { version: null, content: row.content });
+            noteCount++;
+          }
         } else throw new Error('Unexpected workspace archive record.');
         digest.update(line);
       }
