@@ -189,7 +189,8 @@ Use a conversation plan whose routes all accept images. For a custom endpoint,
 set `vision: true` in its route entry or `TAMANITOMO_VISION=1` for the
 single-endpoint settings. Attach up to three PNG, JPEG, or WebP images when
 sending a message. The saved images stay accessible in that conversation and
-their bytes only reach the model when explicitly attached.
+their bytes only reach the model when explicitly attached. The verified private
+Telegram chat accepts photos up to 3 MiB with or without a caption.
 
 ### OpenAI-compatible clients
 

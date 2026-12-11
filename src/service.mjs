@@ -191,7 +191,7 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
         throw new Rejected(401, 'Invalid integration credentials.');
       }
       try {
-        const accepted = telegram.ingress.accept(await body(req));
+        const accepted = await telegram.ingress.accept(await body(req), checkImages);
         if (accepted?.created) start(accepted.operation.id);
       } catch (error) {
         if (error instanceof Rejected && error.status === 409) {

@@ -17,7 +17,7 @@ import { Relationship } from './relationship.mjs';
 import { Sensors } from './sensors.mjs';
 import { AdaptiveQuietHours } from './quiet-hours.mjs';
 import { Outbox } from './outbox.mjs';
-import { telegramDelivery, telegramIngress } from './telegram.mjs';
+import { telegramDelivery, telegramIngress, telegramPhotoDownload } from './telegram.mjs';
 import { Perspectives } from './perspectives.mjs';
 import { Reflections } from './reflections.mjs';
 import { Journal, dailyJournal } from './journal.mjs';
@@ -85,7 +85,7 @@ if (process.env.TAMANITOMO_TELEGRAM_BOT_TOKEN) {
   if (secret) {
     if (!/^[A-Za-z0-9_-]{16,256}$/.test(secret)) throw new Error('Invalid Telegram webhook secret.');
     telegram = { secret: Buffer.from(secret), ingress: telegramIngress({
-      ...config, store, ownerId: process.env.TAMANITOMO_TELEGRAM_OWNER_ID, deliver,
+      ...config, store, ownerId: process.env.TAMANITOMO_TELEGRAM_OWNER_ID, deliver, downloadPhoto: telegramPhotoDownload(config),
     }) };
   }
 }

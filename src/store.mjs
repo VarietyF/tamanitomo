@@ -148,8 +148,8 @@ export class Store {
   acceptLocked(profile, conversation, input, checkImages) {
     const thread = this.conversation(profile, conversation);
     const key = text(input.key, 'Request key', 128);
-    const body = text(input.text, 'Message', 12000);
     const images = attachmentIds(input.attachments);
+    const body = images.length && input.text === '' ? '' : text(input.text, 'Message', 12000);
     const old = this.one('SELECT id,input FROM operations WHERE conversation=? AND client_key=?', conversation, key);
     if (old) {
       if (old.input !== body || JSON.stringify(images) !== JSON.stringify(this.attachments.linked(old.id).map(row => row.id))) {
@@ -173,12 +173,16 @@ export class Store {
     this.appendEvent(id, 'queued', {});
     return { operation: this.operation(profile, id), created: true };
   }
-  acceptExternal(profile, { channel, place, externalId, content }) {
+  externalTurn(profile, channel, externalId) {
+    const row = this.one('SELECT operation FROM external_turns WHERE profile=? AND channel=? AND external_id=?',
+      profile, channel, externalId);
+    if (row) return { operation: this.operation(profile, row.operation), created: false };
+  }
+  acceptExternal(profile, { channel, place, externalId, content, attachments }, checkImages) {
     return this.transaction(() => {
       this.profile(profile);
-      const old = this.one('SELECT operation FROM external_turns WHERE profile=? AND channel=? AND external_id=?',
-        profile, channel, externalId);
-      if (old) return { operation: this.operation(profile, old.operation), created: false };
+      const old = this.externalTurn(profile, channel, externalId);
+      if (old) return old;
       let thread = this.one(`SELECT id FROM conversations WHERE profile=? AND channel=? AND place=?
         AND closed IS NULL ORDER BY created DESC,rowid DESC LIMIT 1`, profile, channel, place);
       if (!thread) {
@@ -186,7 +190,7 @@ export class Store {
         this.run('INSERT INTO conversations(id,profile,channel,place,created) VALUES (?,?,?,?,?)',
           thread.id, profile, channel, place, this.clock());
       }
-      const accepted = this.acceptLocked(profile, thread.id, { key: channel + ':' + externalId, text: content });
+      const accepted = this.acceptLocked(profile, thread.id, { key: channel + ':' + externalId, text: content, attachments }, checkImages);
       this.run("INSERT INTO external_turns VALUES (?,?,?,?,'pending')", profile, channel, externalId, accepted.operation.id);
       return accepted;
     });

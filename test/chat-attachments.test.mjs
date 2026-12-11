@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { Store } from '../src/store.mjs';
 import { createPiRuntime } from '../src/pi-runtime.mjs';
 import { createService } from '../src/service.mjs';
+import { telegramIngress, telegramPhotoDownload } from '../src/telegram.mjs';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQj6r4DwADfgHxeJW9kAAAAABJRU5ErkJggg==', 'base64');
 const raw = 'data:image/png;base64,' + png.toString('base64');
@@ -43,7 +44,21 @@ test('attachments survive a durable turn and reach vision Pi only on explicitly 
     const b = store.addProfile({ name: 'Oak', owner: 'Lee', persona: 'Reader' }).id;
     const conversation = store.addConversation(a, {}).id;
     const otherConversation = store.addConversation(b, {}).id;
-    service = createService({ store, runtime, token: 'test-token', log: { error() {} } });
+    const downloads = [], replies = [];
+    const downloadPhoto = telegramPhotoDownload({ botToken: '12:fixture', fetchImpl: async (url, options) => {
+      downloads.push({ url, options });
+      if (url.endsWith('/getFile')) {
+        const { file_id: fileId } = JSON.parse(options.body);
+        const filePath = fileId === 'wrong_path' ? '../image.png' : 'photos/example.png';
+        return Response.json({ ok: true, result: { file_path: filePath, file_size: png.length } });
+      }
+      return new Response(png, { headers: { 'Content-Type': 'image/png' } });
+    } });
+    const telegram = { secret: Buffer.from('webhook'), ingress: telegramIngress({
+      store, profileId: a, chatId: '51', ownerId: '51', downloadPhoto,
+      deliver: async message => { replies.push(message); return 'sent'; },
+    }) };
+    service = createService({ store, runtime, telegram, token: 'test-token', log: { error() {} } });
     await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
     const host = 'http://127.0.0.1:' + service.server.address().port;
     const authorization = { Authorization: 'Bearer test-token' };
@@ -113,6 +128,40 @@ test('attachments survive a durable turn and reach vision Pi only on explicitly 
       { type: 'image_url', image_url: { url: 'https://never-send.example/photo.png' } }] };
     assert.equal((await api(completions, { model: a, messages: [remote] })).status, 400);
     assert.equal(requests.length, 6);
+
+    const photoUpdate = { update_id: 47, message: { from: { id: 51, is_bot: false }, chat: { id: 51, type: 'private' },
+      photo: [{ file_id: 'photo_small' }, { file_id: 'photo_full', file_size: png.length },
+        { file_id: 'photo_too_large', file_size: 4 * 1024 * 1024 }] } };
+    const submit = update => api('/integrations/telegram', update, { 'X-Telegram-Bot-Api-Secret-Token': 'webhook' });
+    assert.equal((await submit({ ...photoUpdate, message: { ...photoUpdate.message, from: { id: 52, is_bot: false } } })).status, 200);
+    runtime.preferences.configure(a, { chat: 'text', background: 'default' });
+    assert.equal((await submit(photoUpdate)).status, 422);
+    assert.deepEqual(downloads, []);
+    runtime.preferences.configure(a, { chat: 'default', background: 'default' });
+
+    const deliveries = await Promise.all([submit(photoUpdate), submit(photoUpdate)]);
+    assert.ok(deliveries.every(delivery => delivery.status === 200));
+    const thread = store.conversations(a).find(row => row.channel === 'telegram');
+    const [imageMessage] = store.messages(a, thread.id);
+    assert.equal(imageMessage.content, '');
+    assert.equal(imageMessage.attachments.length, 1);
+    const photoOperation = store.externalTurn(a, 'telegram', String(photoUpdate.update_id)).operation;
+    assert.match(await (await api(scope + '/operations/' + photoOperation.id + '/events')).text(), /event: completed/);
+    assert.equal(replies.length, 1);
+    assert.equal(requests.length, 7);
+    assert.equal(requests.at(-1).input.messages.at(-1).content.find(part => part.type === 'image_url').image_url.url, raw);
+    assert.deepEqual(downloads.map(({ url }) => url), [
+      'https://api.telegram.org/bot12:fixture/getFile', 'https://api.telegram.org/file/bot12:fixture/photos/example.png',
+    ]);
+    assert.deepEqual(JSON.parse(downloads[0].options.body), { file_id: 'photo_full' });
+    assert.ok(downloads.every(({ options }) => options.redirect === 'error'));
+    assert.equal((await submit(photoUpdate)).status, 200);
+    assert.equal(downloads.length, 2);
+
+    const unsafe = { ...photoUpdate, update_id: 48, message: { ...photoUpdate.message, photo: [{ file_id: 'wrong_path' }] } };
+    assert.equal((await submit(unsafe)).status, 502);
+    assert.equal(downloads.length, 3);
+    assert.equal(requests.length, 7);
   } finally {
     if (service) await service.stop();
     store.close();

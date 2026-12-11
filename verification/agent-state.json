@@ -119,7 +119,7 @@
     "R06": {
       "status": "in_progress",
       "verified": [
-        "authenticated private Telegram webhook, sender verification and update deduplication",
+        "authenticated private Telegram webhook, sender verification, update deduplication, and inbound photo download and routing against Telegram and Pi vision fixtures",
         "Telegram reply settlement with no automatic replay after ambiguous send",
         "Telegram-to-workspace handoff",
         "authenticated profile model listing, OpenAI-compatible Chat Completions and Responses streaming, including inline image turns against a loopback Pi vision route",
@@ -127,7 +127,7 @@
       ],
       "remaining": [
         "live Telegram credentials and delivery evidence",
-        "Matrix, OpenAI-compatible run endpoints, channel attachments beyond native chat and the two OpenAI-compatible endpoints, and wider gateway parity"
+        "Matrix, OpenAI-compatible run endpoints, channel media beyond native chat images, the two OpenAI-compatible image endpoints, and inbound Telegram photos, and wider gateway parity"
       ]
     },
     "R04": {
