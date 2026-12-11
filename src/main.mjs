@@ -82,7 +82,10 @@ const outbox = new Outbox(store, { transports, offRecord, onPolicyChange: (profi
 const quietHours = new AdaptiveQuietHours(store, outbox);
 const journal = new Journal(store);
 const reflections = new Reflections(store, request => runtime.reflect(request));
-const work = new WorkWindow(store, { vault, presence, sensors, loops, generate: request => runtime.independent(request) });
+const work = new WorkWindow(store, { vault, presence, sensors, loops, outbox,
+  outreachTarget: profile => profile === process.env.TAMANITOMO_TELEGRAM_PROFILE && transports.has('telegram') ? 'telegram' : null,
+  generate: request => runtime.independent(request),
+});
 const hygiene = new Hygiene(store);
 const checkin = new Checkin(store, request => runtime.checkin(request));
 const health = new HealthWatch(store, { directory });

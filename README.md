@@ -118,7 +118,9 @@ Companion life. **Independent work windows** can answer a queued question using
 up to three owner-selected vault notes. Pi reads bounded excerpts through a
 typed tool. A new mission pins the selected note versions at submission, and
 results with verifiable source versions appear in Journal. **Autonomy** records private thoughts or fictional activities
-and usually skips unchanged state. **Archive maintenance** files older journal
+and usually skips unchanged state. With proactive outreach enabled and a
+Telegram recipient configured for that profile, an autonomy run can queue one
+short-lived text. Dispatch applies quiet hours, activity holds, and daily caps. **Archive maintenance** files older journal
 entries and activities by month while keeping the original records retrievable.
 
 Vault can search note titles, paths, and content. Backlinks show confirmed links,

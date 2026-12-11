@@ -85,28 +85,29 @@ export class Outbox {
     return policy;
   }
   queue(profile, input) {
+    return this.store.transaction(() => this.queueLocked(profile, input));
+  }
+  queueLocked(profile, input) {
     this.store.profile(profile);
     const request = text(input.key, 'Request key', 128);
     const target = text(input.target, 'Target', 100);
     const body = text(input.body, 'Message', 2000);
     if (!this.transports.has(target)) throw new Rejected(400, 'That delivery target is unavailable.');
-    return this.store.transaction(() => {
-      const row = this.store.one('SELECT * FROM outbox WHERE profile=? AND request_key=?', profile, request);
-      if (row) {
-        if (row.target !== target || row.body !== body) throw new Rejected(409, 'Request key already names a different message.');
-        return row;
-      }
-      const now = this.clock();
-      const notBefore = input.notBefore ?? now;
-      const ttl = input.ttlHours ?? 24;
-      if (!Number.isSafeInteger(notBefore) || !Number.isSafeInteger(ttl) || ttl < 1 || ttl > 168 || notBefore >= now + ttl * hour) {
-        throw new Rejected(400, 'Invalid delivery window.');
-      }
-      const id = randomUUID();
-      this.store.run("INSERT INTO outbox VALUES (?,?,?,?,?,?,?,?,'queued',NULL,NULL)",
-        id, profile, request, target, body, now, now + ttl * hour, notBefore);
-      return this.store.one('SELECT * FROM outbox WHERE id=?', id);
-    });
+    const row = this.store.one('SELECT * FROM outbox WHERE profile=? AND request_key=?', profile, request);
+    if (row) {
+      if (row.target !== target || row.body !== body) throw new Rejected(409, 'Request key already names a different message.');
+      return row;
+    }
+    const now = this.clock();
+    const notBefore = input.notBefore ?? now;
+    const ttl = input.ttlHours ?? 24;
+    if (!Number.isSafeInteger(notBefore) || !Number.isSafeInteger(ttl) || ttl < 1 || ttl > 168 || notBefore >= now + ttl * hour) {
+      throw new Rejected(400, 'Invalid delivery window.');
+    }
+    const id = randomUUID();
+    this.store.run("INSERT INTO outbox VALUES (?,?,?,?,?,?,?,?,'queued',NULL,NULL)",
+      id, profile, request, target, body, now, now + ttl * hour, notBefore);
+    return this.store.one('SELECT * FROM outbox WHERE id=?', id);
   }
   list(profile) {
     this.store.profile(profile);

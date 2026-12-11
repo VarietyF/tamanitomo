@@ -277,7 +277,7 @@ async function refreshPanel() {
   const list = el(view === 'journal' ? 'journal-entries' : 'jobs-list');
   list.replaceChildren();
   if (!profile) return;
-  const [rows, health, outreach, quiet, reflections, work, notes, months] = await Promise.all([
+  const [rows, health, outreach, quiet, reflections, work, notes, months, outbox] = await Promise.all([
     api('/profiles/' + selected + '/' + view),
     view === 'jobs' ? api('/profiles/' + selected + '/health') : null,
     view === 'jobs' ? api('/profiles/' + selected + '/outreach') : null,
@@ -286,6 +286,7 @@ async function refreshPanel() {
     view === 'journal' ? api('/profiles/' + selected + '/work') : null,
     view === 'journal' ? api('/profiles/' + selected + '/vault') : null,
     view === 'journal' ? api('/profiles/' + selected + '/archive') : null,
+    view === 'jobs' ? api('/profiles/' + selected + '/outbox') : null,
   ]);
   if (selected !== profile || view !== panel) return;
   if (view === 'journal') {
@@ -310,6 +311,8 @@ async function refreshPanel() {
       new Date(row.occurrence).toLocaleDateString(),
       clockTime(row.old_start) + '–' + clockTime(row.old_end) + ' → ' + clockTime(row.new_start) + '–' + clockTime(row.new_end),
     )));
+    el('outreach-queue').replaceChildren(...outbox.slice(0, 10).map(row =>
+      formatArticle(row.state + ' · ' + row.target, row.body)));
     const descriptions = {
       job: item => item.job + ': ' + item.state,
       delivery: item => item.count + ' unconfirmed or failed deliveries',

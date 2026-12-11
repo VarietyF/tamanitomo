@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Rejected, text } from './store.mjs';
 
 export class WorkWindow {
-  constructor(store, { vault, presence, sensors, loops, generate }) {
-    Object.assign(this, { store, vault, presence, sensors, loops, generate });
+  constructor(store, { vault, presence, sensors, loops, outbox, outreachTarget = () => null, generate }) {
+    Object.assign(this, { store, vault, presence, sensors, loops, outbox, outreachTarget, generate });
     store.db.exec(`
       CREATE TABLE IF NOT EXISTS missions (
         id TEXT PRIMARY KEY, profile TEXT NOT NULL REFERENCES profiles(id), request_key TEXT NOT NULL,
@@ -156,10 +156,17 @@ export class WorkWindow {
     this.store.run("UPDATE missions SET state='pending',updated=?,detail=? WHERE id=? AND state='claimed'",
       this.store.clock(), detail, id);
   }
+  target(profile) {
+    const target = this.outreachTarget(profile);
+    if (!target || !this.outbox?.transports.has(target) || !this.outbox.policy(profile).enabled) return null;
+    if (this.presence?.current(profile)?.scope === 'private') return null;
+    return target;
+  }
   async autonomy({ profile, occurrence }) {
     const context = this.context(profile, occurrence);
+    context.canSuggestOutreach = Boolean(this.target(profile));
     const snapshot = JSON.stringify({ scene: context.scene, observations: context.observations, callbacks: context.callbacks,
-      pendingMissions: this.store.one("SELECT count(*) AS n FROM missions WHERE profile=? AND state='pending'", profile).n });
+      canSuggestOutreach: context.canSuggestOutreach, pendingMissions: this.store.one("SELECT count(*) AS n FROM missions WHERE profile=? AND state='pending'", profile).n });
     const previous = this.store.one('SELECT snapshot,considered FROM autonomy_input WHERE profile=?', profile);
     if (previous?.snapshot === snapshot && occurrence - previous.considered < 4 * 3600000) {
       return { state: 'skipped', detail: 'No material background state changed.' };
@@ -167,6 +174,15 @@ export class WorkWindow {
     const output = await this.generate({ profile: this.store.profile(profile), kind: 'autonomy', context });
     return this.store.transaction(() => {
       const result = this.activity(profile, 'autonomy', occurrence, output);
+      const target = context.canSuggestOutreach ? this.target(profile) : null;
+      if (result.state === 'completed' && target && output.outreach != null) {
+        const { body, ttlHours } = output.outreach;
+        if (!Number.isSafeInteger(ttlHours) || ttlHours < 1 || ttlHours > 8) throw new Rejected(400, 'Invalid outreach expiry.');
+        this.outbox.queueLocked(profile, {
+          key: 'autonomy:' + occurrence, target, body: text(body, 'Background message', 600), ttlHours,
+        });
+        result.detail += ' Queued one text for policy-controlled delivery.';
+      }
       this.store.run(`INSERT INTO autonomy_input VALUES (?,?,?) ON CONFLICT(profile)
         DO UPDATE SET snapshot=excluded.snapshot,considered=excluded.considered`, profile, snapshot, occurrence);
       return result;

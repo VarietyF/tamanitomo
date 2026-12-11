@@ -118,7 +118,12 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
         'Continue a recent interest if it makes sense. Do not claim real-world actions, research, owner contact, or tool use. ' +
         'Return JSON only with kind "thought" or "fictional" and fields "title" and "detail", ' +
         'or {"kind":"rest"} when there is nothing to record.';
-      return JSON.parse(await completeBackground(profile, personal, input));
+      const outreach = kind === 'autonomy' && input.context.canSuggestOutreach
+        ? ' If the recorded activity gives something specific and appropriate to share, you may add a single outreach object ' +
+          'with body (plain text, up to 600 characters) and ttlHours (integer, 1–8). Omit it for routine updates. ' +
+          'Never include private information, quoted owner data, or claims outside the activity. A separate service decides delivery.'
+        : '';
+      return JSON.parse(await completeBackground(profile, personal + outreach, input));
     },
     offRecord({ profile, current, history }) {
       return completeBackground(profile, 'This is a private conversation. Reply directly to the current owner message. ' +

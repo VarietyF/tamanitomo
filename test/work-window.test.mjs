@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../src/store.mjs';
+import { Outbox } from '../src/outbox.mjs';
 import { Journal } from '../src/journal.mjs';
 import { createVault } from '../src/vault.mjs';
 import { WorkWindow } from '../src/work-window.mjs';
@@ -120,4 +121,50 @@ test('Pi obtains mission evidence through its selected-note tool before a result
     assert.deepEqual(work.list(profile).missions[0].result,
       { answer: content, sources: [{ path: 'hours.md', version: note.version }] });
   } finally { store.close(); await new Promise(resolve => provider.close(resolve)); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('autonomy queues one opted-in text with a recorded activity and never sends it directly', async () => {
+  let now = Date.parse('2026-03-19T13:00:00Z');
+  const store = new Store(':memory:', () => now);
+  try {
+    const profile = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Gardener' }).id;
+    const other = store.addProfile({ name: 'Oak', owner: 'Sam', persona: 'Reader' }).id;
+    const sent = [];
+    const outbox = new Outbox(store, { transports: new Map([['fake', message => { sent.push(message); return 'sent'; }]]) });
+    let enabledInPrompt;
+    let scope = 'public';
+    const work = new WorkWindow(store, { outbox, outreachTarget: id => id === profile ? 'fake' : null,
+      presence: { current: () => ({ at: now, activity: 'Sketching', location: 'Park', mood: 'Calm', scope }) },
+      generate: async ({ context }) => {
+        enabledInPrompt = context.canSuggestOutreach;
+        return { kind: 'fictional', title: 'Notebook', detail: 'Drew the old tree in ink.',
+          outreach: { body: 'I tried ink for the sketch today.', ttlHours: 2 } };
+      },
+    });
+    const tick = (id = profile) => work.autonomy({ profile: id, occurrence: now });
+    assert.equal((await tick()).state, 'completed');
+    assert.equal(enabledInPrompt, false);
+    assert.deepEqual(outbox.list(profile), []);
+    const policy = { enabled: true, cap: 1, zone: 'UTC', quietStart: '23:00', quietEnd: '08:00' };
+    outbox.configure(profile, policy);
+    outbox.configure(other, policy);
+    now += 60_000;
+    scope = 'private';
+    await tick();
+    assert.equal(enabledInPrompt, false);
+    assert.deepEqual(outbox.list(profile), []);
+    scope = 'public';
+    now += 60_000;
+    await tick(other);
+    assert.equal(enabledInPrompt, false);
+    assert.deepEqual(outbox.list(other), []);
+    const completed = await tick();
+    assert.match(completed.detail, /Queued one text/);
+    assert.equal(enabledInPrompt, true);
+    assert.equal((await tick()).state, 'skipped');
+    assert.equal(outbox.list(profile).length, 1);
+    assert.equal(sent.length, 0);
+    assert.equal((await outbox.dispatch(profile)).state, 'completed');
+    assert.equal(sent.length, 1);
+  } finally { store.close(); }
 });

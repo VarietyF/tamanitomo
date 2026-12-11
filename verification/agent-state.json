@@ -91,13 +91,14 @@
         "independent windows claim and recover profile-scoped Markdown missions with returned source versions",
         "mission tool reads selected notes on demand and verifies submitted note versions",
         "autonomy records at most one private activity and skips unchanged inputs within four hours",
+        "autonomy may atomically queue one short-lived text only for the opted-in, configured profile",
         "hygiene partitions aging journal entries and private activity into a retrievable monthly archive",
         "all twenty default routines install idempotently and keep existing schedules",
         "managed wake, wind-down and rollover times follow quiet hours until manually rescheduled"
       ],
       "remaining": [
         "original weekly/monthly consolidation and story archive behaviors",
-        "autonomy outreach, loops and project evidence, wider mission tools, and full memory hygiene",
+        "richer autonomy and project evidence, wider mission tools, and full memory hygiene",
         "full sensor set and manifest lifecycle comparison"
       ]
     },
