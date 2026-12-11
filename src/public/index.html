@@ -67,6 +67,19 @@
         <div id="work-missions"></div>
         <div id="work-activities"></div>
       </details>
+      <details>
+        <summary>Companion projects</summary>
+        <form id="project-start">
+          <label>Project title<input name="title" maxlength="80" required></label>
+          <label>Category<select name="category"><option>project</option><option>learning</option><option>problem</option><option>work</option><option>people</option><option>health</option><option>other</option></select></label>
+          <label>Premise<textarea name="premise" maxlength="400" required></textarea></label>
+          <label>Weeks<input name="weeks" type="number" min="1" max="12" value="4" required></label>
+          <label>Next step<input name="nextAction" maxlength="500"></label>
+          <label>Notes the companion can read for this project (up to three)<select name="paths" multiple size="4"></select></label>
+          <button>Start project</button>
+        </form>
+        <div id="project-list"></div>
+      </details>
       <form id="journal-note">
         <label>Date<input type="date" name="day" required></label>
         <label>Note<textarea name="content" maxlength="10000" required></textarea></label>

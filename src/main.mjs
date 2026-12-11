@@ -9,6 +9,7 @@ import { createPiRuntime } from './pi-runtime.mjs';
 import { Scheduler } from './scheduler.mjs';
 import { OpenLoops } from './open-loops.mjs';
 import { Hygiene } from './hygiene.mjs';
+import { Projects } from './projects.mjs';
 import { WorkWindow } from './work-window.mjs';
 import { Relationship } from './relationship.mjs';
 import { Sensors } from './sensors.mjs';
@@ -82,7 +83,8 @@ const outbox = new Outbox(store, { transports, offRecord, onPolicyChange: (profi
 const quietHours = new AdaptiveQuietHours(store, outbox);
 const journal = new Journal(store);
 const reflections = new Reflections(store, request => runtime.reflect(request));
-const work = new WorkWindow(store, { vault, presence, sensors, loops, outbox,
+const projects = new Projects(store, vault);
+const work = new WorkWindow(store, { vault, presence, sensors, loops, projects, outbox,
   outreachTarget: profile => profile === process.env.TAMANITOMO_TELEGRAM_PROFILE && transports.has('telegram') ? 'telegram' : null,
   generate: request => runtime.independent(request),
 });
@@ -129,7 +131,7 @@ handlers.set('checkin', request => checkin.run(request));
 handlers.set('daily', dailyJournal(journal, request => runtime.journal(request)));
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
 const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin', 'timeline', 'window', 'autonomy', ...presenceJobs, ...reflectionJobs] });
-const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, hygiene, loops, token });
+const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, projects, hygiene, loops, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);

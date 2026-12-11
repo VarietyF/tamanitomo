@@ -290,7 +290,7 @@ async function refreshPanel() {
   const list = el(view === 'journal' ? 'journal-entries' : 'jobs-list');
   list.replaceChildren();
   if (!profile) return;
-  const [rows, health, outreach, quiet, reflections, work, notes, months, outbox] = await Promise.all([
+  const [rows, health, outreach, quiet, reflections, work, notes, months, outbox, projects] = await Promise.all([
     api('/profiles/' + selected + '/' + view),
     view === 'jobs' ? api('/profiles/' + selected + '/health') : null,
     view === 'jobs' ? api('/profiles/' + selected + '/outreach') : null,
@@ -300,6 +300,7 @@ async function refreshPanel() {
     view === 'journal' ? api('/profiles/' + selected + '/vault') : null,
     view === 'journal' ? api('/profiles/' + selected + '/archive') : null,
     view === 'jobs' ? api('/profiles/' + selected + '/outbox') : null,
+    view === 'journal' ? api('/profiles/' + selected + '/projects') : null,
   ]);
   if (selected !== profile || view !== panel) return;
   if (view === 'journal') {
@@ -307,6 +308,7 @@ async function refreshPanel() {
     list.replaceChildren(...rows.map(entry => formatArticle(entry.day, entry.content)));
     el('reflections').replaceChildren(...reflections.map(entry => formatArticle(entry.kind + ' · ' + entry.start_day, entry.content)));
     displayWork(selected, work, notes);
+    displayProjects(selected, projects, notes);
     const archive = el('archive-month');
     archive.replaceChildren(new Option('Choose a month', ''), ...months.map(row =>
       new Option(row.month + ' · ' + row.journal + ' journal, ' + row.activities + ' work', row.month)));
@@ -1061,4 +1063,71 @@ handle('transcript-search', 'submit', async e => {
   el('transcript-results').replaceChildren(...rows.map(row =>
     formatArticle(new Date(row.created).toLocaleString(), row.quote)));
   say(rows.length ? '' : 'No matching owner messages.');
+});
+
+function displayProjects(selected, projects, notes) {
+  el('project-start').elements.paths.replaceChildren(...notes.map(path => new Option(path, path)));
+  const list = el('project-list');
+  list.replaceChildren();
+  for (const project of projects) {
+    const path = '/profiles/' + selected + '/projects/' + project.id;
+    const row = formatArticle(project.title + ' · ' + project.status,
+      [project.premise, project.next_action, project.obstacle].filter(Boolean).join(' · '));
+    const show = document.createElement('button');
+    show.type = 'button';
+    show.textContent = 'Show progress';
+    const history = document.createElement('div');
+    show.addEventListener('click', () => void (async () => {
+      const events = await api(path);
+      if (profile !== selected || !row.isConnected) return;
+      history.replaceChildren(...events.map(({ day, details }) =>
+        formatArticle(day + (details.basis ? ' · ' + details.basis : ''),
+          [details.result, details.obstacle, ...(details.evidence ?? []).map(item => item.path), ...(details.notes ?? []).map(item => item.path)].filter(Boolean).join(' · '))));
+      if (!events.length) say('No progress recorded yet.');
+    })().catch(error => say(error.message)));
+    row.append(show, history);
+    if (project.status === 'open') {
+      const form = document.createElement('form');
+      const status = document.createElement('select');
+      status.setAttribute('aria-label', 'Project outcome');
+      status.append(new Option('Resolved', 'resolved'), new Option('Dropped', 'dropped'));
+      const result = document.createElement('input');
+      result.setAttribute('aria-label', 'Outcome note');
+      result.placeholder = 'Outcome note';
+      result.maxLength = 300;
+      result.required = true;
+      const submit = document.createElement('button');
+      submit.textContent = 'End project';
+      form.append(status, result, submit);
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        void (async () => {
+          await api(path + '/end', post({ key: crypto.randomUUID(), revision: project.revision, status: status.value, result: result.value }));
+          if (selected === profile) await refreshPanel();
+        })().catch(error => say(error.message));
+      });
+      row.append(form);
+      if (project.notes.length) {
+        const approve = document.createElement('button');
+        approve.type = 'button';
+        approve.textContent = 'Approve current versions of project notes';
+        approve.addEventListener('click', () => void (async () => {
+          await api(path + '/sources', post({ key: crypto.randomUUID(), revision: project.revision }));
+          if (selected === profile) await refreshPanel();
+        })().catch(error => say(error.message)));
+        row.append(approve);
+      }
+    }
+    list.append(row);
+  }
+}
+handle('project-start', 'submit', async e => {
+  const selected = profile;
+  const { title, category, premise, weeks, nextAction, paths } = e.target.elements;
+  await api('/profiles/' + selected + '/projects', post({
+    key: crypto.randomUUID(), title: title.value, category: category.value, premise: premise.value,
+    weeks: weeks.valueAsNumber, nextAction: nextAction.value,
+    paths: Array.from(paths.selectedOptions, row => row.value),
+  }));
+  if (selected === profile) { e.target.reset(); await refreshPanel(); }
 });

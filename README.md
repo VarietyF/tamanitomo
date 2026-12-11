@@ -136,6 +136,11 @@ available to the chat model on request. Saving changed content ends sharing for
 that version. Note tools are absent from profiles without shared notes and read
 bounded excerpts on demand.
 
+Start ongoing companion projects under **Journal → Companion projects**.
+Scheduled work can add one step per local day with a result, obstacle, and next
+action. Projects can read selected versions of vault notes through a scoped Pi
+tool. Approve an updated version from the project before the next read.
+
 Search past owner messages in **Memory** using distinctive words. Matches with
 all query words rank above more recent partial matches. The companion can use
 the same search on request and gets verbatim excerpts with message IDs.

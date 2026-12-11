@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Rejected, text } from './store.mjs';
 
 export class WorkWindow {
-  constructor(store, { vault, presence, sensors, loops, outbox, outreachTarget = () => null, generate }) {
-    Object.assign(this, { store, vault, presence, sensors, loops, outbox, outreachTarget, generate });
+  constructor(store, { vault, presence, sensors, loops, projects, outbox, outreachTarget = () => null, generate }) {
+    Object.assign(this, { store, vault, presence, sensors, loops, projects, outbox, outreachTarget, generate });
     store.db.exec(`
       CREATE TABLE IF NOT EXISTS missions (
         id TEXT PRIMARY KEY, profile TEXT NOT NULL REFERENCES profiles(id), request_key TEXT NOT NULL,
@@ -99,11 +99,13 @@ export class WorkWindow {
     return row.changes ? { state: 'completed', detail: 'Saved a private ' + output.kind + ' record.' }
       : { state: 'skipped', detail: 'An activity already exists for this occurrence.' };
   }
-  async window({ profile, occurrence }) {
+  async window({ profile, occurrence, zone = 'UTC' }) {
     const mission = this.claim(profile);
-    if (!mission) return this.activity(profile, 'window', occurrence, await this.generate({
-      profile: this.store.profile(profile), kind: 'window', context: this.context(profile, occurrence),
-    }));
+    if (!mission) {
+      const session = this.projects?.session(profile, occurrence, zone);
+      const output = await this.personal(profile, 'window', this.context(profile, occurrence), session);
+      return this.store.transaction(() => this.recordLocked(profile, 'window', occurrence, output, session));
+    }
     try {
       const notes = JSON.parse(mission.paths).map((path, index) => ({ id: 'note-' + (index + 1), path }));
       const pins = new Map(this.store.all('SELECT path,version FROM mission_note_versions WHERE mission=?', mission.id)
@@ -156,26 +158,43 @@ export class WorkWindow {
     this.store.run("UPDATE missions SET state='pending',updated=?,detail=? WHERE id=? AND state='claimed'",
       this.store.clock(), detail, id);
   }
+  personal(profile, kind, context, session) {
+    return this.generate({ profile: this.store.profile(profile), kind, context,
+      ...(session?.projects.length ? { projects: session.projects, readProject: session.read } : {}) });
+  }
+  recordLocked(profile, kind, occurrence, output, session) {
+    if (output?.kind !== 'project') return this.activity(profile, kind, occurrence, output);
+    if (!session) throw new Rejected(400, 'No project is available in this window.');
+    if (this.store.one('SELECT 1 FROM independent_activity WHERE profile=? AND kind=? AND occurrence=?', profile, kind, occurrence)) {
+      return { state: 'skipped', detail: 'An activity already exists for this occurrence.' };
+    }
+    const id = this.projects.progressLocked(profile, output, session, kind + ':' + occurrence);
+    const project = session.projects.find(row => row.id === output.id);
+    this.store.run('INSERT INTO independent_activity VALUES (?,?,?,?,?,?)',
+      profile, kind, occurrence, project.title, 'Recorded project step ' + id, output.basis);
+    return { state: 'completed', detail: 'Recorded project step ' + id };
+  }
   target(profile) {
     const target = this.outreachTarget(profile);
     if (!target || !this.outbox?.transports.has(target) || !this.outbox.policy(profile).enabled) return null;
     if (this.presence?.current(profile)?.scope === 'private') return null;
     return target;
   }
-  async autonomy({ profile, occurrence }) {
+  async autonomy({ profile, occurrence, zone = 'UTC' }) {
     const context = this.context(profile, occurrence);
+    const session = this.projects?.session(profile, occurrence, zone);
     context.canSuggestOutreach = Boolean(this.target(profile));
     const snapshot = JSON.stringify({ scene: context.scene, observations: context.observations, callbacks: context.callbacks,
-      canSuggestOutreach: context.canSuggestOutreach, pendingMissions: this.store.one("SELECT count(*) AS n FROM missions WHERE profile=? AND state='pending'", profile).n });
+      canSuggestOutreach: context.canSuggestOutreach, projects: session?.projects, pendingMissions: this.store.one("SELECT count(*) AS n FROM missions WHERE profile=? AND state='pending'", profile).n });
     const previous = this.store.one('SELECT snapshot,considered FROM autonomy_input WHERE profile=?', profile);
     if (previous?.snapshot === snapshot && occurrence - previous.considered < 4 * 3600000) {
       return { state: 'skipped', detail: 'No material background state changed.' };
     }
-    const output = await this.generate({ profile: this.store.profile(profile), kind: 'autonomy', context });
+    const output = await this.personal(profile, 'autonomy', context, session);
     return this.store.transaction(() => {
-      const result = this.activity(profile, 'autonomy', occurrence, output);
+      const result = this.recordLocked(profile, 'autonomy', occurrence, output, session);
       const target = context.canSuggestOutreach ? this.target(profile) : null;
-      if (result.state === 'completed' && target && output.outreach != null) {
+      if (result.state === 'completed' && target && output.kind !== 'project' && output.outreach != null) {
         const { body, ttlHours } = output.outreach;
         if (!Number.isSafeInteger(ttlHours) || ttlHours < 1 || ttlHours > 8) throw new Rejected(400, 'Invalid outreach expiry.');
         this.outbox.queueLocked(profile, {

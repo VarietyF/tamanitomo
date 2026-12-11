@@ -50,7 +50,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, hygiene, loops, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, projects, hygiene, loops, token, log = console }) {
   const operations = new Map();
   const navigation = vault && createVaultNavigation(vault);
   const listeners = new Map();
@@ -243,6 +243,19 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (journal && section === 'journal' && parts.length === 5 && req.method === 'GET') {
       return json(res, 200, journal.entry(profile, id));
+    }
+    if (projects && section === 'projects') {
+      if (parts.length === 4 && req.method === 'GET') return json(res, 200, projects.list(profile));
+      if (parts.length === 4 && req.method === 'POST') {
+        return json(res, 201, projects.publicProject(await projects.start(profile, await body(req))));
+      }
+      if (parts.length === 5 && req.method === 'GET') return json(res, 200, projects.history(profile, id));
+      if (action === 'sources' && req.method === 'POST') {
+        return json(res, 200, { id: await projects.repin(profile, id, await body(req), outbox?.policy(profile).zone ?? 'UTC') });
+      }
+      if (action === 'end' && req.method === 'POST') {
+        return json(res, 200, { id: projects.close(profile, id, await body(req), outbox?.policy(profile).zone ?? 'UTC') });
+      }
     }
     if (work && section === 'work') {
       if (parts.length === 4 && req.method === 'GET') return json(res, 200, work.list(profile));

@@ -93,6 +93,7 @@
         "daily relationship meters from deduplicated contact, expected absences, and linked owner events",
         "independent windows claim and recover profile-scoped Markdown missions with returned source versions",
         "mission tool reads selected notes on demand and verifies submitted note versions",
+        "active companion projects record one local-day step with versioned project note evidence and a durable outcome",
         "autonomy records at most one private activity and skips unchanged inputs within four hours",
         "autonomy may atomically queue one short-lived text only for the opted-in, configured profile",
         "hygiene partitions aging journal entries and private activity into a retrievable monthly archive",
@@ -101,7 +102,7 @@
       ],
       "remaining": [
         "original weekly/monthly consolidation and story archive behaviors",
-        "richer autonomy and project evidence, wider mission tools, and full memory hygiene",
+        "companion-authored project starts, wider evidence types and mission tools, and full memory hygiene",
         "full sensor set and manifest lifecycle comparison"
       ]
     },
