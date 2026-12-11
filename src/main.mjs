@@ -3,6 +3,10 @@ import { randomBytes } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { Store } from './store.mjs';
 import { createPiRuntime } from './pi-runtime.mjs';
+import { Scheduler } from './scheduler.mjs';
+import { Outbox } from './outbox.mjs';
+import { telegramDelivery } from './telegram.mjs';
+import { createMaintenance } from './maintenance.mjs';
 import { createService } from './service.mjs';
 
 const directory = resolve(process.env.TAMANITOMO_DATA || 'data');
@@ -18,18 +22,37 @@ const runtime = await createPiRuntime({
   baseUrl: process.env.TAMANITOMO_BASE_URL,
   apiKey: process.env.TAMANITOMO_API_KEY,
 });
-const service = createService({ store, runtime, token });
+const transports = new Map();
+if (process.env.TAMANITOMO_TELEGRAM_BOT_TOKEN) {
+  transports.set('telegram', telegramDelivery({
+    botToken: process.env.TAMANITOMO_TELEGRAM_BOT_TOKEN,
+    chatId: process.env.TAMANITOMO_TELEGRAM_CHAT_ID,
+    profileId: process.env.TAMANITOMO_TELEGRAM_PROFILE,
+  }));
+}
+const outbox = new Outbox(store, { transports });
+const handlers = createMaintenance();
+handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
+const scheduler = new Scheduler(store, { handlers });
+const service = createService({ store, runtime, scheduler, outbox, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);
 });
+scheduler.recover();
+outbox.recover();
+let ticking;
+const timer = setInterval(() => {
+  if (!ticking) ticking = scheduler.tick().catch(() => console.error('Scheduler tick failed.')).finally(() => { ticking = undefined; });
+}, 15_000);
 console.log('Tamanitomo is running at http://127.0.0.1:' + service.server.address().port);
 if (!process.env.TAMANITOMO_TOKEN) console.log('Access token for this run:', token);
 let stopping = false;
 async function stop() {
   if (stopping) return;
   stopping = true;
-  try { await service.stop(); }
+  clearInterval(timer);
+  try { await Promise.all([service.stop(), ticking]); }
   finally { store.close(); }
 }
 process.on('SIGINT', () => void stop());

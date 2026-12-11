@@ -42,7 +42,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, token, log = console }) {
   const operations = new Map();
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
@@ -115,6 +115,31 @@ export function createService({ store, runtime, token, log = console }) {
     if (parts.length === 2) {
       if (req.method === 'GET') return json(res, 200, store.profiles());
       if (req.method === 'POST') return json(res, 201, store.addProfile(await body(req)));
+    }
+    if (outbox && section === 'outreach' && parts.length === 4) {
+      if (req.method === 'GET') return json(res, 200, outbox.policy(profile));
+      if (req.method === 'POST') return json(res, 200, outbox.configure(profile, await body(req)));
+    }
+    if (outbox && section === 'outbox' && parts.length === 4) {
+      if (req.method === 'GET') return json(res, 200, outbox.list(profile));
+      if (req.method === 'POST') return json(res, 202, outbox.queue(profile, await body(req)));
+    }
+    if (scheduler && section === 'jobs' && parts.length === 4) {
+      if (req.method === 'GET') return json(res, 200, scheduler.list(profile));
+      if (req.method === 'POST') return json(res, 200, scheduler.upsert(profile, await body(req)));
+    }
+    if (scheduler && section === 'jobs' && id && action === 'runs' && req.method === 'GET') {
+      return json(res, 200, scheduler.runs(profile, id));
+    }
+    if (section === 'facts' && parts.length === 4) {
+      if (req.method === 'GET') return json(res, 200, store.facts(profile));
+      if (req.method === 'POST') return json(res, 201, store.remember({ ...await body(req), profile }));
+    }
+    if (section === 'facts' && id && action === 'forget' && req.method === 'POST') {
+      return json(res, 200, store.forget(profile, id));
+    }
+    if (section === 'history' && parts.length === 4 && req.method === 'GET') {
+      return json(res, 200, store.searchOwnerMessages(profile, url.searchParams.get('query')));
     }
     if (section === 'commitments' && parts.length === 4 && req.method === 'GET') {
       return json(res, 200, store.commitments(profile));

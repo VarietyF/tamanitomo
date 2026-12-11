@@ -22,3 +22,19 @@ export function persona(profile) {
     'Speak naturally. Separate remembered evidence from guesses. Claim a tool action only when it returns a committed receipt.',
   ].join('\n\n');
 }
+
+function words(text) {
+  return new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
+}
+
+export function recallFacts(facts, query, limit = 3) {
+  const tokens = words(query);
+  return facts.map(fact => {
+    const score = [...words(fact.statement + ' ' + fact.quote)]
+      .filter(word => tokens.has(word)).length;
+    return { fact, score };
+  }).filter(row => row.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map(row => row.fact);
+}

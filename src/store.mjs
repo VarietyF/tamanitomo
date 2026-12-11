@@ -52,11 +52,24 @@ export class Store {
         evidence TEXT NOT NULL REFERENCES messages(id), created INTEGER NOT NULL
       ) STRICT;
       CREATE INDEX IF NOT EXISTS commitments_profile ON commitments(profile, created);
+      CREATE TABLE IF NOT EXISTS facts (
+        seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, profile TEXT NOT NULL REFERENCES profiles(id),
+        statement TEXT NOT NULL, quote TEXT NOT NULL, evidence TEXT NOT NULL REFERENCES messages(id),
+        supersedes TEXT REFERENCES facts(id), created INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS facts_profile ON facts(profile, seq);
+      CREATE UNIQUE INDEX IF NOT EXISTS facts_successor ON facts(supersedes) WHERE supersedes IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS forgotten_facts (
+        id TEXT PRIMARY KEY REFERENCES facts(id), created INTEGER NOT NULL
+      ) STRICT;
       CREATE TABLE IF NOT EXISTS receipts (
         operation TEXT NOT NULL REFERENCES operations(id), call TEXT NOT NULL, args TEXT NOT NULL, result TEXT NOT NULL,
         PRIMARY KEY(operation, call)
       ) STRICT;
     `);
+    if (!this.db.prepare('PRAGMA table_info(conversations)').all().some(column => column.name === 'closed')) {
+      this.db.exec('ALTER TABLE conversations ADD COLUMN closed INTEGER');
+    }
   }
   transaction(fn) {
     this.db.exec('BEGIN IMMEDIATE');
@@ -99,13 +112,13 @@ export class Store {
   }
   conversations(profile) {
     this.profile(profile);
-    return this.all('SELECT id,place,channel,created FROM conversations WHERE profile=? ORDER BY created DESC,id', profile);
+    return this.all('SELECT id,place,channel,created,closed FROM conversations WHERE profile=? ORDER BY created DESC,id', profile);
   }
   addConversation(profile, input) {
     this.profile(profile);
     const row = { id: randomUUID(), profile, channel: 'workspace',
       place: input.place ? text(input.place, 'Conversation name', 60) : 'Chat', created: this.clock() };
-    this.run('INSERT INTO conversations VALUES (?,?,?,?,?)', row.id, row.profile, row.channel, row.place, row.created);
+    this.run('INSERT INTO conversations(id,profile,channel,place,created) VALUES (?,?,?,?,?)', row.id, row.profile, row.channel, row.place, row.created);
     return row;
   }
   conversation(profile, id) {
@@ -120,7 +133,7 @@ export class Store {
     return row;
   }
   accept(profile, conversation, input) {
-    this.conversation(profile, conversation);
+    const thread = this.conversation(profile, conversation);
     const key = text(input.key, 'Request key', 128);
     const body = text(input.text, 'Message', 12000);
     return this.transaction(() => {
@@ -129,6 +142,7 @@ export class Store {
         if (old.input !== body) throw new Rejected(409, 'Request key already names a different message.');
         return { operation: this.operation(profile, old.id), created: false };
       }
+      if (thread.closed !== null) throw new Rejected(409, 'Start a new conversation. This one was closed.');
       if (this.one("SELECT 1 FROM operations WHERE conversation=? AND state IN ('queued','running')", conversation)) {
         throw new Rejected(409, 'This conversation already has a running turn.');
       }
@@ -197,6 +211,52 @@ export class Store {
   commitments(profile) {
     this.profile(profile);
     return this.all('SELECT id,summary,evidence,created FROM commitments WHERE profile=? ORDER BY created DESC,id', profile);
+  }
+  facts(profile, limit = 100) {
+    this.profile(profile);
+    return this.all(`SELECT old.id,old.statement,old.quote,old.evidence,old.created FROM facts old
+      WHERE old.profile=? AND NOT EXISTS (SELECT 1 FROM facts newer WHERE newer.supersedes=old.id)
+      AND NOT EXISTS (SELECT 1 FROM forgotten_facts f WHERE f.id=old.id)
+      ORDER BY old.seq DESC LIMIT ?`, profile, limit);
+  }
+  remember({ profile, evidence, statement, quote, supersedes = null }) {
+    const clean = text(statement, 'Fact', 500);
+    const exact = text(quote, 'Owner quote', 500);
+    if (typeof evidence !== 'string') throw new Rejected(400, 'An owner message ID is required.');
+    return this.transaction(() => {
+      const row = this.one(`SELECT m.content FROM messages m JOIN conversations c ON m.conversation=c.id
+         WHERE m.id=? AND c.profile=? AND m.speaker='owner'`, evidence, profile);
+      if (!row) throw new Rejected(404, 'Owner message not found.');
+      if (!row.content.includes(exact)) throw new Rejected(422, 'The quote must appear verbatim in the owner message.');
+      if (supersedes !== null) {
+        if (typeof supersedes !== 'string') throw new Rejected(400, 'Invalid fact ID.');
+        const prior = this.one(`SELECT id FROM facts WHERE id=? AND profile=?
+          AND NOT EXISTS (SELECT 1 FROM facts newer WHERE newer.supersedes=facts.id)
+          AND NOT EXISTS (SELECT 1 FROM forgotten_facts f WHERE f.id=facts.id)`, supersedes, profile);
+        if (!prior) throw new Rejected(404, 'An active fact to correct was not found.');
+      }
+      const existing = this.one(`SELECT old.id,old.statement,old.quote,old.evidence,old.created FROM facts old
+        WHERE old.profile=? AND old.statement=? AND old.quote=? AND old.evidence=?
+        AND NOT EXISTS (SELECT 1 FROM facts newer WHERE newer.supersedes=old.id)
+        AND NOT EXISTS (SELECT 1 FROM forgotten_facts f WHERE f.id=old.id)`, profile, clean, exact, evidence);
+      if (existing && supersedes === null) return existing;
+      const result = { id: randomUUID(), statement: clean, quote: exact, evidence, created: this.clock() };
+      this.run('INSERT INTO facts(id,profile,statement,quote,evidence,supersedes,created) VALUES (?,?,?,?,?,?,?)',
+        result.id, profile, clean, exact, evidence, supersedes, result.created);
+      return result;
+    });
+  }
+  forget(profile, id) {
+    if (!this.one('SELECT 1 FROM facts WHERE id=? AND profile=?', id, profile)) throw new Rejected(404, 'Fact not found.');
+    this.run('INSERT INTO forgotten_facts VALUES (?,?) ON CONFLICT(id) DO NOTHING', id, this.clock());
+    return { id, status: 'forgotten' };
+  }
+  searchOwnerMessages(profile, query, limit = 20) {
+    this.profile(profile);
+    const needle = text(query, 'Search query', 150);
+    return this.all(`SELECT m.id,m.conversation,m.speaker,m.content,m.created FROM messages m
+      JOIN conversations c ON m.conversation=c.id WHERE c.profile=? AND m.speaker='owner'
+      AND instr(lower(m.content),lower(?))>0 ORDER BY m.seq DESC LIMIT ?`, profile, needle, limit);
   }
   commit(id, call, summary) {
     const clean = text(summary, 'Commitment', 300);

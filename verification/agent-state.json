@@ -7,19 +7,79 @@
   "tickets": {
     "R00": {
       "status": "in_progress",
-      "verified": ["fork parent", "pinned source inventory", "50 paired loopback turns", "Pi post-tool fallback", "DSH typed plugin and restart"],
-      "proof": ["verification/evidence/R00/runtime-comparison.json", "verification/evidence/R00/runtime-probes.txt"],
-      "remaining": ["resolve reachable parity rows and capture behavioral baseline", "matched production and device qualification"]
+      "verified": [
+        "fork parent",
+        "pinned source inventory",
+        "50 paired loopback turns",
+        "Pi post-tool fallback",
+        "DSH typed plugin and restart"
+      ],
+      "proof": [
+        "verification/evidence/R00/runtime-comparison.json",
+        "verification/evidence/R00/runtime-probes.txt"
+      ],
+      "remaining": [
+        "resolve reachable parity rows and capture behavioral baseline",
+        "matched production and device qualification"
+      ]
     },
     "R01": {
       "status": "in_progress",
-      "verified": ["fresh durable SQLite store", "profile isolation in service operations", "one runtime in production dependencies"],
-      "remaining": ["portable distribution and account identity matrix", "complete domain operations and backup contract"]
+      "verified": [
+        "fresh durable SQLite store",
+        "profile isolation in service operations",
+        "one runtime in production dependencies"
+      ],
+      "remaining": [
+        "portable distribution and account identity matrix",
+        "complete domain operations and backup contract"
+      ]
     },
     "R02": {
       "status": "in_progress",
-      "verified": ["streamed browser API with durable event IDs", "reopen history on service restart", "idempotent submission and typed action receipt"],
-      "remaining": ["full browser reconnect parity", "terminal client", "profile-scoped attachments and multimodal"]
+      "verified": [
+        "streamed browser API with durable event IDs",
+        "reopen history on service restart",
+        "idempotent submission and typed action receipt"
+      ],
+      "remaining": [
+        "full browser reconnect parity",
+        "terminal client",
+        "profile-scoped attachments and multimodal"
+      ]
+    },
+    "R03": {
+      "status": "in_progress",
+      "verified": [
+        "owner-only exact quotation",
+        "profile-scoped literal transcript search",
+        "fact supersession and forgetting",
+        "deterministic bounded recall tool"
+      ],
+      "remaining": [
+        "reflection plans, off-record, held facts, long session and handoff acceptance"
+      ]
+    },
+    "R05": {
+      "status": "in_progress",
+      "verified": [
+        "timezone-aware job claims, pause flag, crash disposition and audit trail",
+        "no-model rollover and outbox dispatch core",
+        "quiet hours, daily cap, expiry, fail-closed delivery and no resend"
+      ],
+      "remaining": [
+        "check-in triggering and remaining routines",
+        "settings, fixture-based baseline clock comparison and lifecycle tests"
+      ]
+    },
+    "R06": {
+      "status": "in_progress",
+      "verified": [
+        "Telegram outbound request shape and profile boundary using injected test transport"
+      ],
+      "remaining": [
+        "incoming Telegram updates, Matrix, named public API, other reachable pinned integrations and live smoke tests"
+      ]
     }
   }
 }

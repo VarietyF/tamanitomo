@@ -120,3 +120,28 @@ test('history projection retains a bounded tail of complete pairs', () => {
   assert.equal(projectHistory(history).length, 4);
   assert.equal(history.length, 60);
 });
+
+test('memory cites a verbatim profile-owned message and supports supersession and forgetting', () => {
+  const store = new Store(':memory:');
+  try {
+    const p = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Friendly' });
+    const q = store.addProfile({ name: 'Oak', owner: 'Sam', persona: 'Friendly' });
+    const c = store.addConversation(p.id, {});
+    const first = store.accept(p.id, c.id, { key: 'first', text: 'My favorite tea is mint.' }).operation;
+    store.finish(first.id, 'completed', { reply: 'You also like coffee.' });
+    let [owner, companion] = store.messages(p.id, c.id);
+    assert.throws(() => store.remember({ profile: q.id, evidence: owner.id, statement: 'Tea', quote: 'mint' }), /not found/);
+    assert.throws(() => store.remember({ profile: p.id, evidence: companion.id, statement: 'Coffee', quote: 'coffee' }), /not found/);
+    assert.throws(() => store.remember({ profile: p.id, evidence: owner.id, statement: 'Coffee', quote: 'coffee' }), /verbatim/);
+    const fact = store.remember({ profile: p.id, evidence: owner.id, statement: 'Sam likes mint tea', quote: 'favorite tea is mint' });
+    const second = store.accept(p.id, c.id, { key: 'second', text: 'Actually I prefer jasmine tea.' }).operation;
+    store.finish(second.id, 'completed');
+    owner = store.messages(p.id, c.id).at(-1);
+    const corrected = store.remember({ profile: p.id, evidence: owner.id, statement: 'Sam prefers jasmine tea', quote: 'I prefer jasmine tea', supersedes: fact.id });
+    assert.deepEqual(store.facts(p.id).map(row => ({ ...row })), [corrected]);
+    assert.deepEqual(store.searchOwnerMessages(p.id, 'tea').map(row => row.speaker), ['owner', 'owner']);
+    assert.deepEqual(store.searchOwnerMessages(q.id, 'tea'), []);
+    store.forget(p.id, corrected.id);
+    assert.deepEqual(store.facts(p.id), []);
+  } finally { store.close(); }
+});

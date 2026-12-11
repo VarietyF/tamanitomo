@@ -4,13 +4,16 @@
   "private": true,
   "description": "A standalone companion application for fresh profiles",
   "type": "module",
-  "engines": { "node": ">=24.9.0" },
+  "engines": {
+    "node": ">=24.9.0"
+  },
   "scripts": {
     "start": "node src/main.mjs",
     "test": "node --test",
     "verify:runtime": "node tools/verify-runtime.mjs"
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.9.0"
+    "@earendil-works/pi-coding-agent": "1.9.0",
+    "cron-parser": "5.10.7"
   }
 }
