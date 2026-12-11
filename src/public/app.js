@@ -7,6 +7,7 @@ let revision = 0;
 let panel = 'chat';
 let privateSession = null;
 let privateHistory = [];
+const photoUrls = new Set();
 let vaultVersion = null;
 const finalStates = new Set(['completed', 'cancelled', 'failed', 'interrupted']);
 
@@ -15,7 +16,7 @@ async function api(path, init = {}) {
   if (init.body) headers['Content-Type'] = 'application/json';
   const response = await fetch('/api' + path, { ...init, headers });
   if (!response.ok) throw new Error((await response.json()).error);
-  if (path.includes('/events')) return response;
+  if (init.raw || path.includes('/events')) return response;
   return response.json();
 }
 
@@ -46,6 +47,7 @@ async function profiles(prefer) {
 }
 
 async function openProfile() {
+  clearPhotoUrls();
   profile = el('profiles').value;
   privateSession = null;
   privateHistory = [];
@@ -114,8 +116,9 @@ function formatArticle(title, summary) {
 }
 
 function openPanel(name) {
+  clearPhotoUrls();
   panel = name;
-  for (const id of ['chat', 'journal', 'jobs', 'vault', 'memory', 'private']) el(id + '-panel').hidden = id !== name;
+  for (const id of ['chat', 'journal', 'jobs', 'vault', 'memory', 'private', 'photos']) el(id + '-panel').hidden = id !== name;
   return refreshPanel();
 }
 
@@ -123,6 +126,10 @@ async function refreshPanel() {
   const view = panel;
   const selected = profile;
   if (view === 'chat') return;
+  if (view === 'photos') {
+    await showPhotos(selected);
+    return;
+  }
   if (view === 'private') {
     const row = selected ? await api('/profiles/' + selected + '/private') : null;
     if (selected === profile && view === panel) displayPrivate(row);
@@ -277,7 +284,7 @@ handle('cancel', 'click', async () => {
   if (current?.operation) await api('/profiles/' + current.profile + '/operations/' + current.operation.id + '/cancel', { method: 'POST' });
 });
 
-for (const name of ['chat', 'journal', 'jobs', 'vault', 'memory', 'private']) handle('show-' + name, 'click', () => openPanel(name));
+for (const name of ['chat', 'journal', 'jobs', 'vault', 'memory', 'private', 'photos']) handle('show-' + name, 'click', () => openPanel(name));
 handle('journal-note', 'submit', async e => {
   if (!profile) return;
   const fields = Object.fromEntries(new FormData(e.target));
@@ -373,4 +380,81 @@ handle('private-chat', 'submit', async e => {
     el('private-send').disabled = false;
     el('private-end').disabled = false;
   }
+});
+
+function clearPhotoUrls() {
+  for (const url of photoUrls) URL.revokeObjectURL(url);
+  photoUrls.clear();
+}
+
+async function showPhotos(selected) {
+  clearPhotoUrls();
+  const gallery = el('photo-gallery');
+  gallery.replaceChildren();
+  if (!selected) return;
+  const prefix = '/profiles/' + selected + '/photos';
+  const { providers, photos } = await api(prefix);
+  if (profile !== selected || panel !== 'photos') return;
+  const dropdown = el('photo-generate').elements.provider;
+  const previous = dropdown.value;
+  dropdown.replaceChildren(...providers.map(name => new Option(name, name)));
+  if (providers.includes(previous)) dropdown.value = previous;
+  el('generate-photo').disabled = providers.length === 0;
+  if (!providers.length) say('No image generator is configured.');
+  const rows = photos.map(photo => {
+    const row = formatArticle(photo.prompt, photo.state === 'ready' ? photo.review : photo.state);
+    if (photo.state !== 'ready') return row;
+    const preview = document.createElement('button');
+    preview.type = 'button';
+    preview.textContent = photo.review === 'approved' ? 'View photo' : 'Preview for review';
+    preview.addEventListener('click', async () => {
+      preview.disabled = true;
+      try {
+        const response = await api(prefix + '/' + photo.id + '/preview', { raw: true });
+        const blob = await response.blob();
+        if (profile !== selected || panel !== 'photos' || !row.isConnected) return;
+        const url = URL.createObjectURL(blob);
+        photoUrls.add(url);
+        const image = document.createElement('img');
+        image.src = url;
+        image.alt = photo.prompt;
+        row.append(image);
+        preview.remove();
+        for (const choice of ['approved', 'held']) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = choice === 'approved' ? 'Approve photo' : 'Hold photo';
+          btn.addEventListener('click', async () => {
+            if (selected !== profile) return;
+            try {
+              await api(prefix + '/' + photo.id + '/review', post({ choice }));
+              await refreshPanel();
+            } catch (error) { say(error.message); }
+          });
+          row.append(btn);
+        }
+      } catch (error) {
+        preview.disabled = false;
+        say(error.message);
+      }
+    });
+    row.append(preview);
+    return row;
+  });
+  gallery.replaceChildren(...rows);
+}
+
+handle('refresh-photos', 'click', refreshPanel);
+handle('photo-generate', 'submit', async e => {
+  const selected = profile;
+  const { provider, prompt } = e.target.elements;
+  el('generate-photo').disabled = true;
+  try {
+    await api('/profiles/' + selected + '/photos', post({
+      key: crypto.randomUUID(), provider: provider.value, prompt: prompt.value,
+    }));
+    if (selected !== profile) return;
+    prompt.value = '';
+    await refreshPanel();
+  } finally { el('generate-photo').disabled = false; }
 });

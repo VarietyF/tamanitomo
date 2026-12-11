@@ -42,7 +42,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, token, log = console }) {
   const operations = new Map();
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
@@ -108,7 +108,7 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     const parts = url.pathname.split('/').filter(Boolean);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'");
     if (req.method === 'GET' && assets.has(url.pathname)) {
       const [filename, mime] = assets.get(url.pathname);
       const content = await readFile(new URL('./public/' + filename, import.meta.url));
@@ -171,6 +171,19 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (scheduler && section === 'jobs' && id && action === 'runs' && req.method === 'GET') {
       return json(res, 200, scheduler.runs(profile, id));
+    }
+    if (photos && section === 'photos' && parts.length === 4) {
+      if (req.method === 'GET') return json(res, 200, { providers: [...photos.providers.keys()], photos: photos.list(profile) });
+      if (req.method === 'POST') return json(res, 202, photos.generate(profile, await body(req)));
+    }
+    if (photos && section === 'photos' && id && action === 'review' && req.method === 'POST') {
+      return json(res, 200, photos.review(profile, id, (await body(req)).choice));
+    }
+    if (photos && section === 'photos' && id && ['image', 'preview'].includes(action) && req.method === 'GET') {
+      const photo = photos.bytes(profile, id, action === 'preview');
+      res.writeHead(200, { 'Content-Type': photo.type, 'Cache-Control': 'no-store' });
+      res.end(photo.image);
+      return;
     }
     if (offRecord && section === 'private' && parts.length === 4) {
       if (req.method === 'GET') { store.profile(profile); return json(res, 200, offRecord.active(profile)); }

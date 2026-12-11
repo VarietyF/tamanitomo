@@ -60,6 +60,14 @@ during an active private conversation. The selected model provider still receive
 the private prompt. The **Health watch** routine reports job failures, uncertain
 deliveries, and low disk space in Jobs.
 
+In **Photos**, configured generators create images asynchronously. Use
+`TAMANITOMO_IMAGE_ENDPOINT` (the provider API base URL), `TAMANITOMO_IMAGE_MODEL`,
+and `TAMANITOMO_IMAGE_API_KEY` for an OpenAI-compatible image endpoint that
+returns embedded image bytes. For ComfyUI, set `TAMANITOMO_COMFY_WORKFLOW` to an
+API-format workflow, set `TAMANITOMO_COMFY_PROMPT_NODE` and
+`TAMANITOMO_COMFY_OUTPUT_NODE`, and optionally override the loopback address
+via `TAMANITOMO_COMFY_URL`. Images stay unreviewed until approved in the gallery.
+
 ## Verification
 
 Run `npm test` and `npm run verify:runtime`. The strict `npm run verify:parity`

@@ -30,6 +30,7 @@
           <button type="button" id="show-vault">Vault</button>
           <button type="button" id="show-memory">Memory</button>
           <button type="button" id="show-private">Private chat</button>
+          <button type="button" id="show-photos">Photos</button>
         </nav>
       </section>
     </aside>
@@ -86,6 +87,16 @@
         <label>Private message<textarea name="text" maxlength="6000" required></textarea></label>
         <button id="private-send">Send privately</button>
       </form>
+    </section>
+    <section id="photos-panel" aria-label="Photos" hidden>
+      <h2>Photos</h2>
+      <form id="photo-generate">
+        <label>Generator<select name="provider" required></select></label>
+        <label>Describe the photo<textarea name="prompt" maxlength="4000" required></textarea></label>
+        <button id="generate-photo">Generate photo</button>
+      </form>
+      <button type="button" id="refresh-photos">Refresh gallery</button>
+      <div id="photo-gallery"></div>
     </section>
   </main>
   <p id="status" role="status"></p>

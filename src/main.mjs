@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { lockInstance } from './instance-lock.mjs';
@@ -10,6 +10,8 @@ import { Scheduler } from './scheduler.mjs';
 import { Outbox } from './outbox.mjs';
 import { telegramDelivery, telegramIngress } from './telegram.mjs';
 import { Journal, dailyJournal } from './journal.mjs';
+import { Photos } from './photos.mjs';
+import { comfyImages, openAIImages } from './image-providers.mjs';
 import { HealthWatch } from './health.mjs';
 import { OffRecord } from './off-record.mjs';
 import { Checkin } from './checkin.mjs';
@@ -59,6 +61,21 @@ const journal = new Journal(store);
 const vault = createVault(directory, store);
 const checkin = new Checkin(store, request => runtime.checkin(request));
 const health = new HealthWatch(store, { directory });
+const imageProviders = new Map();
+if (process.env.TAMANITOMO_IMAGE_ENDPOINT) {
+  imageProviders.set('openai-images', openAIImages({
+    base: process.env.TAMANITOMO_IMAGE_ENDPOINT, model: process.env.TAMANITOMO_IMAGE_MODEL,
+    key: process.env.TAMANITOMO_IMAGE_API_KEY,
+  }));
+}
+if (process.env.TAMANITOMO_COMFY_WORKFLOW) {
+  const workflow = JSON.parse(await readFile(process.env.TAMANITOMO_COMFY_WORKFLOW, 'utf8'));
+  imageProviders.set('comfyui', comfyImages({
+    base: process.env.TAMANITOMO_COMFY_URL || 'http://127.0.0.1:8188', workflow,
+    promptNode: process.env.TAMANITOMO_COMFY_PROMPT_NODE, outputNode: process.env.TAMANITOMO_COMFY_OUTPUT_NODE,
+  }));
+}
+const photos = new Photos(store, { providers: imageProviders });
 const handlers = createMaintenance();
 handlers.set('watch', request => health.run(request));
 handlers.set('vault', vaultSnapshot(vault));
@@ -66,7 +83,7 @@ handlers.set('checkin', request => checkin.run(request));
 handlers.set('daily', dailyJournal(journal, request => runtime.journal(request)));
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
 const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin'] });
-const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, token });
+const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);
@@ -84,7 +101,7 @@ async function stop() {
   if (stopping) return;
   stopping = true;
   clearInterval(timer);
-  try { await Promise.all([service.stop(), scheduler.drain(), replyRecovery]); }
+  try { await Promise.all([service.stop(), scheduler.drain(), replyRecovery, photos.stop()]); }
   finally { store.close(); unlock(); }
 }
 process.on('SIGINT', () => void stop());

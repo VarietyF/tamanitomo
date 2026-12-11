@@ -135,6 +135,18 @@
       "remaining": [
         "vault Git maintenance, search and backlinks, share policy, senses, relationship, viewing and devices"
       ]
+    },
+    "R07": {
+      "status": "in_progress",
+      "verified": [
+        "profile-owned asynchronous generation with idempotent submissions and durable interrupted state",
+        "OpenAI image bytes and ComfyUI submission/history/view protocol fixtures",
+        "authenticated gallery preview, manual approval and hold gate"
+      ],
+      "remaining": [
+        "live image provider evidence",
+        "timeline source and retention, category and identity workflows, vision review, photo attachment delivery, voice, custom providers"
+      ]
     }
   }
 }
