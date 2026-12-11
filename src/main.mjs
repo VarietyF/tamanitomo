@@ -1,11 +1,13 @@
 import { mkdir } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { resolve, join } from 'node:path';
+import { lockInstance } from './instance-lock.mjs';
 import { Store } from './store.mjs';
 import { createPiRuntime } from './pi-runtime.mjs';
 import { Scheduler } from './scheduler.mjs';
 import { Outbox } from './outbox.mjs';
 import { telegramDelivery, telegramIngress } from './telegram.mjs';
+import { Journal, dailyJournal } from './journal.mjs';
 import { createMaintenance } from './maintenance.mjs';
 import { createService } from './service.mjs';
 
@@ -20,6 +22,7 @@ const routes = routesConfig && JSON.parse(routesConfig).map(({ credentialEnv, ..
   ...route,
   apiKey: credentialEnv ? process.env[credentialEnv] : undefined,
 }));
+const unlock = lockInstance(directory);
 const store = new Store(join(directory, 'companion.sqlite'));
 const runtime = await createPiRuntime({
   directory, store, model, routes, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
@@ -46,10 +49,12 @@ if (process.env.TAMANITOMO_TELEGRAM_BOT_TOKEN) {
   }
 }
 const outbox = new Outbox(store, { transports });
+const journal = new Journal(store);
 const handlers = createMaintenance();
+handlers.set('daily', dailyJournal(journal, request => runtime.journal(request)));
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
 const scheduler = new Scheduler(store, { handlers });
-const service = createService({ store, runtime, scheduler, outbox, telegram, token });
+const service = createService({ store, runtime, scheduler, outbox, telegram, journal, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);
@@ -69,7 +74,7 @@ async function stop() {
   stopping = true;
   clearInterval(timer);
   try { await Promise.all([service.stop(), ticking, replyRecovery]); }
-  finally { store.close(); }
+  finally { store.close(); unlock(); }
 }
 process.on('SIGINT', () => void stop());
 process.on('SIGTERM', () => void stop());

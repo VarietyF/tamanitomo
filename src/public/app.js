@@ -4,6 +4,7 @@ let profile = '';
 let conversation = '';
 let current = null;
 let revision = 0;
+let panel = 'chat';
 const finalStates = new Set(['completed', 'cancelled', 'failed', 'interrupted']);
 
 async function api(path, init = {}) {
@@ -54,6 +55,7 @@ async function openProfile() {
   if (profile !== id) return;
   options('conversations', rows, 'place');
   await openConversation();
+  await refreshPanel();
 }
 
 async function openConversation() {
@@ -91,6 +93,54 @@ async function consume(response, active, paragraph) {
       }
     }
   } finally { reader.releaseLock(); }
+}
+
+function formatArticle(title, summary) {
+  const article = document.createElement('article');
+  const label = document.createElement('h3');
+  label.textContent = title;
+  const content = document.createElement('p');
+  content.textContent = summary;
+  article.append(label, content);
+  return article;
+}
+
+function openPanel(name) {
+  panel = name;
+  for (const id of ['chat', 'journal', 'jobs']) el(id + '-panel').hidden = id !== name;
+  return refreshPanel();
+}
+
+async function refreshPanel() {
+  const view = panel;
+  const selected = profile;
+  if (view === 'chat') return;
+  const list = el(view === 'journal' ? 'journal-entries' : 'jobs-list');
+  list.replaceChildren();
+  if (!profile) return;
+  const rows = await api('/profiles/' + selected + '/' + view);
+  if (selected !== profile || view !== panel) return;
+  if (view === 'journal') {
+    el('journal-note').elements.day.value ||= new Date().toISOString().slice(0, 10);
+    list.replaceChildren(...rows.map(entry => formatArticle(entry.day, entry.content)));
+  } else {
+    list.replaceChildren(...rows.map(entry => {
+      const row = formatArticle(entry.kind, entry.expression + ' · ' + entry.zone + ' · ' + (entry.paused ? 'Paused' : 'Enabled'));
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.textContent = 'Edit schedule';
+      edit.addEventListener('click', () => {
+        const { elements } = el('job-form');
+        elements.kind.value = entry.kind;
+        elements.expression.value = entry.expression;
+        elements.zone.value = entry.zone;
+        elements.enabled.checked = !entry.paused;
+        elements.expression.focus();
+      });
+      row.append(edit);
+      return row;
+    }));
+  }
 }
 
 function handle(id, event, fn) {
@@ -159,4 +209,19 @@ handle('chat', 'submit', async e => {
 });
 handle('cancel', 'click', async () => {
   if (current?.operation) await api('/profiles/' + current.profile + '/operations/' + current.operation.id + '/cancel', { method: 'POST' });
+});
+
+for (const name of ['chat', 'journal', 'jobs']) handle('show-' + name, 'click', () => openPanel(name));
+handle('journal-note', 'submit', async e => {
+  if (!profile) return;
+  const fields = Object.fromEntries(new FormData(e.target));
+  await api(path() + '/journal', post({ ...fields, key: crypto.randomUUID() }));
+  e.target.elements.content.value = '';
+  await refreshPanel();
+});
+handle('job-form', 'submit', async e => {
+  if (!profile) return;
+  const { kind, expression, zone, enabled } = e.target.elements;
+  await api(path() + '/jobs', post({ kind: kind.value, expression: expression.value, zone: zone.value, paused: !enabled.checked }));
+  await refreshPanel();
 });

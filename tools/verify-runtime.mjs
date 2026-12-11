@@ -1,11 +1,14 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { strict as assert } from 'node:assert';
 
 const lock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'));
 const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 assert.deepEqual(Object.keys(manifest.dependencies).sort(), ['@earendil-works/pi-coding-agent', 'cron-parser']);
+assert.deepEqual(manifest.files, ['src', 'LICENSE', 'README.md', 'THIRD-PARTY-NOTICES.md']);
 assert.ok(Object.keys(lock.packages).every(path => !/(hermes-agent|deepseek-ai\/dsh)/i.test(path)));
-for (const path of ['main.mjs', 'service.mjs', 'pi-runtime.mjs', 'store.mjs', 'context.mjs', 'scheduler.mjs', 'maintenance.mjs', 'outbox.mjs', 'telegram.mjs', 'model-routes.mjs', 'recovery.mjs', 'cli.mjs']) {
-  assert.doesNotMatch(await readFile(new URL('../src/' + path, import.meta.url), 'utf8'), /hermes|deepseek-ai\/dsh/i);
+const src = new URL('../src/', import.meta.url);
+for (const path of await readdir(src, { recursive: true })) {
+  if (!path.endsWith('.mjs') && !path.endsWith('.js')) continue;
+  assert.doesNotMatch(await readFile(new URL(path, src), 'utf8'), /hermes|deepseek-ai\/dsh/i);
 }
-console.log('Production dependency lock and service entry points use Pi only.');
+console.log('Production dependency lock, release file list, and service code use Pi only.');

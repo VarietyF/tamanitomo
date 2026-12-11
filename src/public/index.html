@@ -23,17 +23,41 @@
         </form>
         <label>Conversation<select id="conversations"></select></label>
         <button id="new" type="button">New conversation</button>
+        <nav aria-label="Workspace">
+          <button type="button" id="show-chat">Chat</button>
+          <button type="button" id="show-journal">Journal</button>
+          <button type="button" id="show-jobs">Jobs</button>
+        </nav>
       </section>
     </aside>
-    <section aria-label="Chat">
+    <section id="chat-panel" aria-label="Chat">
       <h2>Conversation</h2>
       <div id="messages" role="log" aria-live="polite"></div>
       <form id="chat" hidden>
         <label>Your message<textarea name="text" maxlength="12000" required></textarea></label>
         <button id="send">Send</button><button type="button" id="cancel" disabled>Interrupt</button>
       </form>
-      <p id="status" role="status"></p>
+    </section>
+    <section id="journal-panel" aria-label="Journal" hidden>
+      <h2>Journal</h2><div id="journal-entries"></div>
+      <form id="journal-note">
+        <label>Date<input type="date" name="day" required></label>
+        <label>Note<textarea name="content" maxlength="10000" required></textarea></label>
+        <button>Save note</button>
+      </form>
+    </section>
+    <section id="jobs-panel" aria-label="Scheduled jobs" hidden>
+      <h2>Scheduled jobs</h2>
+      <div id="jobs-list"></div>
+      <form id="job-form">
+        <label>Routine<select name="kind"><option value="daily">Daily reflection</option><option value="rollover">Morning rollover</option><option value="dispatch">Outbox dispatch</option></select></label>
+        <label>Schedule<input name="expression" value="0 4 * * *" required></label>
+        <label>Timezone<input name="zone" value="UTC" required></label>
+        <label class="inline"><input name="enabled" type="checkbox"> Run automatically</label>
+        <button>Save schedule</button>
+      </form>
     </section>
   </main>
+  <p id="status" role="status"></p>
 </body>
 </html>

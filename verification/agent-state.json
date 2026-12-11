@@ -66,7 +66,9 @@
       "verified": [
         "timezone-aware job claims, pause flag, crash disposition and audit trail",
         "no-model rollover and outbox dispatch core",
-        "quiet hours, daily cap, expiry, fail-closed delivery and no resend"
+        "quiet hours, daily cap, expiry, fail-closed delivery and no resend",
+        "first model-backed scheduled daily journal",
+        "profile-scoped journal, exact source IDs, and one result per date"
       ],
       "remaining": [
         "check-in triggering and remaining routines",
@@ -100,10 +102,21 @@
       "status": "in_progress",
       "verified": [
         "SQLite online snapshots, checksum verification, exclusive restore with scheduling and outreach paused",
-        "fork CI workflow runs service checks"
+        "fork CI workflow runs service checks",
+        "exclusive process lock protects recovery of active data directory",
+        "explicit production package file list excludes reference and comparison fixtures"
       ],
       "remaining": [
         "platform installers and service supervision, profile-and-vault export, package updates and live release validation"
+      ]
+    },
+    "R10": {
+      "status": "in_progress",
+      "verified": [
+        "workspace browser pages for chat, notebook and edit/pause of implemented schedules"
+      ],
+      "remaining": [
+        "browser automation and full admin, life, memory, media, onboarding and settings coverage"
       ]
     }
   }

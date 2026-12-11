@@ -41,3 +41,14 @@ test('online snapshot verifies integrity and restores history, with jobs and out
     } finally { copy.close(); }
   } finally { store.close(); await rm(dir, { recursive: true, force: true }); }
 });
+
+test('one running service owns the data directory until it closes', async () => {
+  const { lockInstance } = await import('../src/instance-lock.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'tamanitomo-lock-'));
+  try {
+    const unlock = lockInstance(dir);
+    try { assert.throws(() => lockInstance(dir), /Another service holds/); }
+    finally { unlock(); }
+    lockInstance(dir)();
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

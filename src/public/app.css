@@ -17,3 +17,6 @@ article { background: #202b25; border-radius: .6rem; padding: .7rem 1rem; margin
 article p { margin: .15rem 0; white-space: pre-wrap; }
 article[data-speaker="owner"] { background: #293832; }
 @media (max-width: 640px) { main { display: block; } aside { border-right: 0; border-bottom: 1px solid #48554e; padding: 0 0 1rem; } }
+
+.inline input { width: auto; margin: 0 .4rem 0 0; }
+article h3 { margin: 0; font-size: 1rem; }

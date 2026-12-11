@@ -17,5 +17,11 @@
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.9.0",
     "cron-parser": "5.10.7"
-  }
+  },
+  "files": [
+    "src",
+    "LICENSE",
+    "README.md",
+    "THIRD-PARTY-NOTICES.md"
+  ]
 }

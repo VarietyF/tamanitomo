@@ -82,7 +82,7 @@ export class Scheduler {
   async execute({ job, run, occurrence }) {
     let outcome;
     try {
-      outcome = await this.handlers.get(job.kind)({ store: this.store, profile: job.profile, occurrence });
+      outcome = await this.handlers.get(job.kind)({ store: this.store, profile: job.profile, occurrence, zone: job.zone });
     } catch {
       this.log.error('Scheduled job failed', { job: job.id, run });
       outcome = { state: 'failed', detail: 'Job handler failed.' };
