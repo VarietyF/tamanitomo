@@ -88,8 +88,9 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
       const output = await completeBackground(profile, 'Write the next fictional companion-state episode. ' +
         'Do not claim a real-world action, device change, or message to the owner. ' +
         'Output only one JSON object with phase (awake/asleep), scope (private/public), activity, location, mood, ' +
-        'and outfit (array of known wardrobe IDs). Use private scope if there is no suitable outfit. A wake is awake. ' +
-        'A winddown is asleep and private. Continue the existing state where plausible.',
+        'outfit (array of known wardrobe IDs), and durationMinutes (integer, 5 to 1440, a plausible estimate). ' +
+        'Use private scope if there is no suitable outfit. A wake is awake. A winddown is asleep and private. ' +
+        'Continue the existing state where plausible. Use a short estimate for brief activities and a realistic sleep duration.',
       { current, wardrobe, kind, occurrence, zone });
       return JSON.parse(output);
     },

@@ -15,6 +15,7 @@ let recording;
 let playbackUrl;
 let listening = 0;
 let vaultVersion = null;
+let currentEpisode = null;
 const finalStates = new Set(['completed', 'cancelled', 'failed', 'interrupted']);
 
 async function api(path, init = {}) {
@@ -74,6 +75,7 @@ async function openProfile() {
   el('private-kept').replaceChildren();
   showPrivateCandidates([]);
   resetVault();
+  currentEpisode = null;
   conversation = '';
   ++revision;
   el('messages').replaceChildren();
@@ -174,9 +176,18 @@ async function refreshPanel() {
       api(prefix + '/presence'), api(prefix + '/wardrobe'), api(prefix + '/sensors'), api(prefix + '/relationship'), api(prefix + '/model-settings'),
     ]);
     if (selected !== profile || view !== panel) return;
+    currentEpisode = life.current;
+    const episodeForm = el('presence-update').elements;
+    for (const name of ['phase', 'scope', 'activity', 'location', 'mood', 'durationMinutes']) {
+      episodeForm[name].value = currentEpisode?.[name] ?? '';
+    }
+    if (!currentEpisode) { episodeForm.phase.value = 'awake'; episodeForm.scope.value = 'private'; }
+    episodeForm.outfit.replaceChildren(...garments.map(item => new Option(item.name, item.id, false,
+      Boolean(currentEpisode?.outfit.includes(item.id)))));
     for (const scene of life.history.slice(0, 10)) {
       const description = new Date(scene.at).toLocaleString() + ' · ' + scene.phase + ' · ' + scene.mood;
-      el('presence-current').append(formatArticle(scene.activity, description + '\n' + scene.location ));
+      const duration = scene.durationMinutes === null ? '' : ' · ' + scene.durationMinutes + ' min expected';
+      el('presence-current').append(formatArticle(scene.activity, description + duration + '\n' + scene.location));
     }
     const sensorForm = el('sensor-settings').elements;
     for (const key of ['daylight', 'weather', 'contact']) sensorForm[key].checked = Boolean(sensors.policy[key]);
@@ -1025,4 +1036,16 @@ handle('album-upload', 'submit', async e => {
     method: 'POST', headers: { 'Content-Type': file.type, 'Idempotency-Key': crypto.randomUUID() }, body: file,
   });
   if (selected === profile) { e.target.reset(); await refreshPanel(); }
+});
+
+handle('presence-update', 'submit', async e => {
+  const selected = profile;
+  const { phase, scope, activity, location, mood, outfit, durationMinutes } = e.target.elements;
+  await api('/profiles/' + selected + '/presence', post({
+    key: crypto.randomUUID(), previous: currentEpisode?.id ?? null,
+    phase: phase.value, scope: scope.value, activity: activity.value, location: location.value, mood: mood.value,
+    outfit: Array.from(outfit.selectedOptions, row => row.value),
+    durationMinutes: durationMinutes.value === '' ? null : durationMinutes.valueAsNumber,
+  }));
+  if (selected === profile) await refreshPanel();
 });

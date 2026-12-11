@@ -170,6 +170,19 @@
           <button>Save model choices</button>
         </form>
       </details>
+      <details>
+        <summary>Record current activity</summary>
+        <form id="presence-update">
+          <label>Phase<select name="phase"><option value="awake">Awake</option><option value="asleep">Asleep</option></select></label>
+          <label>Setting<select name="scope"><option value="private">Private</option><option value="public">Public</option></select></label>
+          <label>Activity<input name="activity" maxlength="500" required></label>
+          <label>Location<input name="location" maxlength="120" required></label>
+          <label>Mood<input name="mood" maxlength="100" required></label>
+          <label>Outfit<select name="outfit" multiple size="4"></select></label>
+          <label>Expected duration in minutes<input name="durationMinutes" type="number" min="5" max="1440"></label>
+          <button>Record fictional episode</button>
+        </form>
+      </details>
       <h3>Wardrobe</h3><div id="wardrobe"></div>
       <details>
         <summary>Ambient observations</summary>

@@ -106,6 +106,10 @@ In **Jobs → Add companion routines**, install the default schedules in one ste
 Choose whether to enable model-based routines. Image schedules are added paused.
 Previously configured schedules keep their settings. The default wake, wind-down,
 and rollover clocks follow the profile’s quiet hours until manually rescheduled.
+When an episode has an expected duration, the pulse confirms it locally until
+that time arrives. Use **Companion life → Record current activity** to set an
+episode and its timing.
+
 
 Schedule weekly and monthly reflections or story chapters in Jobs. Journal
 shows their dated entries. Chapters use closed months and carry sparse material
