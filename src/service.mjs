@@ -50,7 +50,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, projects, calendar, cast, hygiene, loops, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, projects, calendar, cast, hygiene, loops, perspectives, token, log = console }) {
   const operations = new Map();
   const navigation = vault && createVaultNavigation(vault);
   const listeners = new Map();
@@ -261,6 +261,17 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
       if (parts.length === 5 && req.method === 'DELETE') {
         calendar.retire(profile, id);
         return json(res, 200, { ok: true });
+      }
+    }
+    if (perspectives && section === 'perspectives') {
+      if (parts.length === 4 && req.method === 'GET') {
+        store.profile(profile);
+        return json(res, 200, perspectives.current(profile, true));
+      }
+      if (parts.length === 5 && req.method === 'GET') return json(res, 200, perspectives.history(profile, id));
+      if (action === 'support' && req.method === 'POST') {
+        const input = await body(req);
+        return json(res, 200, perspectives.markSupport(profile, id, input.status, input.reason));
       }
     }
     if (projects && section === 'projects') {

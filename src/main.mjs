@@ -17,6 +17,7 @@ import { Sensors } from './sensors.mjs';
 import { AdaptiveQuietHours } from './quiet-hours.mjs';
 import { Outbox } from './outbox.mjs';
 import { telegramDelivery, telegramIngress } from './telegram.mjs';
+import { Perspectives } from './perspectives.mjs';
 import { Reflections } from './reflections.mjs';
 import { Journal, dailyJournal } from './journal.mjs';
 import { createSpeech } from './speech.mjs';
@@ -59,9 +60,10 @@ const offRecord = new OffRecord(store, request => runtime.offRecord(request),
   { available: profile => Boolean(runtime.preferences.privatePlan(profile)) });
 const sensors = new Sensors(store, { offRecord });
 const relationship = new Relationship(store, offRecord);
+const perspectives = new Perspectives(store);
 const loops = new OpenLoops(store, { zoneOf: profile => outbox.policy(profile).zone });
 const runtime = await createPiRuntime({
-  directory, store, presence, sensors, vault, loops, model, routes, routePlans, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
+  directory, store, presence, sensors, vault, loops, perspectives, model, routes, routePlans, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
   provider: process.env.TAMANITOMO_PROVIDER || 'openai',
   baseUrl: process.env.TAMANITOMO_BASE_URL,
   apiKey: process.env.TAMANITOMO_API_KEY,
@@ -87,7 +89,7 @@ if (process.env.TAMANITOMO_TELEGRAM_BOT_TOKEN) {
 const outbox = new Outbox(store, { transports, offRecord, onPolicyChange: (profile, policy) => scheduler.syncQuiet(profile, policy) });
 const quietHours = new AdaptiveQuietHours(store, outbox);
 const journal = new Journal(store);
-const reflections = new Reflections(store, request => runtime.reflect(request));
+const reflections = new Reflections(store, request => runtime.reflect(request), perspectives);
 const projects = new Projects(store, vault);
 const notebook = new PrivateNotebook(store, profile => Boolean(runtime.preferences.privatePlan(profile)));
 const work = new WorkWindow(store, { vault, presence, sensors, loops, projects, cast, notebook, outbox,
@@ -137,7 +139,7 @@ handlers.set('checkin', request => checkin.run(request));
 handlers.set('daily', dailyJournal(journal, request => runtime.journal(request)));
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
 const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin', 'timeline', 'window', 'autonomy', ...presenceJobs, ...reflectionJobs] });
-const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, projects, calendar, cast, hygiene, loops, token });
+const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, projects, calendar, cast, hygiene, loops, perspectives, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);

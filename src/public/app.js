@@ -246,9 +246,12 @@ async function refreshPanel() {
     el('held-facts').replaceChildren();
     el('accepted-facts').replaceChildren();
     el('open-loops').replaceChildren();
+    el('companion-perspectives').replaceChildren();
     if (!selected) return;
     const prefix = '/profiles/' + selected;
-    const [held, facts, loops] = await Promise.all([api(prefix + '/held-facts'), api(prefix + '/facts'), api(prefix + '/loops')]);
+    const [held, facts, loops, perspectives] = await Promise.all([
+      api(prefix + '/held-facts'), api(prefix + '/facts'), api(prefix + '/loops'), api(prefix + '/perspectives'),
+    ]);
     if (selected !== profile || view !== panel) return;
     function action(label, address, data) {
       const btn = document.createElement('button');
@@ -263,6 +266,7 @@ async function refreshPanel() {
       });
       return btn;
     }
+    displayPerspectives(selected, perspectives);
     el('held-facts').replaceChildren(...held.map(item => {
       const row = formatArticle(item.statement, item.quote);
       row.append(action('Accept', '/held-facts/' + item.id + '/review', { decision: 'accept' }),
@@ -1230,3 +1234,51 @@ handle('routine-model', 'submit', async e => {
     say('Routine model saved.');
   }
 });
+
+function displayPerspectives(selected, rows) {
+  const target = '/profiles/' + selected + '/perspectives';
+  for (const perspective of rows) {
+    const status = perspective.change === 'withdraw' ? 'withdrawn' :
+      perspective.supported ? perspective.uncertainty : 'evidence withdrawn';
+    const row = formatArticle(perspective.subject + ' · ' + status, perspective.position);
+    const show = document.createElement('button');
+    show.type = 'button';
+    show.textContent = 'Show perspective history';
+    const history = document.createElement('div');
+    show.addEventListener('click', () => void (async () => {
+      const revisions = await api(target + '/' + perspective.id);
+      if (profile !== selected || !row.isConnected) return;
+      history.replaceChildren(...revisions.map(revision => {
+        const part = formatArticle(revision.change + ' · ' + new Date(revision.created).toLocaleDateString(),
+          [revision.position, revision.body, revision.reason, ...revision.reasons].filter(Boolean).join(' · '));
+        for (const encounter of revision.encounters) {
+          const item = formatArticle((encounter.kind === 'human_words' ? 'Owner words' : 'Fictional episode') + ' · ' + encounter.support,
+            encounter.excerpt);
+          const form = document.createElement('form');
+          const reason = document.createElement('input');
+          reason.required = true;
+          reason.maxLength = 300;
+          reason.placeholder = 'Why this evidence changed';
+          reason.setAttribute('aria-label', 'Support reason');
+          const update = document.createElement('button');
+          update.textContent = encounter.support === 'available' ? 'Mark evidence corrected' : 'Restore evidence';
+          form.append(reason, update);
+          form.addEventListener('submit', event => {
+            event.preventDefault();
+            void (async () => {
+              await api(target + '/' + encounter.id + '/support', post({
+                status: encounter.support === 'available' ? 'corrected' : 'available', reason: reason.value,
+              }));
+              if (profile === selected) await refreshPanel();
+            })().catch(error => say(error.message));
+          });
+          item.append(form);
+          part.append(item);
+        }
+        return part;
+      }));
+    })().catch(error => say(error.message)));
+    row.append(show, history);
+    el('companion-perspectives').append(row);
+  }
+}

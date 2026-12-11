@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { localClock } from './outbox.mjs';
-import { text } from './store.mjs';
+import { Rejected, text } from './store.mjs';
 
 const dayMs = 86400000;
 const days = (day, offset) => new Date(Date.parse(day) + offset * dayMs).toISOString().slice(0, 10);
@@ -24,9 +24,10 @@ function selectWithin(rows, remaining, sizeLimit) {
 }
 
 export class Reflections {
-  constructor(store, generate) {
+  constructor(store, generate, perspectives) {
     this.store = store;
     this.generate = generate;
+    this.perspectives = perspectives;
     store.db.exec(`CREATE TABLE IF NOT EXISTS reflections (
       id TEXT PRIMARY KEY, profile TEXT NOT NULL REFERENCES profiles(id), kind TEXT NOT NULL,
       start_day TEXT NOT NULL, end_day TEXT NOT NULL, content TEXT NOT NULL, evidence TEXT NOT NULL,
@@ -93,13 +94,27 @@ export class Reflections {
     })), 4100, 14).reverse();
     const quotes = selectWithin(evidence, 4500, 30).reverse();
     if (!notes.length && !quotes.length) return { state: 'skipped', detail: 'There is no reflection evidence for this period.' };
-    const generated = text(await this.generate({ profile: this.store.profile(profile), kind, period, notes, quotes }),
+    const development = kind === 'weekly' ? this.perspectives?.begin(profile, quotes, occurrence) ?? null : null;
+    const generated = text(await this.generate({ profile: this.store.profile(profile), kind, period, notes, quotes, development }),
       'Reflection', 4000);
     const id = randomUUID();
-    const result = this.store.run(`INSERT INTO reflections VALUES (?,?,?,?,?,?,?,?)
-      ON CONFLICT(profile,kind,end_day) DO NOTHING`, id, profile, kind, period.start, period.end, generated,
-    JSON.stringify([...notes, ...quotes].map(item => item.id)), this.store.clock());
-    return result.changes ? { state: 'completed', detail: 'Recorded ' + kind + ' reflection ' + id }
-      : { state: 'skipped', detail: 'The reflection period was already recorded.' };
+    return this.store.transaction(() => {
+      const result = this.store.run(`INSERT INTO reflections VALUES (?,?,?,?,?,?,?,?)
+        ON CONFLICT(profile,kind,end_day) DO NOTHING`, id, profile, kind, period.start, period.end, generated,
+      JSON.stringify([...notes, ...quotes].map(item => item.id)), this.store.clock());
+      if (!result.changes) return { state: 'skipped', detail: 'The reflection period was already recorded.' };
+      const draft = development?.pending();
+      let detail = 'Recorded ' + kind + ' reflection ' + id;
+      if (draft) {
+        try {
+          this.perspectives.commitLocked(profile, id, draft);
+          detail += ' and its perspective revision.';
+        } catch (error) {
+          if (!(error instanceof Rejected && error.status === 409)) throw error;
+          detail += '. The perspective or its support changed during reflection.';
+        }
+      }
+      return { state: 'completed', detail };
+    });
   }
 }

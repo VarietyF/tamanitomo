@@ -154,6 +154,11 @@ Scheduled work can add one step per local day with a result, obstacle, and next
 action. Projects can read selected versions of vault notes through a scoped Pi
 tool. Approve an updated version from the project before the next read.
 
+Weekly reflection can propose a companion perspective with an interpretation,
+reasons, uncertainty, and links to the encounter that informed it. Under
+**Memory → Companion perspectives**, you can inspect revisions and mark evidence
+corrected. Unsupported perspectives stay in history and drop out of chat recall.
+
 Search past owner messages in **Memory** using distinctive words. Matches with
 all query words rank above more recent partial matches. The companion can use
 the same search on request and gets verbatim excerpts with message IDs.

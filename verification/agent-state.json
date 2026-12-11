@@ -66,7 +66,9 @@
         "private chat keeps transcript text outside persisted recall and reflection",
         "off-record inference requires loopback-only configuration and allows one authenticated owner-selected line",
         "open loops retain revision history and project only relevant or locally due records",
-        "Pi records an explicitly requested loop through an idempotent tool with exact current-turn evidence"
+        "Pi records an explicitly requested loop through an idempotent tool with exact current-turn evidence",
+        "weekly Pi tool stages a sourced interpretation and perspective revision until its reflection commits",
+        "perspective histories retain exact provenance, reject stale revisions, and exclude unsupported positions from bounded chat recall"
       ],
       "remaining": [
         "broader baseline continuity and private stretch awareness",
