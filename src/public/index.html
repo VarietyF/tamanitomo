@@ -198,6 +198,7 @@
           <label>Location<input name="location" maxlength="120" required></label>
           <label>Mood<input name="mood" maxlength="100" required></label>
           <label>Outfit<select name="outfit" multiple size="4"></select></label>
+          <label>Fictional company (up to three)<select name="people" multiple size="4"></select></label>
           <label>Expected duration in minutes<input name="durationMinutes" type="number" min="5" max="1440"></label>
           <button>Record fictional episode</button>
         </form>
@@ -218,6 +219,17 @@
           <button>Add weekly commitment</button>
         </form>
         <div id="calendar-anchors"></div>
+      </details>
+      <details>
+        <summary>Fictional characters</summary>
+        <form id="cast-add">
+          <label>Name<input name="name" maxlength="80" required></label>
+          <label>Role<input name="role" maxlength="120" required></label>
+          <label>About this character<textarea name="description" maxlength="300" required></textarea></label>
+          <label>Usual time between meetings<select name="cadence"><option value="7">Weekly</option><option value="14" selected>Fortnightly</option><option value="30">Monthly</option></select></label>
+          <button>Add fictional character</button>
+        </form>
+        <div id="cast-list"></div>
       </details>
       <h3>Wardrobe</h3><div id="wardrobe"></div>
       <details>

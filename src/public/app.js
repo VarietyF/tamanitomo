@@ -176,13 +176,15 @@ async function refreshPanel() {
     if (!selected) return;
     const prefix = '/profiles/' + selected;
     const day = el('calendar-range').elements.day.value;
-    const [life, garments, sensors, relationship, models, calendar] = await Promise.all([
+    const [life, garments, sensors, relationship, models, calendar, company] = await Promise.all([
       api(prefix + '/presence'), api(prefix + '/wardrobe'), api(prefix + '/sensors'), api(prefix + '/relationship'), api(prefix + '/model-settings'),
       api(prefix + '/calendar' + (day ? '?day=' + encodeURIComponent(day) : '')),
+      api(prefix + '/cast'),
     ]);
     if (selected !== profile || view !== panel) return;
     currentEpisode = life.current;
     displayCalendar(selected, calendar);
+    displayCompany(selected, company);
     const episodeForm = el('presence-update').elements;
     for (const name of ['phase', 'scope', 'activity', 'location', 'mood', 'durationMinutes']) {
       episodeForm[name].value = currentEpisode?.[name] ?? '';
@@ -190,6 +192,8 @@ async function refreshPanel() {
     if (!currentEpisode) { episodeForm.phase.value = 'awake'; episodeForm.scope.value = 'private'; }
     episodeForm.outfit.replaceChildren(...garments.map(item => new Option(item.name, item.id, false,
       Boolean(currentEpisode?.outfit.includes(item.id)))));
+    episodeForm.people.replaceChildren(...company.map(item => new Option(item.name, item.id, false,
+      Boolean(currentEpisode?.people.includes(item.id)))));
     for (const scene of life.history.slice(0, 10)) {
       const description = new Date(scene.at).toLocaleString() + ' · ' + scene.phase + ' · ' + scene.mood;
       const duration = scene.durationMinutes === null ? '' : ' · ' + scene.durationMinutes + ' min expected';
@@ -1048,11 +1052,12 @@ handle('album-upload', 'submit', async e => {
 
 handle('presence-update', 'submit', async e => {
   const selected = profile;
-  const { phase, scope, activity, location, mood, outfit, durationMinutes } = e.target.elements;
+  const { phase, scope, activity, location, mood, outfit, people, durationMinutes } = e.target.elements;
   await api('/profiles/' + selected + '/presence', post({
     key: crypto.randomUUID(), previous: currentEpisode?.id ?? null,
     phase: phase.value, scope: scope.value, activity: activity.value, location: location.value, mood: mood.value,
     outfit: Array.from(outfit.selectedOptions, row => row.value),
+    people: Array.from(people.selectedOptions, row => row.value),
     durationMinutes: durationMinutes.value === '' ? null : durationMinutes.valueAsNumber,
   }));
   if (selected === profile) await refreshPanel();
@@ -1167,5 +1172,28 @@ handle('calendar-add', 'submit', async e => {
     key: crypto.randomUUID(), weekday: Number(weekday.value), start: start.value, end: end.value,
     activity: activity.value, location: location.value,
   }));
+  if (selected === profile) { e.target.reset(); await refreshPanel(); }
+});
+
+function displayCompany(selected, company) {
+  el('cast-list').replaceChildren(...company.map(person => {
+    const row = formatArticle(person.name + ' · ' + person.role, person.description +
+      (person.lastSeen === null ? '' : ' · Last seen ' + new Date(person.lastSeen).toLocaleDateString()));
+    const retire = document.createElement('button');
+    retire.type = 'button';
+    retire.textContent = 'Retire character';
+    retire.addEventListener('click', () => void (async () => {
+      await api('/profiles/' + selected + '/cast/' + person.id, { method: 'DELETE' });
+      if (profile === selected) await refreshPanel();
+    })().catch(error => say(error.message)));
+    row.append(retire);
+    return row;
+  }));
+}
+handle('cast-add', 'submit', async e => {
+  const selected = profile;
+  const { name, role, description, cadence } = e.target.elements;
+  await api('/profiles/' + selected + '/cast', post({ key: crypto.randomUUID(), name: name.value,
+    role: role.value, description: description.value, cadence: Number(cadence.value) }));
   if (selected === profile) { e.target.reset(); await refreshPanel(); }
 });

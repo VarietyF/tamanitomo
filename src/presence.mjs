@@ -7,8 +7,9 @@ const coverage = new Set(['upper', 'lower', 'full', 'accessory']);
 const provenance = new Set(['owner', 'pulse', 'wake', 'winddown']);
 
 export class Presence {
-  constructor(store) {
+  constructor(store, { cast } = {}) {
     this.store = store;
+    this.cast = cast;
     store.db.exec(`
       CREATE TABLE IF NOT EXISTS wardrobe (
         id TEXT PRIMARY KEY, profile TEXT NOT NULL REFERENCES profiles(id), name TEXT NOT NULL,
@@ -28,6 +29,9 @@ export class Presence {
     `);
     if (!store.all('PRAGMA table_info(presence)').some(row => row.name === 'duration_minutes')) {
       store.db.exec('ALTER TABLE presence ADD COLUMN duration_minutes INTEGER');
+    }
+    if (!store.all('PRAGMA table_info(presence)').some(row => row.name === 'people')) {
+      store.db.exec("ALTER TABLE presence ADD COLUMN people TEXT NOT NULL DEFAULT '[]'");
     }
   }
   clothes(profile) {
@@ -79,10 +83,14 @@ export class Presence {
         throw new Rejected(422, 'Public presence needs full outfit coverage.');
       }
       const id = randomUUID();
-      this.store.run(`INSERT INTO presence(id,profile,previous,source,source_key,at,phase,scope,activity,location,mood,outfit,duration_minutes)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, profile, expected, source, identity, this.store.clock(),
-      normalized.phase, normalized.scope, normalized.activity, normalized.location, normalized.mood, JSON.stringify(normalized.outfit), normalized.durationMinutes);
+      this.store.run(`INSERT INTO presence(id,profile,previous,source,source_key,at,phase,scope,activity,location,mood,outfit,duration_minutes,people)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, profile, expected, source, identity, this.store.clock(),
+      normalized.phase, normalized.scope, normalized.activity, normalized.location, normalized.mood, JSON.stringify(normalized.outfit), normalized.durationMinutes, JSON.stringify(normalized.people));
       const saved = this.current(profile);
+      if (saved.people.length) {
+        if (!this.cast) throw new Rejected(422, 'Fictional characters are unavailable.');
+        this.cast.record(profile, saved, saved.people);
+      }
       confirm?.(saved);
       return saved;
     });
@@ -94,19 +102,22 @@ function normalize(input) {
       !Array.isArray(input.outfit) || input.outfit.length > 10 || new Set(input.outfit).size !== input.outfit.length ||
       input.outfit.some(id => typeof id !== 'string')) throw new Rejected(400, 'Invalid phase, setting, or outfit.');
   if (input.phase === 'asleep' && input.scope === 'public') throw new Rejected(422, 'Sleep must be recorded as private.');
+  const people = input.people ?? [];
+  if (!Array.isArray(people) || people.length > 3 || new Set(people).size !== people.length ||
+      people.some(id => typeof id !== 'string')) throw new Rejected(400, 'Choose up to three distinct fictional characters.');
   const durationMinutes = input.durationMinutes ?? null;
   if (durationMinutes !== null && (!Number.isInteger(durationMinutes) || durationMinutes < 5 || durationMinutes > 1440)) {
     throw new Rejected(400, 'Enter an expected duration between 5 and 1,440 minutes.');
   }
-  return { phase: input.phase, scope: input.scope, outfit: input.outfit, durationMinutes,
+  return { phase: input.phase, scope: input.scope, outfit: input.outfit, durationMinutes, people,
     activity: text(input.activity, 'Activity', 500), location: text(input.location, 'Location', 120),
     mood: text(input.mood, 'Mood', 100) };
 }
 
 function publicState(row) {
   if (!row) return null;
-  const { id, previous, source, at, phase, scope, activity, location, mood, outfit, duration_minutes: durationMinutes } = row;
-  return { id, previous, source, at, phase, scope, activity, location, mood, durationMinutes, outfit: JSON.parse(outfit), fictional: true };
+  const { id, previous, source, at, phase, scope, activity, location, mood, outfit, duration_minutes: durationMinutes, people } = row;
+  return { id, previous, source, at, phase, scope, activity, location, mood, durationMinutes, outfit: JSON.parse(outfit), people: JSON.parse(people), fictional: true };
 }
 
 export function presenceRoutine(ledger, kind, generate, calendar) {
@@ -123,7 +134,7 @@ export function presenceRoutine(ledger, kind, generate, calendar) {
       }
     }
     const proposed = await generate({ profile: store.profile(profile), current, wardrobe: ledger.clothes(profile),
-      kind, occurrence, zone, anchor });
+      kind, occurrence, zone, anchor, cast: ledger.cast?.context(profile, current, occurrence) });
     if (kind === 'wake' && proposed?.phase !== 'awake') throw new Error('Wake did not propose an awake state.');
     if (kind === 'winddown' && proposed?.phase !== 'asleep') throw new Error('Wind-down did not propose a sleep state.');
     try {

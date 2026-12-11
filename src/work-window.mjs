@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Rejected, text } from './store.mjs';
 
 export class WorkWindow {
-  constructor(store, { vault, presence, sensors, loops, projects, outbox, outreachTarget = () => null, generate }) {
-    Object.assign(this, { store, vault, presence, sensors, loops, projects, outbox, outreachTarget, generate });
+  constructor(store, { vault, presence, sensors, loops, projects, cast, outbox, outreachTarget = () => null, generate }) {
+    Object.assign(this, { store, vault, presence, sensors, loops, projects, cast, outbox, outreachTarget, generate });
     store.db.exec(`
       CREATE TABLE IF NOT EXISTS missions (
         id TEXT PRIMARY KEY, profile TEXT NOT NULL REFERENCES profiles(id), request_key TEXT NOT NULL,
@@ -85,6 +85,7 @@ export class WorkWindow {
       scene: scene ? { at: scene.at, activity: scene.activity, mood: scene.mood, location: scene.location } : null,
       observations: this.sensors?.context(profile, occurrence) ?? [],
       callbacks: this.loops?.context(profile, '', occurrence) ?? [],
+      ...(this.cast ? { canIntroduce: true, company: this.cast.context(profile, scene, occurrence) } : {}),
       recent: this.store.all(`SELECT kind,title,detail,basis FROM independent_activity
         WHERE profile=? ORDER BY occurrence DESC LIMIT 4`, profile),
     };
@@ -163,6 +164,14 @@ export class WorkWindow {
       ...(session?.projects.length ? { projects: session.projects, readProject: session.read } : {}) });
   }
   recordLocked(profile, kind, occurrence, output, session) {
+    if (output?.kind === 'new_person') {
+      if (!this.cast) throw new Rejected(400, 'Fictional characters are unavailable.');
+      if (this.store.one('SELECT 1 FROM independent_activity WHERE profile=? AND kind=? AND occurrence=?', profile, kind, occurrence)) {
+        return { state: 'skipped', detail: 'An activity already exists for this occurrence.' };
+      }
+      const person = this.cast.addLocked(profile, 'routine:' + kind + ':' + occurrence, output);
+      return this.activity(profile, kind, occurrence, { kind: 'fictional', title: 'Introduced ' + person.name, detail: person.description });
+    }
     if (output?.kind !== 'project') return this.activity(profile, kind, occurrence, output);
     if (!session) throw new Rejected(400, 'No project is available in this window.');
     if (this.store.one('SELECT 1 FROM independent_activity WHERE profile=? AND kind=? AND occurrence=?', profile, kind, occurrence)) {
@@ -184,7 +193,7 @@ export class WorkWindow {
     const context = this.context(profile, occurrence);
     const session = this.projects?.session(profile, occurrence, zone);
     context.canSuggestOutreach = Boolean(this.target(profile));
-    const snapshot = JSON.stringify({ scene: context.scene, observations: context.observations, callbacks: context.callbacks,
+    const snapshot = JSON.stringify({ scene: context.scene, observations: context.observations, callbacks: context.callbacks, company: context.company,
       canSuggestOutreach: context.canSuggestOutreach, projects: session?.projects, pendingMissions: this.store.one("SELECT count(*) AS n FROM missions WHERE profile=? AND state='pending'", profile).n });
     const previous = this.store.one('SELECT snapshot,considered FROM autonomy_input WHERE profile=?', profile);
     if (previous?.snapshot === snapshot && occurrence - previous.considered < 4 * 3600000) {
@@ -194,7 +203,7 @@ export class WorkWindow {
     return this.store.transaction(() => {
       const result = this.recordLocked(profile, 'autonomy', occurrence, output, session);
       const target = context.canSuggestOutreach ? this.target(profile) : null;
-      if (result.state === 'completed' && target && output.kind !== 'project' && output.outreach != null) {
+      if (result.state === 'completed' && target && ['thought', 'fictional'].includes(output.kind) && output.outreach != null) {
         const { body, ttlHours } = output.outreach;
         if (!Number.isSafeInteger(ttlHours) || ttlHours < 1 || ttlHours > 8) throw new Rejected(400, 'Invalid outreach expiry.');
         this.outbox.queueLocked(profile, {

@@ -106,6 +106,10 @@ In **Jobs → Add companion routines**, install the default schedules in one ste
 Choose whether to enable model-based routines. Image schedules are added paused.
 Previously configured schedules keep their settings. The default wake, wind-down,
 and rollover clocks follow the profile’s quiet hours until manually rescheduled.
+Fictional characters can recur across episodes. Add them under **Companion
+life**, or let an independent work window introduce one. Pulse sees at most
+three relevant characters, and an episode records whom the companion met.
+
 The fictional calendar under **Companion life** shows seven local days. Weekly
 commitments cannot overlap. When one becomes due, a pulse can create a matching
 episode or record why the companion deferred.

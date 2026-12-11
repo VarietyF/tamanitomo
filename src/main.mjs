@@ -22,6 +22,7 @@ import { createSpeech } from './speech.mjs';
 import { Albums } from './albums.mjs';
 import { Photos } from './photos.mjs';
 import { comfyImages, openAIImages } from './image-providers.mjs';
+import { FictionalCast } from './fictional-cast.mjs';
 import { LifeCalendar } from './life-calendar.mjs';
 import { Presence, presenceRoutine } from './presence.mjs';
 import { HealthWatch } from './health.mjs';
@@ -50,7 +51,8 @@ const routePlans = plansConfig && Object.fromEntries(Object.entries(JSON.parse(p
 const unlock = lockInstance(directory);
 const store = new Store(join(directory, 'companion.sqlite'));
 const vault = createVault(directory, store);
-const presence = new Presence(store);
+const cast = new FictionalCast(store, profile => outbox.policy(profile).zone);
+const presence = new Presence(store, { cast });
 const calendar = new LifeCalendar(store, profile => outbox.policy(profile).zone);
 const offRecord = new OffRecord(store, request => runtime.offRecord(request),
   { available: profile => Boolean(runtime.preferences.privatePlan(profile)) });
@@ -86,7 +88,7 @@ const quietHours = new AdaptiveQuietHours(store, outbox);
 const journal = new Journal(store);
 const reflections = new Reflections(store, request => runtime.reflect(request));
 const projects = new Projects(store, vault);
-const work = new WorkWindow(store, { vault, presence, sensors, loops, projects, outbox,
+const work = new WorkWindow(store, { vault, presence, sensors, loops, projects, cast, outbox,
   outreachTarget: profile => profile === process.env.TAMANITOMO_TELEGRAM_PROFILE && transports.has('telegram') ? 'telegram' : null,
   generate: request => runtime.independent(request),
 });
@@ -133,7 +135,7 @@ handlers.set('checkin', request => checkin.run(request));
 handlers.set('daily', dailyJournal(journal, request => runtime.journal(request)));
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
 const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin', 'timeline', 'window', 'autonomy', ...presenceJobs, ...reflectionJobs] });
-const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, projects, calendar, hygiene, loops, token });
+const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, projects, calendar, cast, hygiene, loops, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);

@@ -95,6 +95,7 @@
         "independent windows claim and recover profile-scoped Markdown missions with returned source versions",
         "mission tool reads selected notes on demand and verifies submitted note versions",
         "active companion projects record one local-day step with versioned project note evidence and a durable outcome",
+        "Pi uses the project-only tool to read selected versions before a model-authored step can cite them",
         "autonomy records at most one private activity and skips unchanged inputs within four hours",
         "autonomy may atomically queue one short-lived text only for the opted-in, configured profile",
         "hygiene partitions aging journal entries and private activity into a retrievable monthly archive",
@@ -169,6 +170,7 @@
         "profile-owned ambient settings and recent observations in chat",
         "relationship settings, owner-entered experiences, and expected absences",
         "profile-local seven-day fictional calendar with overlap checks and retained commitment decisions",
+        "owner and autonomy-created fictional characters recur through profile-owned meeting records and a bounded cast projection",
         "owner grants and revokes model access to exact vault note versions",
         "Pi typed note tool returns bounded excerpts only in the granting profile",
         "profile-local vault search, wiki and relative link resolution, backlinks, and ambiguous references"

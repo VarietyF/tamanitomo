@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createPiRuntime } from '../src/pi-runtime.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -65,4 +67,48 @@ test('work windows record one grounded local-day project step, preserve history,
     assert.equal(projects.close(p, project.id, request, 'UTC'), projects.close(p, project.id, request, 'UTC'));
     assert.equal(projects.get(p, project.id).status, 'resolved');
   } finally { store.close(); await rm(root, { force: true, recursive: true }); }
+});
+
+test('Pi reads a selected note through the project-only tool before saving evidence', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'project-model-'));
+  const store = new Store(':memory:');
+  const requests = [];
+  let project;
+  const provider = createServer(async (req, res) => {
+    const buffers = [];
+    for await (const chunk of req) buffers.push(chunk);
+    const input = JSON.parse(Buffer.concat(buffers));
+    requests.push(input);
+    const source = project.id + ':1';
+    const first = requests.length === 1;
+    const delta = first ? { role: 'assistant', tool_calls: [{ index: 0, id: 'notes', type: 'function',
+      function: { name: 'read_project_note', arguments: JSON.stringify({ note: source, phrase: 'porcelain' }) } }] }
+      : { role: 'assistant', content: JSON.stringify({ kind: 'project', id: project.id, basis: 'tool_evidence',
+        result: 'Use clean water for porcelain.', nextAction: 'Prepare the bowl.', sources: [source] }) };
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    for (const [part, finish_reason] of [[delta, null], [{}, first ? 'tool_calls' : 'stop']]) {
+      res.write('data: ' + JSON.stringify({ id: 'fixture', model: input.model,
+        choices: [{ index: 0, delta: part, finish_reason }] }) + '\n\n');
+    }
+    res.end('data: [DONE]\n\n');
+  });
+  await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve));
+  try {
+    const p = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Gardener' }).id;
+    const vault = createVault(root, store);
+    const note = await vault.write(p, 'Studio.md', { version: null, content: 'Use clean water for porcelain.' });
+    const projects = new Projects(store, vault);
+    project = await projects.start(p, { key: 'studio', title: 'Studio practice', category: 'learning',
+      premise: 'Learn the basics of working with clay.', weeks: 4, paths: ['Studio.md'] });
+    const runtime = await createPiRuntime({ directory: root, store,
+      baseUrl: 'http://127.0.0.1:' + provider.address().port + '/v1', model: 'project-fixture' });
+    const work = new WorkWindow(store, { vault, projects, generate: runtime.independent });
+    assert.equal((await work.window({ profile: p, occurrence: store.clock() })).state, 'completed');
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[0].tools.map(tool => tool.function.name), ['read_project_note']);
+    assert.doesNotMatch(JSON.stringify(requests[0].messages), /clean water/);
+    assert.match(JSON.stringify(requests[1].messages.at(-1)), /clean water/);
+    assert.deepEqual(projects.history(p, project.id)[0].details.evidence,
+      [{ project: project.id, path: 'Studio.md', version: note.version }]);
+  } finally { store.close(); await new Promise(resolve => provider.close(resolve)); await rm(root, { force: true, recursive: true }); }
 });

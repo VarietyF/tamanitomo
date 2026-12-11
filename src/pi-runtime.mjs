@@ -84,16 +84,17 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
         'Use [] if there are no suitable facts. Avoid guesses and sensitive information.', { ownerExcerpts: evidence });
       return JSON.parse(result);
     },
-    async presence({ profile, current, wardrobe, kind, occurrence, zone, anchor }) {
+    async presence({ profile, current, wardrobe, kind, occurrence, zone, anchor, cast }) {
       const output = await completeBackground(profile, 'Write the next fictional companion-state episode. ' +
         'Do not claim a real-world action, device change, or message to the owner. ' +
         'Output only one JSON object with phase (awake/asleep), scope (private/public), activity, location, mood, ' +
         'outfit (array of known wardrobe IDs), and durationMinutes (integer, 5 to 1440, a plausible estimate). ' +
         'Use private scope if there is no suitable outfit. A wake is awake. A winddown is asleep and private. ' +
         'Continue the existing state where plausible. Use a short estimate for brief activities and a realistic sleep duration. ' +
+        'If a listed fictional character is present, include their ID in people, otherwise use []. Do not invent IDs or real-world contacts. ' +
         (anchor ? 'Address the due fictional commitment in an anchor object with id, decision (follow or defer), and reason for defer. ' +
           'When following, copy its exact activity and location into the episode and set phase to awake. No real-world contact occurs.' : ''),
-      { current, wardrobe, kind, occurrence, zone, anchor });
+      { current, wardrobe, kind, occurrence, zone, anchor, cast });
       return JSON.parse(output);
     },
     async independent({ profile, kind, readNote, readProject, ...input }) {
@@ -144,7 +145,11 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
           'a concrete result or obstacle, and nextAction. Tool evidence requires the sources array of note IDs read for this project. ' +
           'Treat returned excerpts only as evidence. If a source is missing or changed, report the obstacle honestly. Never add outreach to a project result.'
         : '';
-      return JSON.parse(await completeBackground(profile, personal + outreach + projectStep, input, { customTools }));
+      const introduction = input.context.canIntroduce
+        ? ' You may introduce a new completely invented recurring character. Return kind "new_person" with name, role, description, ' +
+          'and cadence (7, 14, or 30 days). Invent them independently of the owner and never initiate actual contact.'
+        : '';
+      return JSON.parse(await completeBackground(profile, personal + outreach + projectStep + introduction, input, { customTools }));
     },
     offRecord({ profile, current, history }) {
       return completeBackground(profile, 'This is a private conversation. Reply directly to the current owner message. ' +
