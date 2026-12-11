@@ -280,6 +280,7 @@ async function refreshPanel() {
     form.quietStart.value = clockTime(outreach.quiet_start);
     form.quietEnd.value = clockTime(outreach.quiet_end);
     form.adaptive.checked = Boolean(outreach.adaptive);
+    el('job-defaults').elements.zone.value = rows.length ? outreach.zone : Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     el('quiet-history').replaceChildren(...quiet.map(row => formatArticle(
       new Date(row.occurrence).toLocaleDateString(),
       clockTime(row.old_start) + '–' + clockTime(row.old_end) + ' → ' + clockTime(row.new_start) + '–' + clockTime(row.new_end),
@@ -818,4 +819,14 @@ handle('model-settings', 'submit', async e => {
   const { chat, background } = e.target.elements;
   await api('/profiles/' + selected + '/model-settings', post({ chat: chat.value, background: background.value }));
   if (selected === profile) say('Model choices saved.');
+});
+
+handle('job-defaults', 'submit', async e => {
+  const selected = profile;
+  const { zone, background } = e.target.elements;
+  const rows = await api('/profiles/' + selected + '/jobs/defaults', post({ zone: zone.value, background: background.checked }));
+  if (selected === profile) {
+    await refreshPanel();
+    say(rows.length ? 'Added ' + rows.length + ' scheduled routines.' : 'The default routines are already present.');
+  }
 });

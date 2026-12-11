@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { CronExpressionParser } from 'cron-parser';
 import { Rejected, text } from './store.mjs';
+import { defaultSchedules, quietSchedules } from './routine-defaults.mjs';
 
 export class Scheduler {
   constructor(store, { handlers, modelJobs = [], maxModelRuns = 2, clock = store.clock, log = console }) {
@@ -23,6 +24,9 @@ export class Scheduler {
         started INTEGER NOT NULL, ended INTEGER, detail TEXT, UNIQUE(job,occurrence)
       ) STRICT;
       CREATE UNIQUE INDEX IF NOT EXISTS active_job_run ON job_runs(job) WHERE state='running';
+      CREATE TABLE IF NOT EXISTS quiet_managed_jobs (
+        job TEXT PRIMARY KEY REFERENCES jobs(id)
+      ) STRICT;
     `);
   }
   upsert(profile, input) {
@@ -31,17 +35,59 @@ export class Scheduler {
     if (!this.handlers.has(kind)) throw new Rejected(400, 'Job kind is unavailable in this build.');
     const expression = text(input.expression, 'Cron expression', 100);
     const zone = text(input.zone, 'Timezone', 100);
-    if (typeof input.paused !== 'boolean') throw new Rejected(400, 'Specify whether the job is paused.');
+    const { paused } = input;
+    if (typeof paused !== 'boolean') throw new Rejected(400, 'Specify whether the job is paused.');
     let next;
     try {
       if (expression.split(/\s+/).length !== 5) throw new Error('Expected five fields');
       new Intl.DateTimeFormat('en', { timeZone: zone });
       next = nextOccurrence(expression, zone, this.clock());
     } catch { throw new Rejected(400, 'Expected a five-field cron expression and a valid timezone.'); }
+    return this.store.transaction(() => this.save(profile, { kind, expression, zone, paused, next }));
+  }
+  save(profile, { kind, expression, zone, paused, next }) {
+    const original = this.store.one('SELECT id,expression,zone FROM jobs WHERE profile=? AND kind=?', profile, kind);
     this.store.run(`INSERT INTO jobs VALUES (?,?,?,?,?,?,?) ON CONFLICT(profile,kind)
         DO UPDATE SET expression=excluded.expression,zone=excluded.zone,paused=excluded.paused,next_at=excluded.next_at`,
-      randomUUID(), profile, kind, expression, zone, Number(input.paused), next);
+      randomUUID(), profile, kind, expression, zone, Number(paused), next);
+    if (original && (original.expression !== expression || original.zone !== zone)) {
+      this.store.run('DELETE FROM quiet_managed_jobs WHERE job=?', original.id);
+    }
     return this.store.one('SELECT * FROM jobs WHERE profile=? AND kind=?', profile, kind);
+  }
+  seed(profile, { zone: requested, background }, setupPolicy) {
+    this.store.profile(profile);
+    const zone = text(requested, 'Timezone', 100);
+    if (typeof background !== 'boolean') throw new Rejected(400, 'Specify whether to enable model-based routines.');
+    try { new Intl.DateTimeFormat('en', { timeZone: zone }); }
+    catch { throw new Rejected(400, 'Choose a valid timezone.'); }
+    const now = this.clock();
+    return this.store.transaction(() => {
+      const policy = setupPolicy(zone);
+      const managed = quietSchedules(policy);
+      const existing = new Set(this.list(profile).map(row => row.kind));
+      const added = [];
+      for (const [kind, expression] of Object.entries(defaultSchedules(policy))) {
+        if (existing.has(kind) || !this.handlers.has(kind)) continue;
+        const paused = ['timeline', 'timeline_cleanup'].includes(kind) || (this.modelJobs.has(kind) && !background);
+        const followsQuiet = Object.hasOwn(managed, kind);
+        const jobZone = followsQuiet ? policy.zone : zone;
+        const row = this.save(profile, { kind, expression, zone: jobZone, paused, next: nextOccurrence(expression, jobZone, now) });
+        if (followsQuiet) this.store.run('INSERT INTO quiet_managed_jobs VALUES (?)', row.id);
+        added.push(row);
+      }
+      return added;
+    });
+  }
+  syncQuiet(profile, policy) {
+    const schedules = quietSchedules(policy);
+    for (const job of this.store.all(`SELECT j.id,j.kind,j.expression,j.zone FROM jobs j
+      JOIN quiet_managed_jobs m ON m.job=j.id WHERE profile=?`, profile)) {
+      const expression = schedules[job.kind];
+      if (job.expression === expression && job.zone === policy.zone) continue;
+      this.store.run('UPDATE jobs SET expression=?,zone=?,next_at=? WHERE id=?', expression, policy.zone,
+        nextOccurrence(expression, policy.zone, this.clock()), job.id);
+    }
   }
   list(profile) {
     this.store.profile(profile);

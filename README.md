@@ -87,6 +87,11 @@ configured generator, and an enabled Timeline photos job. They use a recent
 public, awake episode. Enable Timeline cleanup to enforce the policy’s age and
 storage limits on automatic photos.
 
+In **Jobs → Add companion routines**, install the default schedules in one step.
+Choose whether to enable model-based routines. Image schedules are added paused.
+Previously configured schedules keep their settings. The default wake, wind-down,
+and rollover clocks follow the profile’s quiet hours until manually rescheduled.
+
 Schedule weekly and monthly reflections or story chapters in Jobs. Journal
 shows their dated entries. Chapters use closed months and carry sparse material
 forward. **Learn quiet hours** uses a profile’s recent owner activity to adjust

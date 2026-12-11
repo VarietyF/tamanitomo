@@ -89,6 +89,14 @@
         </form>
         <div id="quiet-history"></div>
       </details>
+      <details>
+        <summary>Add companion routines</summary>
+        <form id="job-defaults">
+          <label>Timezone<input name="zone" required></label>
+          <label class="inline"><input name="background" type="checkbox"> Enable model-based routines</label>
+          <button>Add missing routines</button>
+        </form>
+      </details>
       <form id="job-form">
         <label>Routine<select name="kind"><option value="daily">Daily reflection</option><option value="weekly">Weekly reflection</option><option value="monthly">Monthly reflection</option><option value="story">Story chapters</option><option value="rollover">Morning rollover</option><option value="dispatch">Outbox dispatch</option><option value="checkin">Conversation check-in</option><option value="vault">Vault snapshot</option><option value="watch">Health watch</option><option value="quiet">Learn quiet hours</option><option value="sensors">Ambient sensors</option><option value="meters">Relationship meters</option><option value="window">Independent work window</option><option value="autonomy">Autonomy</option><option value="hygiene">Archive maintenance</option><option value="pulse">Companion pulse</option><option value="wake">Morning wake</option><option value="winddown">Wind-down</option><option value="timeline">Timeline photos</option><option value="timeline_cleanup">Timeline cleanup</option></select></label>
         <label>Schedule<input name="expression" value="0 4 * * *" required></label>

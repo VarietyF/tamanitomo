@@ -74,7 +74,7 @@ if (process.env.TAMANITOMO_TELEGRAM_BOT_TOKEN) {
     }) };
   }
 }
-const outbox = new Outbox(store, { transports, offRecord });
+const outbox = new Outbox(store, { transports, offRecord, onPolicyChange: (profile, policy) => scheduler.syncQuiet(profile, policy) });
 const quietHours = new AdaptiveQuietHours(store, outbox);
 const journal = new Journal(store);
 const reflections = new Reflections(store, request => runtime.reflect(request));

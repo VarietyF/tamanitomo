@@ -58,6 +58,7 @@ export class AdaptiveQuietHours {
         return { state: 'skipped', detail: 'An adjustment would leave less than six hours of quiet.' };
       }
       this.store.run('UPDATE outreach_policy SET quiet_start=?,quiet_end=? WHERE profile=?', start, end, profile);
+      this.outbox.policyChanged(profile);
       this.store.run('INSERT INTO quiet_history VALUES (?,?,?,?,?,?,?,?,?)', profile, occurrence, policy.zone,
         policy.quiet_start, policy.quiet_end, start, end, late.size, early.size);
       return { state: 'completed', detail: `Adjusted quiet hours to ${hhmm(start)}–${hhmm(end)} from recent owner activity.` };

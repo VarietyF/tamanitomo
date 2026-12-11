@@ -248,6 +248,9 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
       if (req.method === 'GET') return json(res, 200, scheduler.list(profile));
       if (req.method === 'POST') return json(res, 200, scheduler.upsert(profile, await body(req)));
     }
+    if (scheduler && outbox && section === 'jobs' && id === 'defaults' && parts.length === 5 && req.method === 'POST') {
+      return json(res, 201, scheduler.seed(profile, await body(req), zone => outbox.initializePolicy(profile, zone)));
+    }
     if (scheduler && section === 'jobs' && id && action === 'runs' && req.method === 'GET') {
       return json(res, 200, scheduler.runs(profile, id));
     }

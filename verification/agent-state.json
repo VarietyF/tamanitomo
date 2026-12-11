@@ -85,12 +85,14 @@
         "daily relationship meters from deduplicated contact, expected absences, and linked owner events",
         "independent windows claim and recover profile-scoped Markdown missions with returned source versions",
         "autonomy records at most one private activity and skips unchanged inputs within four hours",
-        "hygiene partitions aging journal entries and private activity into a retrievable monthly archive"
+        "hygiene partitions aging journal entries and private activity into a retrievable monthly archive",
+        "all twenty default routines install idempotently and keep existing schedules",
+        "managed wake, wind-down and rollover times follow quiet hours until manually rescheduled"
       ],
       "remaining": [
         "original weekly/monthly consolidation and story archive behaviors",
         "autonomy outreach, loops and project evidence, wider mission tools, and full memory hygiene",
-        "quiet-hours schedule resync, full sensor set and manifest lifecycle comparison"
+        "full sensor set and manifest lifecycle comparison"
       ]
     },
     "R06": {

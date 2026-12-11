@@ -26,11 +26,12 @@ function isQuiet(now, start, end) {
 }
 
 export class Outbox {
-  constructor(store, { transports = new Map(), offRecord, clock = store.clock } = {}) {
+  constructor(store, { transports = new Map(), offRecord, clock = store.clock, onPolicyChange = () => {} } = {}) {
     this.store = store;
     this.transports = transports;
     this.offRecord = offRecord;
     this.clock = clock;
+    this.onPolicyChange = onPolicyChange;
     store.db.exec(`
       CREATE TABLE IF NOT EXISTS outreach_policy (
         profile TEXT PRIMARY KEY REFERENCES profiles(id), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
@@ -66,11 +67,22 @@ export class Outbox {
     const adaptive = settings.adaptive ?? Boolean(this.policy(profile).adaptive);
     try { localClock(this.clock(), zone); }
     catch { throw new Rejected(400, 'Invalid timezone.'); }
-    this.store.run(`INSERT INTO outreach_policy(profile,enabled,cap,zone,quiet_start,quiet_end,adaptive) VALUES (?,?,?,?,?,?,?) ON CONFLICT(profile)
-      DO UPDATE SET enabled=excluded.enabled,cap=excluded.cap,zone=excluded.zone,
-      quiet_start=excluded.quiet_start,quiet_end=excluded.quiet_end,adaptive=excluded.adaptive`,
-    profile, Number(enabled), cap, zone, minute(quietStart), minute(quietEnd), Number(adaptive));
+    return this.store.transaction(() => {
+      this.store.run(`INSERT INTO outreach_policy(profile,enabled,cap,zone,quiet_start,quiet_end,adaptive) VALUES (?,?,?,?,?,?,?) ON CONFLICT(profile)
+        DO UPDATE SET enabled=excluded.enabled,cap=excluded.cap,zone=excluded.zone,
+        quiet_start=excluded.quiet_start,quiet_end=excluded.quiet_end,adaptive=excluded.adaptive`,
+      profile, Number(enabled), cap, zone, minute(quietStart), minute(quietEnd), Number(adaptive));
+      return this.policyChanged(profile);
+    });
+  }
+  initializePolicy(profile, zone) {
+    this.store.run('INSERT OR IGNORE INTO outreach_policy VALUES (?,0,3,?,?,?,0)', profile, zone, 23 * 60, 8 * 60);
     return this.policy(profile);
+  }
+  policyChanged(profile) {
+    const policy = this.policy(profile);
+    this.onPolicyChange(profile, policy);
+    return policy;
   }
   queue(profile, input) {
     this.store.profile(profile);
