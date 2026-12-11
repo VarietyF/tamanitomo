@@ -48,7 +48,8 @@ test('vault snapshot stores Markdown changes in a local repository and skips an 
     const run = vaultSnapshot(vault);
     await vault.write(profile, 'Day.md', { version: null, content: 'The first day.' });
     await writeFile(join(await vault.root(profile), '.env'), 'a local secret');
-    assert.equal((await run({ profile })).state, 'completed');
+    const snapshot = await run({ profile });
+    assert.equal(snapshot.state, 'completed', snapshot.detail);
     assert.equal((await run({ profile })).state, 'skipped');
     const files = execFileSync('git', ['ls-tree', '--name-only', 'HEAD'], { cwd: await vault.root(profile), encoding: 'utf8' });
     assert.equal(files.trim(), 'Day.md');
