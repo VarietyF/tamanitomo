@@ -38,6 +38,10 @@
     <section id="chat-panel" aria-label="Chat">
       <h2>Conversation</h2>
       <div id="messages" role="log" aria-live="polite"></div>
+      <details id="turn-timing" hidden>
+        <summary>Reply timing and tool use</summary>
+        <div id="turn-timing-list"></div>
+      </details>
       <form id="chat" hidden>
         <label>Your message<textarea name="text" maxlength="12000" required></textarea></label>
         <button id="send">Send</button><button type="button" id="cancel" disabled>Interrupt</button><button type="button" id="record-voice" hidden>Record voice</button>

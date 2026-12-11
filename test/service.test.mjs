@@ -46,6 +46,7 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
       res.write('data: ' + JSON.stringify({
         id: 'reply', object: 'chat.completion.chunk', created: 1, model: input.model,
         choices: [{ index: 0, delta: part, finish_reason }],
+        ...(finish_reason ? { usage: { prompt_tokens: 80, completion_tokens: 12, total_tokens: 92 } } : {}),
       }) + '\n\n');
     }
     res.end('data: [DONE]\n\n');
@@ -117,6 +118,14 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
     assert.match(await api('/' + p.id + '/operations/' + noteTurn.id + '/events'), /event: completed/);
     assert.ok(requests.at(-2).tools.some(tool => tool.function.name === 'read_shared_note'));
     assert.match(JSON.stringify(requests.at(-1).messages.filter(message => message.role === 'tool')), /Fixture note text about sourdough/);
+    const [measurement] = await api(scope + '/timing');
+    assert.equal(measurement.replies, 2);
+    assert.equal(measurement.input, 160);
+    assert.equal(measurement.output, 24);
+    assert.ok(measurement.durationMs >= measurement.firstTextMs);
+    assert.deepEqual(measurement.tools.read_shared_note, { calls: 1, errors: 0 });
+    assert.ok(!JSON.stringify(measurement).includes('sourdough'));
+    await api('/' + q.id + '/conversations/' + c.id + '/timing', undefined, 404);
     await assert.rejects(vault.readShared(q.id, 'kitchen.md'), /No shared note/);
     await vault.write(p.id, 'kitchen.md', { version: note.version, content: 'Private updated version.' });
     assert.equal(vault.hasShared(p.id), false);
@@ -179,4 +188,40 @@ test('memory cites a verbatim profile-owned message and supports supersession an
     store.forget(p.id, corrected.id);
     assert.deepEqual(store.facts(p.id), []);
   } finally { store.close(); }
+});
+
+test('the first stream fragment is saved immediately and following fragments are batched before terminal state', async () => {
+  const store = new Store(':memory:');
+  const profile = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Friendly' }).id;
+  const conversation = store.addConversation(profile, {}).id;
+  const initial = 'First ';
+  const tail = Array.from({ length: 60 }, (_, i) => String(i) + ' ');
+  const full = initial + tail.join('');
+  const runtime = {
+    async run({ id, emit }) {
+      emit('delta', { text: initial });
+      assert.deepEqual(store.events(profile, id, 0).filter(event => event.kind === 'delta')
+        .map(row => JSON.parse(row.data).text), [initial]);
+      for (const text of tail) emit('delta', { text });
+      emit('timing', {});
+      return full;
+    },
+  };
+  const service = createService({ store, runtime, token: 'test-token', log: { error() {} } });
+  try {
+    const origin = await listen(service.server);
+    const headers = { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' };
+    const accepted = await fetch(origin + '/api/profiles/' + profile + '/conversations/' + conversation + '/turns', {
+      method: 'POST', headers, body: JSON.stringify({ key: 'stream', text: 'Start a stream' }),
+    });
+    assert.equal(accepted.status, 202);
+    const { id } = await accepted.json();
+    const response = await fetch(origin + '/api/profiles/' + profile + '/operations/' + id + '/events', { headers });
+    assert.equal(response.status, 200);
+    await response.text();
+    const events = store.events(profile, id, 0);
+    assert.deepEqual(events.slice(-4).map(row => row.kind), ['delta', 'delta', 'timing', 'completed']);
+    assert.equal(events.slice(-4, -2).map(row => JSON.parse(row.data).text).join(''), full);
+    assert.equal(store.messages(profile, conversation).at(-1).content, full);
+  } finally { await service.stop(); store.close(); }
 });

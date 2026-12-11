@@ -59,17 +59,44 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     const controller = new AbortController();
     const done = (async () => {
       if (!store.claim(id)) return;
+      let pending = '';
+      let timer;
+      let firstDelta = true;
+      function flush() {
+        clearTimeout(timer);
+        timer = undefined;
+        if (!pending) return;
+        const text = pending;
+        pending = '';
+        store.appendEvent(id, 'delta', { text });
+      }
+      function emit(kind, data) {
+        if (controller.signal.aborted) return;
+        if (kind !== 'delta') {
+          flush();
+          store.appendEvent(id, kind, data);
+          return;
+        }
+        pending += data.text;
+        if (firstDelta || pending.length >= 4096) {
+          firstDelta = false;
+          flush();
+        } else if (timer === undefined) {
+          timer = setTimeout(() => {
+            try { flush(); }
+            catch { log.error('Could not write streamed text', { operation: id }); }
+          }, 25);
+        }
+      }
       try {
-        const reply = await runtime.run({
-          id, signal: controller.signal,
-          emit: (kind, data) => {
-            if (!controller.signal.aborted) store.appendEvent(id, kind, data);
-          },
-        });
+        const reply = await runtime.run({ id, signal: controller.signal, emit });
+        flush();
         const cancelled = controller.signal.aborted;
         store.finish(id, cancelled ? 'cancelled' : 'completed', { reply });
         if (!cancelled) await settleTelegram(id);
       } catch {
+        try { flush(); }
+        catch { log.error('Could not write streamed text', { operation: id }); }
         if (controller.signal.aborted) store.finish(id, 'cancelled');
         else {
           log.error('A companion turn failed', { operation: id });
@@ -285,6 +312,9 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     if (section === 'conversations' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, store.conversations(profile));
       if (req.method === 'POST') return json(res, 201, store.addConversation(profile, await body(req)));
+    }
+    if (section === 'conversations' && action === 'timing' && req.method === 'GET') {
+      return json(res, 200, store.turnTiming(profile, id));
     }
     if (section === 'conversations' && action === 'messages' && req.method === 'GET') {
       return json(res, 200, store.messages(profile, id));

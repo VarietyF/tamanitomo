@@ -231,6 +231,12 @@ export class Store {
   appendEvent(id, kind, data) {
     this.run('INSERT INTO events(operation,kind,data) VALUES (?,?,?)', id, kind, JSON.stringify(data));
   }
+  turnTiming(profile, conversation) {
+    this.conversation(profile, conversation);
+    return this.all(`SELECT o.created,o.state,e.data FROM operations o JOIN events e ON e.operation=o.id AND e.kind='timing'
+      WHERE o.conversation=? ORDER BY o.created DESC,e.seq DESC LIMIT 10`, conversation)
+      .map(row => ({ created: row.created, state: row.state, ...JSON.parse(row.data) }));
+  }
   events(profile, id, after) {
     this.operation(profile, id);
     return this.all('SELECT seq,kind,data FROM events WHERE operation=? AND seq>? ORDER BY seq LIMIT 200', id, after);

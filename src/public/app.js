@@ -94,9 +94,24 @@ async function openConversation() {
   el('cancel').disabled = !el('send').disabled;
   el('messages').replaceChildren();
   el('record-voice').hidden = !speech.transcribe || !conversation || !globalThis.MediaRecorder || !navigator.mediaDevices;
+  el('turn-timing').hidden = true;
+  el('turn-timing-list').replaceChildren();
   if (!conversation) return;
-  const messages = await api(path() + '/conversations/' + conversation + '/messages');
-  if (view === revision) messages.forEach(row => render(row.speaker, row.content));
+  const target = path() + '/conversations/' + conversation;
+  const [messages, timing] = await Promise.all([api(target + '/messages'), api(target + '/timing')]);
+  if (view !== revision) return;
+  messages.forEach(row => render(row.speaker, row.content));
+  el('turn-timing').hidden = !timing.length;
+  for (const row of timing) {
+    const tools = Object.entries(row.tools).map(([name, count]) =>
+      name + ' × ' + count.calls + (count.errors ? ' (' + count.errors + ' errors)' : ''));
+    const usage = row.reportedUsage
+      ? [row.input + row.cacheRead + row.cacheWrite + ' input tokens', row.cacheRead + ' from cache', row.output + ' output tokens']
+      : ['Token usage unavailable'];
+    el('turn-timing-list').append(formatArticle(new Date(row.created).toLocaleString() + ' · ' + row.state,
+      [row.firstTextMs === null ? 'No streamed text' : row.firstTextMs + ' ms to first text',
+        row.durationMs + ' ms total', ...usage, ...tools].join(' · ')));
+  }
 }
 
 async function consume(response, active, paragraph) {

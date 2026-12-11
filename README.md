@@ -98,6 +98,10 @@ available to the chat model on request. Saving changed content ends sharing for
 that version. Note tools are absent from profiles without shared notes and read
 bounded excerpts on demand.
 
+The conversation view reports time to first streamed text, total reply time,
+provider-reported token counts, and tool errors. The service persists the first
+stream fragment immediately, then batches later fragments in 25 ms windows.
+
 ## Verification
 
 Run `npm test` and `npm run verify:runtime`. The strict `npm run verify:parity`

@@ -96,6 +96,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
     },
     async run({ id, signal, emit }) {
       signal.throwIfAborted();
+      const started = performance.now();
       const turn = store.turnInput(id);
       const profile = store.profile(turn.profile);
       const episode = presence?.current(turn.profile);
@@ -153,13 +154,34 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
       });
       let failed = false;
       let active = true;
+      let firstTextMs = null;
+      const modelsUsed = new Set();
+      const modelResults = { replies: 0, errors: 0, reportedUsage: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+      const toolsUsed = new Map();
       const abort = () => { if (active) void session.abort().catch(() => {}); };
       const unsubscribe = session.subscribe(event => {
         if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
+          firstTextMs ??= Math.round(performance.now() - started);
           emit('delta', { text: event.assistantMessageEvent.delta });
         }
         if (event.type === 'message_end' && event.message.role === 'assistant') {
-          failed = event.message.stopReason === 'error';
+          const message = event.message;
+          failed = message.stopReason === 'error';
+          modelsUsed.add(message.model);
+          modelResults.replies++;
+          if (failed) modelResults.errors++;
+          if (message.usage?.totalTokens > 0) {
+            modelResults.reportedUsage++;
+            for (const key of ['input', 'output', 'cacheRead', 'cacheWrite']) {
+              modelResults[key] += message.usage[key] ?? 0;
+            }
+          }
+        }
+        if (event.type === 'tool_execution_end') {
+          const totals = toolsUsed.get(event.toolName) ?? { calls: 0, errors: 0 };
+          totals.calls++;
+          if (event.isError) totals.errors++;
+          toolsUsed.set(event.toolName, totals);
         }
       });
       signal.addEventListener('abort', abort, { once: true });
@@ -174,6 +196,10 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
         signal.removeEventListener('abort', abort);
         unsubscribe();
         session.dispose();
+        emit('timing', {
+          firstTextMs, durationMs: Math.round(performance.now() - started),
+          models: [...modelsUsed], ...modelResults, tools: Object.fromEntries(toolsUsed),
+        });
       }
     },
   };
