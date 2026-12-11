@@ -62,5 +62,14 @@ test('named plans route each profile and workload independently, with unavailabl
     runtime.preferences.configure(p.id, { chat: 'hosted', background: 'default', private: 'deeper' });
     assert.equal(await runtime.offRecord({ profile: p, current: 'Private fixture', history: [] }), 'Fixture reply');
     assert.equal(requests.at(-1).path, '/deeper/v1/chat/completions');
+    runtime.preferences.configureJob(p.id, 'daily', 'deeper');
+    await runtime.journal({ profile: p, day: '2026-03-19', evidence: [] });
+    assert.equal(requests.at(-1).path, '/deeper/v1/chat/completions');
+    await runtime.journal({ profile: q, day: '2026-03-19', evidence: [] });
+    assert.equal(requests.at(-1).path, '/fast/v1/chat/completions');
+    assert.throws(() => runtime.preferences.configureJob(p.id, 'dispatch', 'deeper'), /does not use/);
+    runtime.preferences.configureJob(p.id, 'daily', null);
+    await runtime.journal({ profile: p, day: '2026-03-20', evidence: [] });
+    assert.equal(requests.at(-1).path, '/fast/v1/chat/completions');
   } finally { store.close(); await new Promise(resolve => server.close(resolve)); await rm(territory, { recursive: true, force: true }); }
 });

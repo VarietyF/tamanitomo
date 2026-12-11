@@ -213,6 +213,9 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
       if (req.method === 'GET') return json(res, 200, store.profiles());
       if (req.method === 'POST') return json(res, 201, store.addProfile(await body(req)));
     }
+    if (runtime.preferences && section === 'model-settings' && parts.length === 5 && req.method === 'POST') {
+      return json(res, 200, runtime.preferences.configureJob(profile, id, (await body(req)).plan));
+    }
     if (runtime.preferences && section === 'model-settings' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, runtime.preferences.read(profile));
       if (req.method === 'POST') return json(res, 200, runtime.preferences.configure(profile, await body(req)));

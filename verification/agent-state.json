@@ -130,10 +130,11 @@
         "fallback endpoint uses its own credential",
         "loopback-only route cannot use hosted fallback without explicit opt-in",
         "profile-local conversation and background model plan choices with separately scoped credentials",
+        "model plan overrides per background routine preserve independent chat and private routing",
         "stale plan choice fails closed without defaulting to another provider"
       ],
       "remaining": [
-        "OAuth and credential lifecycle, per-job overrides, free bundle, complete route coverage"
+        "OAuth and credential lifecycle, free bundle, complete route coverage"
       ]
     },
     "R09": {

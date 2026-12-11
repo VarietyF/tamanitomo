@@ -96,13 +96,19 @@ try {
   await check('#project-list', 'resolved');
   await button('Show progress').click();
   await check('#project-list', 'Samples selected.');
+  await button('Jobs').click();
+  await text('Model per routine').click();
+  await page.locator('#routine-model select[name=kind]').selectOption('daily');
+  await page.locator('#routine-model select[name=plan]').selectOption('default');
+  await button('Save routine model').click();
+  await text('Routine model saved.').waitFor();
   await button('Chat').click();
   await button('New conversation').click();
   await page.getByLabel('Your message').fill('Hello from the browser.');
   await button('Send').click();
   await check('#messages', 'Browser fixture reply.');
   assert.deepEqual(errors, []);
-  console.log('Chrome passed fresh login, profile, fictional cast, episode, calendar, project lifecycle, and a streamed Pi chat reply.');
+  console.log('Chrome passed fresh login, profile, fictional cast, episode, calendar, project lifecycle, model overrides, and a streamed Pi chat reply.');
 } finally {
   await browser?.close();
   lines.close();

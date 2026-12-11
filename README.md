@@ -56,9 +56,10 @@ to a hosted route.
 Set `TAMANITOMO_MODEL_PLANS` to an object whose values are ordered route arrays.
 The `default` plan can come from that object or the single-route settings above.
 Under **Companion life → Companion models**, choose a plan for conversation and
-a plan for background routines independently for each profile. If a saved plan
-is removed from configuration, select another plan before the affected workload runs.
-
+a plan for background routines independently for each profile.
+Use **Jobs → Model per routine** to override the background plan for individual
+routines, such as a faster model for pulse and a deeper one for weekly reflection.
+If a saved plan is removed, select another plan before the affected workload runs.
 
 For a Telegram connection, set `TAMANITOMO_TELEGRAM_BOT_TOKEN`,
 `TAMANITOMO_TELEGRAM_CHAT_ID`, and `TAMANITOMO_TELEGRAM_PROFILE`. To receive private

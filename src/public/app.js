@@ -298,7 +298,7 @@ async function refreshPanel() {
   const list = el(view === 'journal' ? 'journal-entries' : 'jobs-list');
   list.replaceChildren();
   if (!profile) return;
-  const [rows, health, outreach, quiet, reflections, work, notes, months, outbox, projects] = await Promise.all([
+  const [rows, health, outreach, quiet, reflections, work, notes, months, outbox, projects, models] = await Promise.all([
     api('/profiles/' + selected + '/' + view),
     view === 'jobs' ? api('/profiles/' + selected + '/health') : null,
     view === 'jobs' ? api('/profiles/' + selected + '/outreach') : null,
@@ -309,6 +309,7 @@ async function refreshPanel() {
     view === 'journal' ? api('/profiles/' + selected + '/archive') : null,
     view === 'jobs' ? api('/profiles/' + selected + '/outbox') : null,
     view === 'journal' ? api('/profiles/' + selected + '/projects') : null,
+    view === 'jobs' ? api('/profiles/' + selected + '/model-settings') : null,
   ]);
   if (selected !== profile || view !== panel) return;
   if (view === 'journal') {
@@ -322,6 +323,7 @@ async function refreshPanel() {
       new Option(row.month + ' · ' + row.journal + ' journal, ' + row.activities + ' work', row.month)));
     el('archive-entries').replaceChildren();
   } else {
+    displayRoutineModels(models);
     const form = el('outreach-settings').elements;
     form.enabled.checked = Boolean(outreach.enabled);
     form.cap.value = outreach.cap;
@@ -1196,4 +1198,35 @@ handle('cast-add', 'submit', async e => {
   await api('/profiles/' + selected + '/cast', post({ key: crypto.randomUUID(), name: name.value,
     role: role.value, description: description.value, cadence: Number(cadence.value) }));
   if (selected === profile) { e.target.reset(); await refreshPanel(); }
+});
+
+let routineModels;
+function displayRoutineModels(settings) {
+  routineModels = settings;
+  const { kind } = el('routine-model').elements;
+  const previous = kind.value;
+  const labels = new Map(Array.from(el('job-form').elements.kind.options, option => [option.value, option.text]));
+  kind.replaceChildren(...settings.jobs.map(row => new Option(labels.get(row.kind) ?? row.kind, row.kind)));
+  if (settings.jobs.some(row => row.kind === previous)) kind.value = previous;
+  showRoutineModel();
+}
+function showRoutineModel() {
+  const { kind, plan } = el('routine-model').elements;
+  const selected = routineModels.jobs.find(row => row.kind === kind.value)?.plan;
+  plan.replaceChildren(new Option('Use background model', ''), ...routineModels.plans.map(row =>
+    new Option(row.id + ' · ' + row.model, row.id)));
+  if (selected && !routineModels.plans.some(row => row.id === selected)) {
+    plan.append(new Option(selected + ' · unavailable', selected));
+  }
+  plan.value = selected ?? '';
+}
+handle('routine-model', 'change', async e => { if (e.target.name === 'kind') showRoutineModel(); });
+handle('routine-model', 'submit', async e => {
+  const selected = profile;
+  const { kind, plan } = e.target.elements;
+  await api('/profiles/' + selected + '/model-settings/' + kind.value, post({ plan: plan.value || null }));
+  if (selected === profile) {
+    await refreshPanel();
+    say('Routine model saved.');
+  }
 });
