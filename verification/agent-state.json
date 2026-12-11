@@ -73,7 +73,9 @@
         "first model-backed scheduled daily journal",
         "profile-scoped journal, exact source IDs, and one result per date",
         "scheduled check-in, zero-model vault snapshots, and no-model dispatch continues while inference is active",
-        "health watch reports failed and interrupted jobs and delivery issues by profile"
+        "health watch reports failed and interrupted jobs and delivery issues by profile",
+        "standalone model-backed fictional presence for pulse, wake and wind-down",
+        "opt-in episode-triggered photo timeline and zero-model retention"
       ],
       "remaining": [
         "remaining routines and broader reflection actions",
@@ -130,7 +132,8 @@
       "status": "in_progress",
       "verified": [
         "profile-owned plain Markdown vault with path checks and versioned writes",
-        "scheduled local Git snapshots for Markdown notes"
+        "scheduled local Git snapshots for Markdown notes",
+        "profile-owned wardrobe, fictional presence history, protected state transitions, and recency in chat"
       ],
       "remaining": [
         "vault Git maintenance, search and backlinks, share policy, senses, relationship, viewing and devices"
@@ -142,11 +145,13 @@
         "profile-owned asynchronous generation with idempotent submissions and durable interrupted state",
         "OpenAI image bytes and ComfyUI submission/history/view protocol fixtures",
         "authenticated gallery preview, manual approval and hold gate",
-        "configured speech transcription and playback HTTP fixtures, with transcribed words held for review in the browser"
+        "configured speech transcription and playback HTTP fixtures, with transcribed words held for review in the browser",
+        "timeline skips private and sleeping scenes, deduplicates episode generation, and retains manual photos"
       ],
       "remaining": [
         "live image and speech provider evidence",
-        "timeline source and retention, category and identity workflows, vision review, photo attachment delivery, voice device qualification and other providers"
+        "timeline album controls and broader policy",
+        "category and identity workflows, vision review, photo attachment delivery, voice device qualification and other providers"
       ]
     }
   }

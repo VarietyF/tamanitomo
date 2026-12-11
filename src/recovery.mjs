@@ -70,6 +70,7 @@ export async function restoreBackup(source, destination) {
       if (present.has('jobs')) store.run('UPDATE jobs SET paused=1');
       if (present.has('job_runs')) store.run("UPDATE job_runs SET state='interrupted',ended=?,detail=? WHERE state='running'",
         store.clock(), 'Restored from backup.');
+      if (present.has('timeline_policy')) store.run('UPDATE timeline_policy SET enabled=0');
       if (present.has('photos')) store.run("UPDATE photos SET state='interrupted',finished=? WHERE state='generating'", store.clock());
       if (present.has('off_record')) store.run('UPDATE off_record SET ended=? WHERE ended IS NULL', store.clock());
       if (present.has('outreach_policy')) store.run('UPDATE outreach_policy SET enabled=0');

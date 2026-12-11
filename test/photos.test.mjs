@@ -82,3 +82,31 @@ test('photo preview and review work through authenticated HTTP routes', async ()
     assert.equal((await fetch(photoPath + '/image', { headers: auth })).status, 200);
   } finally { await Promise.all([service.stop(), photos.stop()]); store.close(); }
 });
+
+test('timeline captures an opted-in public episode once and retention preserves manual photos', async () => {
+  const { Presence } = await import('../src/presence.mjs');
+  let now = Date.parse('2026-03-19T13:00:00Z');
+  const store = new Store(':memory:', () => now);
+  try {
+    const profile = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Friendly' }).id;
+    const presence = new Presence(store);
+    const dress = presence.addClothes(profile, { name: 'Dress', coverage: 'full' });
+    presence.record(profile, { key: 'scene', previous: null, phase: 'awake', scope: 'public',
+      outfit: [dress.id], activity: 'Reading', location: 'Park', mood: 'Calm' });
+    let count = 0;
+    const photos = new Photos(store, { providers: new Map([['sample', async () => { count++; return png; }]]) });
+    const run = () => photos.capture({ profile, occurrence: now, presence });
+    assert.equal((await run()).state, 'skipped');
+    photos.configureTimeline(profile, { enabled: true, provider: 'sample', retentionDays: 1, budgetMiB: 16 });
+    assert.equal((await run()).state, 'completed');
+    assert.equal((await run()).state, 'skipped');
+    const manual = photos.generate(profile, { key: 'manual', provider: 'sample', prompt: 'A plant' });
+    await photos.inflight.get(manual.id).task;
+    assert.equal(count, 2);
+    now += 2 * 24 * 3600000;
+    assert.equal(photos.cleanup({ profile, occurrence: now }).state, 'completed');
+    assert.deepEqual(photos.list(profile).map(x => [x.id, x.origin]), [[manual.id, 'manual']]);
+    assert.equal((await run()).state, 'skipped');
+    assert.equal(count, 2);
+  } finally { store.close(); }
+});

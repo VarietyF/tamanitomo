@@ -13,6 +13,7 @@ import { Journal, dailyJournal } from './journal.mjs';
 import { createSpeech } from './speech.mjs';
 import { Photos } from './photos.mjs';
 import { comfyImages, openAIImages } from './image-providers.mjs';
+import { Presence, presenceRoutine } from './presence.mjs';
 import { HealthWatch } from './health.mjs';
 import { OffRecord } from './off-record.mjs';
 import { Checkin } from './checkin.mjs';
@@ -32,8 +33,9 @@ const routes = routesConfig && JSON.parse(routesConfig).map(({ credentialEnv, ..
 }));
 const unlock = lockInstance(directory);
 const store = new Store(join(directory, 'companion.sqlite'));
+const presence = new Presence(store);
 const runtime = await createPiRuntime({
-  directory, store, model, routes, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
+  directory, store, presence, model, routes, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
   provider: process.env.TAMANITOMO_PROVIDER || 'openai',
   baseUrl: process.env.TAMANITOMO_BASE_URL,
   apiKey: process.env.TAMANITOMO_API_KEY,
@@ -83,13 +85,17 @@ const speech = process.env.TAMANITOMO_SPEECH_ENDPOINT && createSpeech({
   voice: process.env.TAMANITOMO_SPEECH_VOICE,
 });
 const handlers = createMaintenance();
+handlers.set('timeline', request => photos.capture({ ...request, presence }));
+handlers.set('timeline_cleanup', request => photos.cleanup(request));
+const presenceJobs = ['pulse', 'wake', 'winddown'];
+for (const kind of presenceJobs) handlers.set(kind, presenceRoutine(presence, kind, request => runtime.presence(request)));
 handlers.set('watch', request => health.run(request));
 handlers.set('vault', vaultSnapshot(vault));
 handlers.set('checkin', request => checkin.run(request));
 handlers.set('daily', dailyJournal(journal, request => runtime.journal(request)));
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
-const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin'] });
-const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, token });
+const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin', 'timeline', ...presenceJobs] });
+const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);

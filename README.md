@@ -74,6 +74,12 @@ with `TAMANITOMO_TRANSCRIPTION_MODEL` or `TAMANITOMO_SPEECH_MODEL` and
 `TAMANITOMO_SPEECH_VOICE`. The chat microphone records on localhost or HTTPS.
 Review the transcription before sending it as a chat message.
 
+**Home** shows the recorded fictional presence and wardrobe. Configure pulse,
+wake, and wind-down in Jobs. Automatic photos require a timeline policy, a
+configured generator, and an enabled Timeline photos job. They use a recent
+public, awake episode. Enable Timeline cleanup to enforce the policy’s age and
+storage limits on automatic photos.
+
 ## Verification
 
 Run `npm test` and `npm run verify:runtime`. The strict `npm run verify:parity`

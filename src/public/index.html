@@ -25,6 +25,7 @@
         <button id="new" type="button">New conversation</button>
         <nav aria-label="Workspace">
           <button type="button" id="show-chat">Chat</button>
+          <button type="button" id="show-home">Home</button>
           <button type="button" id="show-journal">Journal</button>
           <button type="button" id="show-jobs">Jobs</button>
           <button type="button" id="show-vault">Vault</button>
@@ -56,7 +57,7 @@
       <h2>Scheduled jobs</h2>
       <div id="job-health" role="status"></div><div id="jobs-list"></div>
       <form id="job-form">
-        <label>Routine<select name="kind"><option value="daily">Daily reflection</option><option value="rollover">Morning rollover</option><option value="dispatch">Outbox dispatch</option><option value="checkin">Conversation check-in</option><option value="vault">Vault snapshot</option><option value="watch">Health watch</option></select></label>
+        <label>Routine<select name="kind"><option value="daily">Daily reflection</option><option value="rollover">Morning rollover</option><option value="dispatch">Outbox dispatch</option><option value="checkin">Conversation check-in</option><option value="vault">Vault snapshot</option><option value="watch">Health watch</option><option value="pulse">Companion pulse</option><option value="wake">Morning wake</option><option value="winddown">Wind-down</option><option value="timeline">Timeline photos</option><option value="timeline_cleanup">Timeline cleanup</option></select></label>
         <label>Schedule<input name="expression" value="0 4 * * *" required></label>
         <label>Timezone<input name="zone" value="UTC" required></label>
         <label class="inline"><input name="enabled" type="checkbox"> Run automatically</label>
@@ -90,6 +91,19 @@
         <button id="private-send">Send privately</button>
       </form>
     </section>
+    <section id="home-panel" aria-label="Companion life" hidden>
+      <h2>Companion life</h2>
+      <div id="presence-current"></div>
+      <h3>Wardrobe</h3><div id="wardrobe"></div>
+      <form id="wardrobe-item">
+        <label>Garment<input name="name" maxlength="100" required></label>
+        <label>Coverage<select name="coverage">
+          <option value="upper">Upper body</option><option value="lower">Lower body</option>
+          <option value="full">Full outfit</option><option value="accessory">Accessory</option>
+        </select></label>
+        <button>Add garment</button>
+      </form>
+    </section>
     <section id="photos-panel" aria-label="Photos" hidden>
       <h2>Photos</h2>
       <form id="photo-generate">
@@ -97,6 +111,16 @@
         <label>Describe the photo<textarea name="prompt" maxlength="4000" required></textarea></label>
         <button id="generate-photo">Generate photo</button>
       </form>
+      <details>
+        <summary>Timeline policy</summary>
+        <form id="photo-timeline">
+          <label class="inline"><input name="enabled" type="checkbox"> Enable automatic photos</label>
+          <label>Generator<select name="provider"></select></label>
+          <label>Retention days<input name="retentionDays" type="number" min="1" max="365" required></label>
+          <label>Storage budget (MiB)<input name="budgetMiB" type="number" min="16" max="8192" required></label>
+          <button>Save timeline policy</button>
+        </form>
+      </details>
       <button type="button" id="refresh-photos">Refresh gallery</button>
       <div id="photo-gallery"></div>
     </section>

@@ -48,7 +48,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, token, log = console }) {
   const operations = new Map();
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
@@ -178,6 +178,14 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     if (scheduler && section === 'jobs' && id && action === 'runs' && req.method === 'GET') {
       return json(res, 200, scheduler.runs(profile, id));
     }
+    if (presence && parts.length === 4 && section === 'presence') {
+      if (req.method === 'GET') return json(res, 200, { current: presence.current(profile), history: presence.history(profile) });
+      if (req.method === 'POST') return json(res, 201, presence.record(profile, await body(req)));
+    }
+    if (presence && parts.length === 4 && section === 'wardrobe') {
+      if (req.method === 'GET') return json(res, 200, presence.clothes(profile));
+      if (req.method === 'POST') return json(res, 201, presence.addClothes(profile, await body(req)));
+    }
     if (section === 'speech' && parts.length === 4 && req.method === 'GET') {
       store.profile(profile);
       return json(res, 200, { transcribe: Boolean(speech?.transcribe), speak: Boolean(speech?.speak) });
@@ -194,6 +202,10 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
       res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' });
       res.end(bytes);
       return;
+    }
+    if (photos && section === 'photo-timeline' && parts.length === 4) {
+      if (req.method === 'GET') return json(res, 200, photos.timelinePolicy(profile));
+      if (req.method === 'POST') return json(res, 200, photos.configureTimeline(profile, await body(req)));
     }
     if (photos && section === 'photos' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, { providers: [...photos.providers.keys()], photos: photos.list(profile) });

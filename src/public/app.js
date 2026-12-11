@@ -138,7 +138,7 @@ function openPanel(name) {
   clearPhotoUrls();
   if (name !== 'chat') clearAudio();
   panel = name;
-  for (const id of ['chat', 'journal', 'jobs', 'vault', 'memory', 'private', 'photos']) el(id + '-panel').hidden = id !== name;
+  for (const id of ['chat', 'journal', 'jobs', 'vault', 'memory', 'private', 'photos', 'home']) el(id + '-panel').hidden = id !== name;
   return refreshPanel();
 }
 
@@ -146,6 +146,20 @@ async function refreshPanel() {
   const view = panel;
   const selected = profile;
   if (view === 'chat') return;
+  if (view === 'home') {
+    el('presence-current').replaceChildren();
+    el('wardrobe').replaceChildren();
+    if (!selected) return;
+    const prefix = '/profiles/' + selected;
+    const [life, garments] = await Promise.all([api(prefix + '/presence'), api(prefix + '/wardrobe')]);
+    if (selected !== profile || view !== panel) return;
+    for (const scene of life.history.slice(0, 10)) {
+      const description = new Date(scene.at).toLocaleString() + ' · ' + scene.phase + ' · ' + scene.mood;
+      el('presence-current').append(formatArticle(scene.activity, description + '\n' + scene.location ));
+    }
+    for (const garment of garments) el('wardrobe').append(formatArticle(garment.name, garment.coverage));
+    return;
+  }
   if (view === 'photos') {
     await showPhotos(selected);
     return;
@@ -304,7 +318,7 @@ handle('cancel', 'click', async () => {
   if (current?.operation) await api('/profiles/' + current.profile + '/operations/' + current.operation.id + '/cancel', { method: 'POST' });
 });
 
-for (const name of ['chat', 'journal', 'jobs', 'vault', 'memory', 'private', 'photos']) handle('show-' + name, 'click', () => openPanel(name));
+for (const name of ['chat', 'journal', 'jobs', 'vault', 'memory', 'private', 'photos', 'home']) handle('show-' + name, 'click', () => openPanel(name));
 handle('journal-note', 'submit', async e => {
   if (!profile) return;
   const fields = Object.fromEntries(new FormData(e.target));
@@ -413,12 +427,20 @@ async function showPhotos(selected) {
   gallery.replaceChildren();
   if (!selected) return;
   const prefix = '/profiles/' + selected + '/photos';
-  const { providers, photos } = await api(prefix);
+  const [{ providers, photos }, policy] = await Promise.all([
+    api(prefix), api('/profiles/' + selected + '/photo-timeline'),
+  ]);
   if (profile !== selected || panel !== 'photos') return;
   const dropdown = el('photo-generate').elements.provider;
   const previous = dropdown.value;
   dropdown.replaceChildren(...providers.map(name => new Option(name, name)));
   if (providers.includes(previous)) dropdown.value = previous;
+  const timeline = el('photo-timeline').elements;
+  timeline.provider.replaceChildren(new Option('Choose a generator', ''), ...providers.map(name => new Option(name, name)));
+  timeline.provider.value = policy.provider;
+  timeline.enabled.checked = Boolean(policy.enabled);
+  timeline.retentionDays.value = policy.retention_days;
+  timeline.budgetMiB.value = policy.budget_bytes / (1024 * 1024);
   el('generate-photo').disabled = providers.length === 0;
   if (!providers.length) say('No image generator is configured.');
   const rows = photos.map(photo => {
@@ -561,4 +583,22 @@ handle('record-voice', 'click', async () => {
 });
 handle('stop-voice', 'click', async () => {
   if (recording?.recorder.state === 'recording') recording.recorder.stop();
+});
+
+handle('wardrobe-item', 'submit', async e => {
+  const selected = profile;
+  const item = Object.fromEntries(new FormData(e.target));
+  await api('/profiles/' + selected + '/wardrobe', post(item));
+  if (profile !== selected) return;
+  e.target.reset();
+  await refreshPanel();
+});
+handle('photo-timeline', 'submit', async e => {
+  const selected = profile;
+  const { enabled, provider, retentionDays, budgetMiB } = e.target.elements;
+  await api('/profiles/' + selected + '/photo-timeline', post({
+    enabled: enabled.checked, provider: provider.value,
+    retentionDays: retentionDays.valueAsNumber, budgetMiB: budgetMiB.valueAsNumber,
+  }));
+  if (selected === profile) say('Timeline policy saved. Configure the Timeline photos and Timeline cleanup jobs in Jobs.');
 });
