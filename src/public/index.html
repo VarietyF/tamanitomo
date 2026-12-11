@@ -47,6 +47,7 @@
     </section>
     <section id="journal-panel" aria-label="Journal" hidden>
       <h2>Journal</h2><div id="journal-entries"></div>
+      <h3>Reflections and story</h3><div id="reflections"></div>
       <form id="journal-note">
         <label>Date<input type="date" name="day" required></label>
         <label>Note<textarea name="content" maxlength="10000" required></textarea></label>
@@ -56,8 +57,21 @@
     <section id="jobs-panel" aria-label="Scheduled jobs" hidden>
       <h2>Scheduled jobs</h2>
       <div id="job-health" role="status"></div><div id="jobs-list"></div>
+      <details>
+        <summary>Outreach and quiet hours</summary>
+        <form id="outreach-settings">
+          <label class="inline"><input name="enabled" type="checkbox"> Allow proactive outreach</label>
+          <label>Daily message limit (0 for unlimited)<input name="cap" type="number" min="0" max="10000" required></label>
+          <label>Timezone<input name="zone" required></label>
+          <label>Quiet starts<input name="quietStart" type="time" required></label>
+          <label>Quiet ends<input name="quietEnd" type="time" required></label>
+          <label class="inline"><input name="adaptive" type="checkbox"> Learn quiet hours from recent owner activity</label>
+          <button>Save outreach settings</button>
+        </form>
+        <div id="quiet-history"></div>
+      </details>
       <form id="job-form">
-        <label>Routine<select name="kind"><option value="daily">Daily reflection</option><option value="rollover">Morning rollover</option><option value="dispatch">Outbox dispatch</option><option value="checkin">Conversation check-in</option><option value="vault">Vault snapshot</option><option value="watch">Health watch</option><option value="pulse">Companion pulse</option><option value="wake">Morning wake</option><option value="winddown">Wind-down</option><option value="timeline">Timeline photos</option><option value="timeline_cleanup">Timeline cleanup</option></select></label>
+        <label>Routine<select name="kind"><option value="daily">Daily reflection</option><option value="weekly">Weekly reflection</option><option value="monthly">Monthly reflection</option><option value="story">Story chapters</option><option value="rollover">Morning rollover</option><option value="dispatch">Outbox dispatch</option><option value="checkin">Conversation check-in</option><option value="vault">Vault snapshot</option><option value="watch">Health watch</option><option value="quiet">Learn quiet hours</option><option value="sensors">Ambient sensors</option><option value="pulse">Companion pulse</option><option value="wake">Morning wake</option><option value="winddown">Wind-down</option><option value="timeline">Timeline photos</option><option value="timeline_cleanup">Timeline cleanup</option></select></label>
         <label>Schedule<input name="expression" value="0 4 * * *" required></label>
         <label>Timezone<input name="zone" value="UTC" required></label>
         <label class="inline"><input name="enabled" type="checkbox"> Run automatically</label>
@@ -95,6 +109,18 @@
       <h2>Companion life</h2>
       <div id="presence-current"></div>
       <h3>Wardrobe</h3><div id="wardrobe"></div>
+      <details>
+        <summary>Ambient observations</summary>
+        <div id="sensor-readings"></div>
+        <form id="sensor-settings">
+          <label class="inline"><input name="daylight" type="checkbox"> Date, moon and season</label>
+          <label>Latitude (optional, for determining the season)<input name="latitude" type="number" step="any" min="-90" max="90"></label>
+          <label class="inline"><input name="contact" type="checkbox"> Recent owner contact</label>
+          <label class="inline"><input name="weather" type="checkbox"> Weather via wttr.in</label>
+          <label>Weather location<input name="location" maxlength="100"></label>
+          <button>Save sensor settings</button>
+        </form>
+      </details>
       <form id="wardrobe-item">
         <label>Garment<input name="name" maxlength="100" required></label>
         <label>Coverage<select name="coverage">

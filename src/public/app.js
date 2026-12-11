@@ -151,12 +151,24 @@ async function refreshPanel() {
     el('wardrobe').replaceChildren();
     if (!selected) return;
     const prefix = '/profiles/' + selected;
-    const [life, garments] = await Promise.all([api(prefix + '/presence'), api(prefix + '/wardrobe')]);
+    const [life, garments, sensors] = await Promise.all([
+      api(prefix + '/presence'), api(prefix + '/wardrobe'), api(prefix + '/sensors'),
+    ]);
     if (selected !== profile || view !== panel) return;
     for (const scene of life.history.slice(0, 10)) {
       const description = new Date(scene.at).toLocaleString() + ' · ' + scene.phase + ' · ' + scene.mood;
       el('presence-current').append(formatArticle(scene.activity, description + '\n' + scene.location ));
     }
+    const sensorForm = el('sensor-settings').elements;
+    for (const key of ['daylight', 'weather', 'contact']) sensorForm[key].checked = Boolean(sensors.policy[key]);
+    sensorForm.latitude.value = sensors.policy.latitude ?? '';
+    sensorForm.location.value = sensors.policy.location ?? '';
+    el('sensor-readings').replaceChildren(...sensors.readings.map(row => {
+      const summary = Object.entries(row.data ?? {}).filter(([, value]) => value !== null)
+        .map(([key, value]) => key + ': ' + (key === 'lastAt' ? new Date(value).toLocaleString() : value))
+        .join(' · ');
+      return formatArticle(row.name + (row.state === 'unavailable' ? ' · unavailable' : ''), summary);
+    }));
     for (const garment of garments) el('wardrobe').append(formatArticle(garment.name, garment.coverage));
     return;
   }
@@ -214,15 +226,30 @@ async function refreshPanel() {
   const list = el(view === 'journal' ? 'journal-entries' : 'jobs-list');
   list.replaceChildren();
   if (!profile) return;
-  const [rows, health] = await Promise.all([
+  const [rows, health, outreach, quiet, reflections] = await Promise.all([
     api('/profiles/' + selected + '/' + view),
     view === 'jobs' ? api('/profiles/' + selected + '/health') : null,
+    view === 'jobs' ? api('/profiles/' + selected + '/outreach') : null,
+    view === 'jobs' ? api('/profiles/' + selected + '/outreach/quiet-history') : null,
+    view === 'journal' ? api('/profiles/' + selected + '/reflections') : null,
   ]);
   if (selected !== profile || view !== panel) return;
   if (view === 'journal') {
     el('journal-note').elements.day.value ||= new Date().toISOString().slice(0, 10);
     list.replaceChildren(...rows.map(entry => formatArticle(entry.day, entry.content)));
+    el('reflections').replaceChildren(...reflections.map(entry => formatArticle(entry.kind + ' · ' + entry.start_day, entry.content)));
   } else {
+    const form = el('outreach-settings').elements;
+    form.enabled.checked = Boolean(outreach.enabled);
+    form.cap.value = outreach.cap;
+    form.zone.value = outreach.zone;
+    form.quietStart.value = clockTime(outreach.quiet_start);
+    form.quietEnd.value = clockTime(outreach.quiet_end);
+    form.adaptive.checked = Boolean(outreach.adaptive);
+    el('quiet-history').replaceChildren(...quiet.map(row => formatArticle(
+      new Date(row.occurrence).toLocaleDateString(),
+      clockTime(row.old_start) + '–' + clockTime(row.old_end) + ' → ' + clockTime(row.new_start) + '–' + clockTime(row.new_end),
+    )));
     const descriptions = {
       job: item => item.job + ': ' + item.state,
       delivery: item => item.count + ' unconfirmed or failed deliveries',
@@ -601,4 +628,27 @@ handle('photo-timeline', 'submit', async e => {
     retentionDays: retentionDays.valueAsNumber, budgetMiB: budgetMiB.valueAsNumber,
   }));
   if (selected === profile) say('Timeline policy saved. Configure the Timeline photos and Timeline cleanup jobs in Jobs.');
+});
+
+function clockTime(minutes) {
+  return [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, '0')).join(':');
+}
+handle('outreach-settings', 'submit', async e => {
+  const selected = profile;
+  const { enabled, cap, zone, quietStart, quietEnd, adaptive } = e.target.elements;
+  await api('/profiles/' + selected + '/outreach', post({
+    enabled: enabled.checked, cap: cap.valueAsNumber, zone: zone.value,
+    quietStart: quietStart.value, quietEnd: quietEnd.value, adaptive: adaptive.checked,
+  }));
+  if (selected === profile) say('Outreach settings saved.');
+});
+
+handle('sensor-settings', 'submit', async e => {
+  const selected = profile;
+  const { daylight, contact, weather, location, latitude } = e.target.elements;
+  await api('/profiles/' + selected + '/sensors', post({
+    daylight: daylight.checked, contact: contact.checked, weather: weather.checked,
+    location: location.value, latitude: latitude.value === '' ? null : latitude.valueAsNumber,
+  }));
+  if (selected === profile) await refreshPanel();
 });

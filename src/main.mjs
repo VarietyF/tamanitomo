@@ -7,8 +7,11 @@ import { createVault } from './vault.mjs';
 import { Store } from './store.mjs';
 import { createPiRuntime } from './pi-runtime.mjs';
 import { Scheduler } from './scheduler.mjs';
+import { Sensors } from './sensors.mjs';
+import { AdaptiveQuietHours } from './quiet-hours.mjs';
 import { Outbox } from './outbox.mjs';
 import { telegramDelivery, telegramIngress } from './telegram.mjs';
+import { Reflections } from './reflections.mjs';
 import { Journal, dailyJournal } from './journal.mjs';
 import { createSpeech } from './speech.mjs';
 import { Photos } from './photos.mjs';
@@ -34,8 +37,10 @@ const routes = routesConfig && JSON.parse(routesConfig).map(({ credentialEnv, ..
 const unlock = lockInstance(directory);
 const store = new Store(join(directory, 'companion.sqlite'));
 const presence = new Presence(store);
+const offRecord = new OffRecord(store, request => runtime.offRecord(request));
+const sensors = new Sensors(store, { offRecord });
 const runtime = await createPiRuntime({
-  directory, store, presence, model, routes, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
+  directory, store, presence, sensors, model, routes, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
   provider: process.env.TAMANITOMO_PROVIDER || 'openai',
   baseUrl: process.env.TAMANITOMO_BASE_URL,
   apiKey: process.env.TAMANITOMO_API_KEY,
@@ -58,9 +63,10 @@ if (process.env.TAMANITOMO_TELEGRAM_BOT_TOKEN) {
     }) };
   }
 }
-const offRecord = new OffRecord(store, request => runtime.offRecord(request));
 const outbox = new Outbox(store, { transports, offRecord });
+const quietHours = new AdaptiveQuietHours(store, outbox);
 const journal = new Journal(store);
+const reflections = new Reflections(store, request => runtime.reflect(request));
 const vault = createVault(directory, store);
 const checkin = new Checkin(store, request => runtime.checkin(request));
 const health = new HealthWatch(store, { directory });
@@ -85,6 +91,10 @@ const speech = process.env.TAMANITOMO_SPEECH_ENDPOINT && createSpeech({
   voice: process.env.TAMANITOMO_SPEECH_VOICE,
 });
 const handlers = createMaintenance();
+handlers.set('sensors', request => sensors.run(request));
+const reflectionJobs = ['weekly', 'monthly', 'story'];
+for (const kind of reflectionJobs) handlers.set(kind, request => reflections.run(kind, request));
+handlers.set('quiet', request => quietHours.run(request));
 handlers.set('timeline', request => photos.capture({ ...request, presence }));
 handlers.set('timeline_cleanup', request => photos.cleanup(request));
 const presenceJobs = ['pulse', 'wake', 'winddown'];
@@ -94,8 +104,8 @@ handlers.set('vault', vaultSnapshot(vault));
 handlers.set('checkin', request => checkin.run(request));
 handlers.set('daily', dailyJournal(journal, request => runtime.journal(request)));
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
-const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin', 'timeline', ...presenceJobs] });
-const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, token });
+const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin', 'timeline', ...presenceJobs, ...reflectionJobs] });
+const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);

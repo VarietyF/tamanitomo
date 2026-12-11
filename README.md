@@ -80,6 +80,12 @@ configured generator, and an enabled Timeline photos job. They use a recent
 public, awake episode. Enable Timeline cleanup to enforce the policy’s age and
 storage limits on automatic photos.
 
+Schedule weekly and monthly reflections or story chapters in Jobs. Journal
+shows their dated entries. Chapters use closed months and carry sparse material
+forward. **Learn quiet hours** uses a profile’s recent owner activity to adjust
+the quiet window when enabled. **Ambient sensors** record local date, moon,
+season and contact, plus external weather only if opted in with a location.
+
 ## Verification
 
 Run `npm test` and `npm run verify:runtime`. The strict `npm run verify:parity`

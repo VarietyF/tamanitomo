@@ -48,7 +48,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, token, log = console }) {
   const operations = new Map();
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
@@ -153,12 +153,22 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     if (vault && section === 'vault' && parts.length === 4 && req.method === 'PUT') {
       return json(res, 200, await vault.write(profile, url.searchParams.get('path'), await body(req, 7 * 1024 * 1024)));
     }
+    if (reflections && section === 'reflections' && parts.length === 4 && req.method === 'GET') {
+      return json(res, 200, reflections.list(profile, url.searchParams.get('kind')));
+    }
     if (journal && section === 'journal' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, journal.list(profile, url.searchParams.get('day')));
       if (req.method === 'POST') return json(res, 201, journal.note(profile, await body(req)));
     }
     if (journal && section === 'journal' && parts.length === 5 && req.method === 'GET') {
       return json(res, 200, journal.entry(profile, id));
+    }
+    if (sensors && section === 'sensors' && parts.length === 4) {
+      if (req.method === 'GET') return json(res, 200, { policy: sensors.policy(profile), readings: sensors.current(profile) });
+      if (req.method === 'POST') return json(res, 200, sensors.configure(profile, await body(req)));
+    }
+    if (quietHours && section === 'outreach' && id === 'quiet-history' && parts.length === 5 && req.method === 'GET') {
+      return json(res, 200, quietHours.history(profile));
     }
     if (outbox && section === 'outreach' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, outbox.policy(profile));

@@ -4,7 +4,7 @@ import { Rejected, text } from './store.mjs';
 const hour = 3600000;
 const recentWindow = 45 * 60 * 1000;
 
-function localClock(timestamp, zone) {
+export function localClock(timestamp, zone) {
   const values = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
     timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -45,11 +45,14 @@ export class Outbox {
       CREATE INDEX IF NOT EXISTS outbox_due ON outbox(profile,state,available,created);
       CREATE UNIQUE INDEX IF NOT EXISTS active_send ON outbox(profile) WHERE state='sending';
     `);
+    if (!store.all('PRAGMA table_info(outreach_policy)').some(row => row.name === 'adaptive')) {
+      store.db.exec('ALTER TABLE outreach_policy ADD COLUMN adaptive INTEGER NOT NULL DEFAULT 0 CHECK(adaptive IN (0,1));');
+    }
   }
   policy(profile) {
     this.store.profile(profile);
-    return this.store.one('SELECT profile,enabled,cap,zone,quiet_start,quiet_end FROM outreach_policy WHERE profile=?', profile)
-      ?? { profile, enabled: 0, cap: 3, zone: 'UTC', quiet_start: 23 * 60, quiet_end: 8 * 60 };
+    return this.store.one('SELECT profile,enabled,cap,zone,quiet_start,quiet_end,adaptive FROM outreach_policy WHERE profile=?', profile)
+      ?? { profile, enabled: 0, cap: 3, zone: 'UTC', quiet_start: 23 * 60, quiet_end: 8 * 60, adaptive: 0 };
   }
   configure(profile, settings) {
     this.store.profile(profile);
@@ -57,12 +60,16 @@ export class Outbox {
     if (typeof enabled !== 'boolean' || !Number.isSafeInteger(cap) || cap < 0 || cap > 10000 || typeof zone !== 'string') {
       throw new Rejected(400, 'Specify an outreach switch, a nonnegative daily cap, and a timezone.');
     }
+    if (settings.adaptive !== undefined && typeof settings.adaptive !== 'boolean') {
+      throw new Rejected(400, 'Adaptive quiet hours must be on or off.');
+    }
+    const adaptive = settings.adaptive ?? Boolean(this.policy(profile).adaptive);
     try { localClock(this.clock(), zone); }
     catch { throw new Rejected(400, 'Invalid timezone.'); }
-    this.store.run(`INSERT INTO outreach_policy VALUES (?,?,?,?,?,?) ON CONFLICT(profile)
+    this.store.run(`INSERT INTO outreach_policy(profile,enabled,cap,zone,quiet_start,quiet_end,adaptive) VALUES (?,?,?,?,?,?,?) ON CONFLICT(profile)
       DO UPDATE SET enabled=excluded.enabled,cap=excluded.cap,zone=excluded.zone,
-      quiet_start=excluded.quiet_start,quiet_end=excluded.quiet_end`,
-    profile, Number(enabled), cap, zone, minute(quietStart), minute(quietEnd));
+      quiet_start=excluded.quiet_start,quiet_end=excluded.quiet_end,adaptive=excluded.adaptive`,
+    profile, Number(enabled), cap, zone, minute(quietStart), minute(quietEnd), Number(adaptive));
     return this.policy(profile);
   }
   queue(profile, input) {

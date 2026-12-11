@@ -75,11 +75,16 @@
         "scheduled check-in, zero-model vault snapshots, and no-model dispatch continues while inference is active",
         "health watch reports failed and interrupted jobs and delivery issues by profile",
         "standalone model-backed fictional presence for pulse, wake and wind-down",
-        "opt-in episode-triggered photo timeline and zero-model retention"
+        "opt-in episode-triggered photo timeline and zero-model retention",
+        "weekly and monthly reflection records with bounded cited inputs",
+        "closed-month story chapters defer sparse months and aggregate later",
+        "weekly opt-in adaptive quiet policy using distinct owner nights",
+        "no-model contact, daylight and optional weather poll"
       ],
       "remaining": [
-        "remaining routines and broader reflection actions",
-        "settings, fixture-based baseline clock comparison and lifecycle tests"
+        "original weekly/monthly consolidation and story archive behaviors",
+        "autonomy, independent work, hygiene and relationship meter jobs",
+        "quiet-hours schedule resync, full sensor set and manifest lifecycle comparison"
       ]
     },
     "R06": {
@@ -133,7 +138,8 @@
       "verified": [
         "profile-owned plain Markdown vault with path checks and versioned writes",
         "scheduled local Git snapshots for Markdown notes",
-        "profile-owned wardrobe, fictional presence history, protected state transitions, and recency in chat"
+        "profile-owned wardrobe, fictional presence history, protected state transitions, and recency in chat",
+        "profile-owned ambient settings and recent observations in chat"
       ],
       "remaining": [
         "vault Git maintenance, search and backlinks, share policy, senses, relationship, viewing and devices"
