@@ -74,11 +74,11 @@ its proposals only enter recall after acceptance in Memory. **Vault snapshot**
 saves a local Git commit when Markdown notes change. Git must be installed for
 that routine.
 
-**Private chat** keeps message text out of the database, vault, and memory.
-The app retains only activity counts and timestamps, and pauses proactive sends
-during an active private conversation. The selected model provider still receives
-the private prompt. The **Health watch** routine reports job failures, uncertain
-deliveries, and low disk space in Jobs.
+**Private chat** requires a loopback-only model plan. It retains activity counts
+and timestamps and pauses proactive sends during an active private conversation.
+You can explicitly keep one line per exchange in the private panel. The rest of
+the exchange stays out of persistent history and model recall. **Health watch**
+reports job failures, uncertain deliveries, and low disk space in Jobs.
 
 In **Photos**, configured generators create images asynchronously. Use
 `TAMANITOMO_IMAGE_ENDPOINT` (the provider API base URL), `TAMANITOMO_IMAGE_MODEL`,

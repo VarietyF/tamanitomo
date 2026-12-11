@@ -334,6 +334,13 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
       if (req.method === 'GET') { store.profile(profile); return json(res, 200, offRecord.active(profile)); }
       if (req.method === 'POST') return json(res, 201, offRecord.start(profile));
     }
+    if (offRecord && section === 'private' && id === 'kept' && parts.length === 5 && req.method === 'GET') {
+      return json(res, 200, offRecord.kept(profile));
+    }
+    if (offRecord && section === 'private' && id && action === 'keep') {
+      if (req.method === 'POST') return json(res, 201, offRecord.keep(profile, id, await body(req)));
+      if (req.method === 'DELETE') return json(res, 200, offRecord.forget(profile, id));
+    }
     if (offRecord && section === 'private' && id && action === 'turns' && req.method === 'POST') {
       return json(res, 200, await offRecord.turn(profile, id, await body(req, 256 * 1024)));
     }

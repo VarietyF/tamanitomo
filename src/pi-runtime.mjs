@@ -123,7 +123,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
     offRecord({ profile, current, history }) {
       return completeBackground(profile, 'This is a private conversation. Reply directly to the current owner message. ' +
         'The supplied history belongs to this private exchange. Do not claim to save or recall it elsewhere.',
-      { history, current }, { workload: 'chat' });
+      { history, current }, { workload: 'private' });
     },
     async run({ id, signal, emit }) {
       signal.throwIfAborted();

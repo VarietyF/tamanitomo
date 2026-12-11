@@ -48,7 +48,8 @@ const unlock = lockInstance(directory);
 const store = new Store(join(directory, 'companion.sqlite'));
 const vault = createVault(directory, store);
 const presence = new Presence(store);
-const offRecord = new OffRecord(store, request => runtime.offRecord(request));
+const offRecord = new OffRecord(store, request => runtime.offRecord(request),
+  { available: profile => Boolean(runtime.preferences.privatePlan(profile)) });
 const sensors = new Sensors(store, { offRecord });
 const relationship = new Relationship(store, offRecord);
 const loops = new OpenLoops(store, { zoneOf: profile => outbox.policy(profile).zone });

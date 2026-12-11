@@ -144,6 +144,14 @@
       <button type="button" id="private-start">Start private chat</button>
       <button type="button" id="private-end" hidden>End private chat</button>
       <div id="private-messages" role="log" aria-live="polite"></div>
+      <form id="private-keep" hidden>
+        <label>Keep one line<select name="line" required></select></label>
+        <button>Keep selected line</button>
+      </form>
+      <details>
+        <summary>Kept lines</summary>
+        <div id="private-kept"></div>
+      </details>
       <form id="private-chat" hidden>
         <label>Private message<textarea name="text" maxlength="6000" required></textarea></label>
         <button id="private-send">Send privately</button>
@@ -157,6 +165,7 @@
         <form id="model-settings">
           <label>Conversation<select name="chat" required></select></label>
           <label>Background routines<select name="background" required></select></label>
+          <label>Private chat<select name="private"></select></label>
           <button>Save model choices</button>
         </form>
       </details>

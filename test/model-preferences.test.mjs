@@ -29,12 +29,13 @@ test('named plans route each profile and workload independently, with unavailabl
     const q = store.addProfile({ name: 'Oak', owner: 'Sam', persona: 'Reader' });
     const runtime = await createPiRuntime({ directory: territory, store, routePlans: {
       default: [{ baseUrl: root + '/fast/v1', model: 'quick', apiKey: 'fixture-fast' }],
+      hosted: [{ baseUrl: 'https://never-send.example/v1', model: 'outside', apiKey: 'fixture-outside' }],
       deeper: [
         { baseUrl: root + '/deeper/v1', model: 'thorough', apiKey: 'fixture-thorough' },
         { baseUrl: 'https://never-send.example/v1', model: 'blocked', apiKey: 'fixture-blocked' },
       ],
     } });
-    assert.deepEqual(runtime.preferences.read(p.id).selected, { chat: 'default', background: 'default' });
+    assert.deepEqual(runtime.preferences.read(p.id).selected, { chat: 'default', background: 'default', private: null });
     runtime.preferences.configure(p.id, { chat: 'default', background: 'deeper' });
     runtime.preferences.configure(q.id, { chat: 'deeper', background: 'default' });
     assert.equal(runtime.preferences.read(p.id).plans.find(row => row.id === 'deeper').fallbacks, 0);
@@ -54,5 +55,12 @@ test('named plans route each profile and workload independently, with unavailabl
     store.run('UPDATE model_preferences SET background=? WHERE profile=?', 'removed', p.id);
     await assert.rejects(runtime.journal({ profile: p, day: '2026-03-20', evidence: [] }), /plan is unavailable/);
     assert.equal(requests.length, 4);
+    runtime.preferences.configure(p.id, { chat: 'hosted', background: 'default' });
+    assert.equal(runtime.preferences.read(p.id).privateAvailable, false);
+    await assert.rejects(runtime.offRecord({ profile: p, current: 'Private fixture', history: [] }), /loopback-only/);
+    assert.throws(() => runtime.preferences.configure(p.id, { chat: 'hosted', background: 'default', private: 'hosted' }), /loopback-only/);
+    runtime.preferences.configure(p.id, { chat: 'hosted', background: 'default', private: 'deeper' });
+    assert.equal(await runtime.offRecord({ profile: p, current: 'Private fixture', history: [] }), 'Fixture reply');
+    assert.equal(requests.at(-1).path, '/deeper/v1/chat/completions');
   } finally { store.close(); await new Promise(resolve => server.close(resolve)); await rm(territory, { recursive: true, force: true }); }
 });

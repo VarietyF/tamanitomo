@@ -7,6 +7,7 @@ let revision = 0;
 let panel = 'chat';
 let privateSession = null;
 let privateHistory = [];
+let privateCandidates = [];
 const photoUrls = new Set();
 let speech = {};
 let recording;
@@ -69,6 +70,8 @@ async function openProfile() {
   privateHistory = [];
   el('private-chat').reset();
   el('private-messages').replaceChildren();
+  el('private-kept').replaceChildren();
+  showPrivateCandidates([]);
   resetVault();
   conversation = '';
   ++revision;
@@ -195,6 +198,14 @@ async function refreshPanel() {
       }
       field.value = models.selected[workload];
     }
+    const privateChoice = modelSettings.private;
+    const localPlans = models.plans.filter(plan => plan.loopbackOnly);
+    privateChoice.replaceChildren(new Option('Use conversation model when local', ''), ...localPlans.map(plan =>
+      new Option(plan.id + ' · ' + plan.model, plan.id)));
+    if (models.selected.private && !localPlans.some(plan => plan.id === models.selected.private)) {
+      privateChoice.append(new Option(models.selected.private + ' · unavailable', models.selected.private));
+    }
+    privateChoice.value = models.selected.private ?? '';
     for (const garment of garments) el('wardrobe').append(formatArticle(garment.name, garment.coverage));
     return;
   }
@@ -203,8 +214,10 @@ async function refreshPanel() {
     return;
   }
   if (view === 'private') {
-    const row = selected ? await api('/profiles/' + selected + '/private') : null;
-    if (selected === profile && view === panel) displayPrivate(row);
+    if (!selected) return;
+    const prefix = '/profiles/' + selected + '/private';
+    const [row, saved] = await Promise.all([api(prefix), api(prefix + '/kept')]);
+    if (selected === profile && view === panel) { displayPrivate(row); displayKeptLines(selected, saved); }
     return;
   }
   if (view === 'memory') {
@@ -478,6 +491,7 @@ function displayPrivate(row) {
   if (privateSession?.id !== row?.id) {
     privateHistory = [];
     el('private-messages').replaceChildren();
+    showPrivateCandidates([]);
   }
   privateSession = row;
   el('private-start').hidden = Boolean(row) || !profile;
@@ -507,9 +521,10 @@ handle('private-chat', 'submit', async e => {
   el('private-send').disabled = true;
   el('private-end').disabled = true;
   try {
-    const { reply } = await api('/profiles/' + selected + '/private/' + active + '/turns',
+    const { reply, keepable } = await api('/profiles/' + selected + '/private/' + active + '/turns',
       post({ text: input, history: privateHistory.slice(-8) }));
     if (selected !== profile || privateSession?.id !== active) return;
+    showPrivateCandidates(keepable);
     privateHistory.push({ speaker: 'owner', content: input }, { speaker: 'companion', content: reply });
     privateHistory = privateHistory.slice(-10);
     e.target.reset();
@@ -834,8 +849,10 @@ handle('archive-month', 'change', async e => {
 
 handle('model-settings', 'submit', async e => {
   const selected = profile;
-  const { chat, background } = e.target.elements;
-  await api('/profiles/' + selected + '/model-settings', post({ chat: chat.value, background: background.value }));
+  const { chat, background, private: privateChoice } = e.target.elements;
+  await api('/profiles/' + selected + '/model-settings', post({
+    chat: chat.value, background: background.value, private: privateChoice.value || null,
+  }));
   if (selected === profile) say('Model choices saved.');
 });
 
@@ -888,4 +905,37 @@ handle('vault-related', 'click', async () => {
     ...result.unlinked.map(row => vaultResult(row.path, 'Mention · ' + row.excerpt)),
   );
   say(result.limited ? 'Backlink results are limited.' : result.linked.length + result.ambiguous.length + result.unlinked.length ? '' : 'No referenced notes.');
+});
+
+function showPrivateCandidates(rows) {
+  privateCandidates = rows;
+  const form = el('private-keep');
+  form.hidden = !rows.length;
+  form.elements.line.replaceChildren(new Option('Choose a line', ''), ...rows.map((entry, index) =>
+    new Option((entry.speaker === 'owner' ? 'You: ' : 'Companion: ') + entry.line, String(index))));
+}
+function displayKeptLines(selected, rows) {
+  el('private-kept').replaceChildren(...rows.map(entry => {
+    const row = formatArticle(new Date(entry.kept).toLocaleString(), entry.line);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Remove kept line';
+    remove.addEventListener('click', () => void (async () => {
+      await api('/profiles/' + selected + '/private/' + entry.stretch + '/keep', { method: 'DELETE' });
+      if (profile === selected) await refreshPanel();
+    })().catch(error => say(error.message)));
+    row.append(remove);
+    return row;
+  }));
+}
+handle('private-keep', 'submit', async e => {
+  const selected = profile;
+  const id = privateSession?.id;
+  const line = privateCandidates[e.target.elements.line.value];
+  if (!id || !line) return;
+  await api('/profiles/' + selected + '/private/' + id + '/keep', post(line));
+  if (selected === profile && privateSession?.id === id) {
+    showPrivateCandidates([]);
+    await refreshPanel();
+  }
 });

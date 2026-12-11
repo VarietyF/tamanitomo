@@ -1,12 +1,14 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Rejected, text } from './store.mjs';
 
 const activeMs = 2 * 60 * 60 * 1000;
 
 export class OffRecord {
-  constructor(store, generate) {
+  constructor(store, generate, { available = () => true } = {}) {
     this.store = store;
     this.generate = generate;
+    this.available = available;
+    this.tokenKey = randomBytes(32);
     this.busy = new Set();
     store.db.exec(`
       CREATE TABLE IF NOT EXISTS off_record (
@@ -16,6 +18,10 @@ export class OffRecord {
         owner_count INTEGER NOT NULL DEFAULT 0, companion_count INTEGER NOT NULL DEFAULT 0
       ) STRICT;
       CREATE UNIQUE INDEX IF NOT EXISTS off_record_open ON off_record(profile) WHERE ended IS NULL;
+      CREATE TABLE IF NOT EXISTS off_record_kept (
+        stretch TEXT PRIMARY KEY REFERENCES off_record(id), speaker TEXT NOT NULL CHECK(speaker IN ('owner','companion')),
+        line TEXT NOT NULL, kept INTEGER NOT NULL
+      ) STRICT;
     `);
   }
   active(profile, now = this.store.clock()) {
@@ -28,6 +34,7 @@ export class OffRecord {
   }
   start(profile) {
     this.store.profile(profile);
+    if (!this.available(profile)) throw new Rejected(503, 'Private chat requires a loopback-only model plan.');
     return this.store.transaction(() => {
       const now = this.store.clock();
       const active = this.active(profile, now);
@@ -50,6 +57,7 @@ export class OffRecord {
     const now = this.store.clock();
     if (this.active(profile, now)?.id !== id) throw new Rejected(404, 'Private conversation is closed or unavailable.');
     if (this.busy.has(id)) throw new Rejected(409, 'A private reply is already running.');
+    if (!this.available(profile)) throw new Rejected(503, 'Private chat requires a loopback-only model plan.');
     const current = text(input.text, 'Private message', 6000);
     const history = sanitize(input.history ?? []);
     this.busy.add(id);
@@ -58,8 +66,48 @@ export class OffRecord {
       const reply = text(await this.generate({ profile: scoped, current, history }), 'Private reply', 12000);
       this.store.run('UPDATE off_record SET last_companion=?,companion_count=companion_count+1 WHERE id=?',
         this.store.clock(), id);
-      return { reply };
+      const keepable = this.store.one('SELECT 1 FROM off_record_kept WHERE stretch=?', id) ? [] :
+        [...this.candidates(profile, id, 'owner', current), ...this.candidates(profile, id, 'companion', reply)];
+      return { reply, keepable };
     } finally { this.busy.delete(id); }
+  }
+  token(profile, id, speaker, line) {
+    return createHmac('sha256', this.tokenKey).update(JSON.stringify([profile, id, speaker, line])).digest();
+  }
+  candidates(profile, id, speaker, value) {
+    const lines = [...new Set(value.split(/\r?\n|\r|\u2028|\u2029/u).map(line => line.trim()))]
+      .filter(line => line.length > 0 && line.length <= 320).slice(0, 8);
+    return lines.map(line => ({ speaker, line, token: this.token(profile, id, speaker, line).toString('hex') }));
+  }
+  keep(profile, id, input) {
+    if (this.active(profile)?.id !== id) throw new Rejected(404, 'Private conversation is closed or unavailable.');
+    const { speaker, token } = input;
+    const line = text(input.line, 'Private line', 320);
+    if (!['owner', 'companion'].includes(speaker) || typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token) ||
+        !timingSafeEqual(this.token(profile, id, speaker, line), Buffer.from(token, 'hex'))) {
+      throw new Rejected(400, 'Choose a line from this private exchange.');
+    }
+    return this.store.transaction(() => {
+      const saved = this.store.one('SELECT * FROM off_record_kept WHERE stretch=?', id);
+      if (saved) {
+        if (saved.speaker !== speaker || saved.line !== line) throw new Rejected(409, 'One line is already kept from this exchange.');
+        return saved;
+      }
+      this.store.run('INSERT INTO off_record_kept VALUES (?,?,?,?)', id, speaker, line, this.store.clock());
+      return this.store.one('SELECT * FROM off_record_kept WHERE stretch=?', id);
+    });
+  }
+  kept(profile) {
+    this.store.profile(profile);
+    return this.store.all(`SELECT k.stretch,k.speaker,k.line,k.kept FROM off_record_kept k JOIN off_record o
+      ON o.id=k.stretch WHERE o.profile=? ORDER BY k.kept DESC LIMIT 50`, profile);
+  }
+  forget(profile, id) {
+    if (!this.store.one('SELECT 1 FROM off_record WHERE id=? AND profile=?', id, profile)) {
+      throw new Rejected(404, 'Private conversation not found.');
+    }
+    this.store.run('DELETE FROM off_record_kept WHERE stretch=?', id);
+    return { ok: true };
   }
 }
 

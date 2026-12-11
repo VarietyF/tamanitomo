@@ -39,3 +39,36 @@ test('private conversation records counts but no words, holds outreach, and stay
     assert.doesNotMatch((await readFile(path)).toString(), /unique private (?:owner|companion) words/);
   } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
 });
+
+test('private chat keeps at most one authenticated line and never uses an unavailable model', async () => {
+  let available = false;
+  const store = new Store(':memory:');
+  try {
+    const profile = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Gardener' }).id;
+    const other = store.addProfile({ name: 'Oak', owner: 'Sam', persona: 'Reader' }).id;
+    let calls = 0;
+    const offRecord = new OffRecord(store, async () => { calls++; return 'My single selected line.\nAnother private line.'; },
+      { available: () => available });
+    assert.throws(() => offRecord.start(profile), /loopback-only/);
+    assert.equal(offRecord.active(profile), null);
+    available = true;
+    const stretch = offRecord.start(profile);
+    available = false;
+    await assert.rejects(offRecord.turn(profile, stretch.id, { text: 'Not transmitted' }), /loopback-only/);
+    assert.equal(calls, 0);
+    available = true;
+    const result = await offRecord.turn(profile, stretch.id, { text: 'A different private line.' });
+    const picked = result.keepable.find(row => row.line === 'My single selected line.');
+    assert.throws(() => offRecord.keep(profile, stretch.id, { ...picked, line: 'Forged' }), /Choose a line/);
+    assert.throws(() => offRecord.keep(other, stretch.id, picked), /unavailable/);
+    assert.equal(offRecord.keep(profile, stretch.id, picked).line, picked.line);
+    assert.equal(offRecord.keep(profile, stretch.id, picked).line, picked.line);
+    assert.throws(() => offRecord.keep(profile, stretch.id, result.keepable[0]), /already kept/);
+    assert.deepEqual(offRecord.kept(other), []);
+    offRecord.end(profile, stretch.id);
+    assert.deepEqual(offRecord.kept(profile).map(row => row.line), [picked.line]);
+    assert.deepEqual(store.conversations(profile), []);
+    offRecord.forget(profile, stretch.id);
+    assert.deepEqual(offRecord.kept(profile), []);
+  } finally { store.close(); }
+});
