@@ -9,6 +9,7 @@ let privateSession = null;
 let privateHistory = [];
 let privateCandidates = [];
 const photoUrls = new Set();
+const chatImageUrls = new Set();
 const albumUrls = new Set();
 let speech = {};
 let recording;
@@ -29,7 +30,7 @@ async function api(path, init = {}) {
 }
 
 function say(text) { el('status').textContent = text; }
-function render(speaker, content) {
+function render(speaker, content, attachments = []) {
   const article = document.createElement('article');
   article.dataset.speaker = speaker;
   const name = document.createElement('strong');
@@ -37,6 +38,26 @@ function render(speaker, content) {
   const body = document.createElement('p');
   body.textContent = content;
   article.append(name, body);
+  for (const attachment of attachments) {
+    const view = document.createElement('button');
+    view.type = 'button';
+    view.textContent = 'View attached image ' + attachment.name;
+    const owner = profile;
+    view.addEventListener('click', () => void (async () => {
+      view.disabled = true;
+      const response = await api('/profiles/' + owner + '/attachments/' + attachment.id, { raw: true });
+      const blob = await response.blob();
+      if (profile !== owner || !article.isConnected) return;
+      const url = URL.createObjectURL(blob);
+      chatImageUrls.add(url);
+      const image = document.createElement('img');
+      image.src = url;
+      image.alt = attachment.name;
+      view.replaceWith(image);
+    })().catch(error => { view.disabled = false; say(error.message); }));
+    article.append(view);
+  }
+
   if (speaker === 'companion' && speech.speak && content) {
     const play = document.createElement('button');
     play.type = 'button';
@@ -63,9 +84,22 @@ async function profiles(prefer) {
   await openProfile();
 }
 
+function showImageInput(enabled) {
+  el('chat-images').hidden = !enabled;
+  const input = el('chat').elements.files;
+  input.disabled = !enabled;
+  if (!enabled) input.value = '';
+}
+function clearChatImages() {
+  for (const url of chatImageUrls) URL.revokeObjectURL(url);
+  chatImageUrls.clear();
+}
+
 async function openProfile() {
   clearPhotoUrls();
   clearAudio();
+  clearChatImages();
+  showImageInput(false);
   speech = {};
   profile = el('profiles').value;
   privateSession = null;
@@ -86,9 +120,12 @@ async function openProfile() {
   el('new').disabled = !profile;
   if (!profile) { options('conversations', [], 'place'); return; }
   const id = profile;
-  const [rows, features] = await Promise.all([api(path() + '/conversations'), api(path() + '/speech')]);
+  const [rows, features, imageCapability] = await Promise.all([
+    api(path() + '/conversations'), api(path() + '/speech'), api(path() + '/attachments'),
+  ]);
   if (profile !== id) return;
   speech = features;
+  showImageInput(imageCapability.images);
   options('conversations', rows, 'place');
   await openConversation();
   await refreshPanel();
@@ -96,6 +133,7 @@ async function openProfile() {
 
 async function openConversation() {
   clearAudio();
+  clearChatImages();
   const view = ++revision;
   conversation = el('conversations').value;
   el('chat').hidden = !conversation;
@@ -109,7 +147,7 @@ async function openConversation() {
   const target = path() + '/conversations/' + conversation;
   const [messages, timing] = await Promise.all([api(target + '/messages'), api(target + '/timing')]);
   if (view !== revision) return;
-  messages.forEach(row => render(row.speaker, row.content));
+  messages.forEach(row => render(row.speaker, row.content, row.attachments));
   el('turn-timing').hidden = !timing.length;
   for (const row of timing) {
     const tools = Object.entries(row.tools).map(([name, count]) =>
@@ -409,16 +447,35 @@ handle('chat', 'submit', async e => {
   if (current) return;
   const input = e.target.elements.text;
   const message = input.value;
+  const chooser = e.target.elements.files;
+  const files = Array.from(chooser.files);
+  const limit = 3 * 1024 * 1024;
+  if (files.length > 3 || files.some(file => file.size > limit) ||
+      files.reduce((total, file) => total + file.size, 0) > 2 * limit) {
+    throw new Error('Choose up to three images, each at most 3 MiB and at most 6 MiB together.');
+  }
   const active = { profile, conversation, view: revision, cursor: 0 };
   current = active;
   el('send').disabled = true;
-  say('Waiting for reply…');
+  say(files.length ? 'Uploading images…' : 'Waiting for reply…');
+  const attachments = [];
+  const scope = '/profiles/' + active.profile;
   try {
-    active.operation = await api(path() + '/conversations/' + conversation + '/turns',
-      post({ key: crypto.randomUUID(), text: message }));
+    for (const file of files) {
+      if (active.view !== revision) return;
+      const row = await api(scope + '/attachments?name=' + encodeURIComponent(file.name), {
+        method: 'POST', headers: { 'Content-Type': file.type, 'Idempotency-Key': crypto.randomUUID() }, body: file,
+      });
+      attachments.push(row);
+    }
+    if (active.view !== revision) return;
+    if (files.length) say('Waiting for reply…');
+    active.operation = await api(scope + '/conversations/' + active.conversation + '/turns',
+      post({ key: crypto.randomUUID(), text: message, ...(attachments.length ? { attachments: attachments.map(row => row.id) } : {}) }));
     if (active.view === revision) {
       input.value = '';
-      render('owner', message);
+      chooser.value = '';
+      render('owner', message, attachments);
     }
     const paragraph = active.view === revision ? render('companion', '') : document.createElement('p');
     el('cancel').disabled = active.view !== revision;
@@ -434,6 +491,8 @@ handle('chat', 'submit', async e => {
       }
     }
   } finally {
+    if (!active.operation) await Promise.allSettled(attachments.map(row =>
+      api(scope + '/attachments/' + row.id, { method: 'DELETE' })));
     current = null;
     el('send').disabled = false;
     el('cancel').disabled = true;
@@ -914,10 +973,13 @@ handle('archive-month', 'change', async e => {
 handle('model-settings', 'submit', async e => {
   const selected = profile;
   const { chat, background, private: privateChoice } = e.target.elements;
-  await api('/profiles/' + selected + '/model-settings', post({
+  const preferences = await api('/profiles/' + selected + '/model-settings', post({
     chat: chat.value, background: background.value, private: privateChoice.value || null,
   }));
-  if (selected === profile) say('Model choices saved.');
+  if (selected === profile) {
+    showImageInput(Boolean(preferences.plans.find(row => row.id === preferences.selected.chat)?.images));
+    say('Model choices saved.');
+  }
 });
 
 handle('job-defaults', 'submit', async e => {

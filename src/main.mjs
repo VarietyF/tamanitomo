@@ -69,6 +69,7 @@ const runtime = await createPiRuntime({
   provider: process.env.TAMANITOMO_PROVIDER || 'openai',
   baseUrl: process.env.TAMANITOMO_BASE_URL,
   apiKey: process.env.TAMANITOMO_API_KEY,
+  vision: process.env.TAMANITOMO_VISION === '1',
 });
 const transports = new Map();
 let telegram;

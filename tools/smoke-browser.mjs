@@ -29,7 +29,7 @@ await once(provider, 'listening');
 const token = 'isolated-browser-token';
 const child = spawn(process.execPath, [entry], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'],
   env: { PATH: process.env.PATH, TAMANITOMO_DATA: join(directory, 'store'), TAMANITOMO_TOKEN: token, TAMANITOMO_PORT: '0',
-    TAMANITOMO_MODEL: 'browser-fixture', TAMANITOMO_BASE_URL: 'http://127.0.0.1:' + provider.address().port + '/v1' } });
+    TAMANITOMO_MODEL: 'browser-fixture', TAMANITOMO_VISION: '1', TAMANITOMO_BASE_URL: 'http://127.0.0.1:' + provider.address().port + '/v1' } });
 const lines = createInterface({ input: child.stdout });
 const exited = once(child, 'close');
 let stderr = '';
@@ -130,8 +130,15 @@ try {
   await button('Chat').click();
   await button('New conversation').click();
   await page.getByLabel('Your message').fill('Hello from the browser.');
+  await page.locator('#chat-images input').setInputFiles({
+    name: 'fixture.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQj6r4DwADfgHxeJW9kAAAAABJRU5ErkJggg==', 'base64'),
+  });
   await button('Send').click();
   await check('#messages', 'Browser fixture reply.');
+  await button('View attached image fixture.png').click();
+  await page.getByAltText('fixture.png').waitFor();
+  assert.ok(await page.getByAltText('fixture.png').evaluate(image => image.complete && image.naturalWidth === 1));
   assert.deepEqual(errors, []);
   console.log('Chrome passed fresh login, profile, fictional cast, episode, calendar, project and investigation lifecycles, model overrides, and a streamed Pi chat reply.');
 } finally {

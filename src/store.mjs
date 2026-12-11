@@ -1,3 +1,4 @@
+import { Attachments, attachmentIds } from './attachments.mjs';
 import { installTranscriptIndex, recallTranscript } from './transcript-search.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
@@ -78,6 +79,7 @@ export class Store {
       this.db.exec('ALTER TABLE conversations ADD COLUMN closed INTEGER');
     }
     installTranscriptIndex(this);
+    this.attachments = new Attachments(this);
   }
   transaction(fn) {
     this.db.exec('BEGIN IMMEDIATE');
@@ -140,25 +142,33 @@ export class Store {
     if (!row) throw new Rejected(404, 'Operation not found.');
     return row;
   }
-  accept(profile, conversation, input) {
-    return this.transaction(() => this.acceptLocked(profile, conversation, input));
+  accept(profile, conversation, input, checkImages) {
+    return this.transaction(() => this.acceptLocked(profile, conversation, input, checkImages));
   }
-  acceptLocked(profile, conversation, input) {
+  acceptLocked(profile, conversation, input, checkImages) {
     const thread = this.conversation(profile, conversation);
     const key = text(input.key, 'Request key', 128);
     const body = text(input.text, 'Message', 12000);
+    const images = attachmentIds(input.attachments);
     const old = this.one('SELECT id,input FROM operations WHERE conversation=? AND client_key=?', conversation, key);
     if (old) {
-      if (old.input !== body) throw new Rejected(409, 'Request key already names a different message.');
+      if (old.input !== body || JSON.stringify(images) !== JSON.stringify(this.attachments.linked(old.id).map(row => row.id))) {
+        throw new Rejected(409, 'Request key already names a different message.');
+      }
       return { operation: this.operation(profile, old.id), created: false };
     }
     if (thread.closed !== null) throw new Rejected(409, 'Start a new conversation. This one was closed.');
     if (this.one("SELECT 1 FROM operations WHERE conversation=? AND state IN ('queued','running')", conversation)) {
       throw new Rejected(409, 'This conversation already has a running turn.');
     }
+    if (images.length) {
+      checkImages?.(profile);
+      this.attachments.select(profile, images);
+    }
     const id = randomUUID();
     const now = this.clock();
     this.run("INSERT INTO operations VALUES (?,?,?,?,'queued',?,NULL,NULL)", id, conversation, key, body, now);
+    this.attachments.link(id, images);
     this.addMessage(conversation, id, 'owner', body, now);
     this.appendEvent(id, 'queued', {});
     return { operation: this.operation(profile, id), created: true };
@@ -211,8 +221,17 @@ export class Store {
   }
   messages(profile, conversation, limit = 100) {
     this.conversation(profile, conversation);
-    return this.all('SELECT id,speaker,content,created FROM messages WHERE conversation=? ORDER BY seq DESC LIMIT ?',
-      conversation, limit).reverse();
+    const rows = this.all('SELECT id,speaker,content,created,operation FROM messages WHERE conversation=? ORDER BY seq DESC LIMIT ?',
+      conversation, limit);
+    const attached = this.all(`SELECT o.operation,a.id,a.name,a.type FROM operation_attachments o
+      JOIN chat_attachments a ON a.id=o.attachment WHERE o.operation IN (
+        SELECT operation FROM messages WHERE conversation=? ORDER BY seq DESC LIMIT ?)
+      ORDER BY o.position`, conversation, limit);
+    return rows.reverse().map(({ operation, ...row }) => {
+      if (row.speaker !== 'owner') return row;
+      const attachments = attached.filter(item => item.operation === operation).map(({ operation: _, ...item }) => item);
+      return attachments.length ? { ...row, attachments } : row;
+    });
   }
   turnInput(id) {
     return this.one(`SELECT o.input,o.conversation,c.profile,m.id AS evidence

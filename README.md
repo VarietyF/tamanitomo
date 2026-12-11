@@ -183,6 +183,14 @@ provider-reported token counts, and tool errors. The service persists the first
 stream fragment immediately, then batches later fragments in 25 ms windows. The
 service wakes connected streams when new events are saved.
 
+### Chat attachments
+
+Use a conversation plan whose routes all accept images. For a custom endpoint,
+set `vision: true` in its route entry or `TAMANITOMO_VISION=1` for the
+single-endpoint settings. Attach up to three PNG, JPEG, or WebP images when
+sending a message. The saved images stay accessible in that conversation and
+their bytes only reach the model when explicitly attached.
+
 ### OpenAI-compatible text clients
 
 Use `http://127.0.0.1:8770/v1` as the base URL and the workspace access token as

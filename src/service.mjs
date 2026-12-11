@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
+import { chatImageLimit } from './attachments.mjs';
 import { imageLimit } from './image-providers.mjs';
 import { audioInputType, audioLimit } from './speech.mjs';
 import { Rejected } from './store.mjs';
@@ -54,6 +55,9 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
   const operations = new Map();
   const navigation = vault && createVaultNavigation(vault);
   const listeners = new Map();
+  function checkImages(profile) {
+    if (!runtime.acceptsImages?.(profile)) throw new Rejected(422, 'Choose a conversation model plan that accepts images on every route.');
+  }
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
   store.recover();
@@ -202,10 +206,10 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (url.pathname === '/v1/models' && req.method === 'GET') return json(res, 200, listCompanionModels(store));
     if (url.pathname === '/v1/chat/completions' && req.method === 'POST') {
-      return chatCompletion({ store, input: await body(req), request: req, response: res, start, waitForTurn, json });
+      return chatCompletion({ store, input: await body(req), request: req, response: res, start, waitForTurn, checkImages, json });
     }
     if (url.pathname === '/v1/responses' && req.method === 'POST') {
-      return createResponse({ store, input: await body(req), request: req, response: res, start, waitForTurn, json });
+      return createResponse({ store, input: await body(req), request: req, response: res, start, waitForTurn, checkImages, json });
     }
     const [api, resource, profile, section, id, action] = parts;
     if (api !== 'api' || resource !== 'profiles' || parts.length > 6) throw new Rejected(404, 'Route not found.');
@@ -452,6 +456,28 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     if (section === 'commitments' && parts.length === 4 && req.method === 'GET') {
       return json(res, 200, store.commitments(profile));
     }
+    if (section === 'attachments') {
+      if (parts.length === 4 && req.method === 'GET') {
+        store.profile(profile);
+        return json(res, 200, { images: Boolean(runtime.acceptsImages?.(profile)) });
+      }
+      if (parts.length === 4 && req.method === 'POST') {
+        checkImages(profile);
+        const upload = await store.attachments.upload(profile, { name: url.searchParams.get('name'),
+          key: req.headers['idempotency-key'] ?? '', bytes: await requestBytes(req, chatImageLimit) });
+        return json(res, 201, upload);
+      }
+      if (parts.length === 5 && req.method === 'GET') {
+        const image = store.attachments.get(profile, id);
+        res.writeHead(200, { 'Content-Type': image.type, 'Cache-Control': 'no-store' });
+        res.end(image.data);
+        return;
+      }
+      if (parts.length === 5 && req.method === 'DELETE') {
+        store.attachments.discard(profile, id);
+        return json(res, 200, { ok: true });
+      }
+    }
     if (section === 'conversations' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, store.conversations(profile));
       if (req.method === 'POST') return json(res, 201, store.addConversation(profile, await body(req)));
@@ -463,7 +489,7 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
       return json(res, 200, store.messages(profile, id));
     }
     if (section === 'conversations' && action === 'turns' && req.method === 'POST') {
-      const { operation, created } = store.accept(profile, id, await body(req));
+      const { operation, created } = store.accept(profile, id, await body(req), checkImages);
       if (created) start(operation.id);
       return json(res, 202, operation);
     }

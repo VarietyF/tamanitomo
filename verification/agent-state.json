@@ -45,11 +45,12 @@
         "streamed browser API with durable event IDs",
         "reopen history on service restart",
         "idempotent submission and typed action receipt",
-        "terminal chat client and HTTP operation API"
+        "terminal chat client and HTTP operation API",
+        "profile-scoped image uploads decode before acceptance, survive replay, and reach a vision-capable Pi plan only when selected"
       ],
       "remaining": [
         "full browser reconnect parity",
-        "profile-scoped attachments and multimodal"
+        "broader attachment formats and multimodal channels"
       ]
     },
     "R03": {

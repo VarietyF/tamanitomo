@@ -24,7 +24,7 @@ function messageContent(message) {
   throw new Rejected(400, 'Send plain text message content.');
 }
 
-function acceptChat(store, input, request, prior = null) {
+function acceptChat(store, input, request, checkImages, prior = null) {
   const profile = text(input.model, 'Model', 128);
   const target = request.headers['x-tamanitomo-conversation'] ?? prior;
   if (prior && target !== prior) throw new Rejected(409, 'The previous response belongs to a different conversation.');
@@ -58,7 +58,7 @@ function acceptChat(store, input, request, prior = null) {
         throw new Rejected(409, 'Earlier messages do not match this companion conversation.');
       }
     }
-    const accepted = store.acceptLocked(profile, conversation.id, { key, text: latest.content });
+    const accepted = store.acceptLocked(profile, conversation.id, { key, text: latest.content, attachments: input.tamanitomo_attachments }, checkImages);
     return { profile, conversation: conversation.id, ...accepted };
   });
 }
@@ -97,8 +97,8 @@ async function write(response, value, event = null) {
   }
 }
 
-export async function chatCompletion({ store, input, request, response, start, waitForTurn, json }) {
-  const { profile, conversation, operation, created } = acceptChat(store, input, request);
+export async function chatCompletion({ store, input, request, response, start, waitForTurn, checkImages, json }) {
+  const { profile, conversation, operation, created } = acceptChat(store, input, request, checkImages);
   if (created) start(operation.id);
   response.setHeader('X-Tamanitomo-Conversation', conversation);
   const base = { id: 'chatcmpl-' + operation.id, created: Math.floor(operation.created / 1000), model: profile };
@@ -140,7 +140,7 @@ export async function chatCompletion({ store, input, request, response, start, w
   response.end('data: [DONE]\n\n');
 }
 
-export async function createResponse({ store, input, request, response, start, waitForTurn, json }) {
+export async function createResponse({ store, input, request, response, start, waitForTurn, checkImages, json }) {
   if (input.instructions || input.tools?.length || input.background || input.store === false ||
       (input.text?.format && input.text.format.type !== 'text')) {
     throw new Rejected(400, 'This endpoint accepts durable companion text responses with the configured persona and tools.');
@@ -155,7 +155,7 @@ export async function createResponse({ store, input, request, response, start, w
     prior = original.conversation;
   }
   const messages = typeof input.input === 'string' ? [{ role: 'user', content: input.input }] : input.input;
-  const { profile, conversation, operation, created } = acceptChat(store, { ...input, messages }, request, prior);
+  const { profile, conversation, operation, created } = acceptChat(store, { ...input, messages }, request, checkImages, prior);
   if (created) start(operation.id);
   response.setHeader('X-Tamanitomo-Conversation', conversation);
   const base = { id: 'resp_' + operation.id, object: 'response', created_at: Math.floor(operation.created / 1000),

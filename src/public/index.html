@@ -44,6 +44,7 @@
       </details>
       <form id="chat" hidden>
         <label>Your message<textarea name="text" maxlength="12000" required></textarea></label>
+        <label id="chat-images" hidden>Attach images (up to three)<input name="files" type="file" accept="image/png,image/jpeg,image/webp" multiple disabled></label>
         <button id="send">Send</button><button type="button" id="cancel" disabled>Interrupt</button><button type="button" id="record-voice" hidden>Record voice</button>
         <button type="button" id="stop-voice" hidden>Transcribe recording</button>
         <audio id="speech-playback" controls hidden></audio>

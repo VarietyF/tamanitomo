@@ -6,10 +6,11 @@ function locality(url) {
 
 function normalize(route, index, namespace) {
   if (!route || typeof route.model !== 'string' || !route.model.trim() ||
-      (route.reasoning !== undefined && !thinkingLevels.includes(route.reasoning))) {
+      (route.reasoning !== undefined && !thinkingLevels.includes(route.reasoning)) ||
+      (route.vision !== undefined && typeof route.vision !== 'boolean')) {
     throw new Error('Invalid model route or reasoning effort.');
   }
-  const normalized = { model: route.model, reasoning: route.reasoning ?? 'off', apiKey: route.apiKey };
+  const normalized = { model: route.model, reasoning: route.reasoning ?? 'off', apiKey: route.apiKey, vision: route.vision === true };
   if (route.baseUrl) {
     const url = new URL(route.baseUrl);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
@@ -33,7 +34,7 @@ export async function registerRoutes(models, input, {
     if (route.baseUrl) {
       models.registerProvider(route.provider, {
         baseUrl: route.baseUrl, apiKey: route.apiKey || 'not-required', api: 'openai-completions',
-        models: [{ id: route.model, type: 'chat', name: route.model, reasoning: false, input: ['text'],
+        models: [{ id: route.model, type: 'chat', name: route.model, reasoning: false, input: route.vision ? ['text', 'image'] : ['text'],
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 16384, maxTokens: 1024 }],
       });
     } else if (route.apiKey) {
@@ -47,12 +48,13 @@ export async function registerRoutes(models, input, {
   for (const route of entries) {
     if (!models.getModel(route.provider, route.model)) throw new Error('Configured model unavailable: ' + route.model);
   }
+  const images = entries.every(route => models.getModel(route.provider, route.model).input.includes('image'));
   let selected = entries[0];
   if (entries.length > 1) {
     selected = { provider: 'tamanitomo-routing-' + namespace, model: 'ordered', reasoning: entries[0].reasoning };
     models.registerVirtualModel({
       provider: selected.provider, id: selected.model, name: 'Ordered companion routes',
-      thinkingLevels, contextWindow: Math.min(...entries.map(route => models.getModel(route.provider, route.model).contextWindow)),
+      thinkingLevels, input: images ? ['text', 'image'] : ['text'], contextWindow: Math.min(...entries.map(route => models.getModel(route.provider, route.model).contextWindow)),
       route(request) {
         const previous = request.reason === 'user' ? 0 : (request.state?.index ?? 0);
         const index = request.reason === 'retry' ? previous + 1 : previous;
@@ -62,5 +64,5 @@ export async function registerRoutes(models, input, {
       },
     });
   }
-  return { selected, fallbacks: entries.length - 1, primary: entries[0].model, local: entries.every(entry => entry.local) };
+  return { selected, images, fallbacks: entries.length - 1, primary: entries[0].model, local: entries.every(entry => entry.local) };
 }

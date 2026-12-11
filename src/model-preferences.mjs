@@ -49,7 +49,7 @@ export class ModelPreferences {
     const overrides = this.store.all('SELECT kind,plan FROM job_model_preferences WHERE profile=?', profile);
     const jobs = configurableJobs.map(kind => ({ kind, plan: overrides.find(row => row.kind === kind)?.plan ?? null }));
     return { jobs, selected: this.selected(profile), privateAvailable: Boolean(this.privatePlan(profile)), plans: [...this.plans].map(([id, plan]) =>
-      ({ id, model: plan.primary, loopbackOnly: plan.local, fallbacks: plan.fallbacks })) };
+      ({ id, model: plan.primary, loopbackOnly: plan.local, images: plan.images, fallbacks: plan.fallbacks })) };
   }
   configureJob(profile, kind, choice) {
     this.store.profile(profile);
