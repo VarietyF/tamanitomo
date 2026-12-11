@@ -156,10 +156,11 @@
       "verified": [
         "workspace browser pages for chat, notebook and edit/pause of implemented schedules",
         "browser vault list, read and save",
-        "private chat and profile-scoped job health surfaces"
+        "private chat and profile-scoped job health surfaces",
+        "Chrome smoke covers login, fresh profile, fictional cast, episode, calendar, project lifecycle and streamed chat"
       ],
       "remaining": [
-        "browser automation and full admin, life, memory, media, onboarding and settings coverage"
+        "full browser coverage of admin, life, memory, media, onboarding and settings"
       ]
     },
     "R08": {

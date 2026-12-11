@@ -11,6 +11,7 @@
     "start": "node src/main.mjs",
     "test": "node --test",
     "verify:runtime": "node tools/verify-runtime.mjs",
+    "verify:browser": "node tools/smoke-browser.mjs",
     "cli": "node src/cli.mjs",
     "verify:parity": "node tools/verify-parity.mjs"
   },
@@ -24,5 +25,8 @@
     "LICENSE",
     "README.md",
     "THIRD-PARTY-NOTICES.md"
-  ]
+  ],
+  "devDependencies": {
+    "playwright-core": "1.58.2"
+  }
 }

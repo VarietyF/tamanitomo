@@ -21,3 +21,5 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run verify:runtime
+      - if: runner.os == 'Linux'
+        run: npm run verify:browser

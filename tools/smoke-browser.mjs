@@ -1,0 +1,113 @@
+import { chromium } from 'playwright-core';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+
+const directory = await mkdtemp(join(tmpdir(), 'tamanitomo-browser-'));
+const entry = fileURLToPath(new URL('../src/main.mjs', import.meta.url));
+const executablePath = process.env.TAMANITOMO_CHROME || (process.platform === 'darwin'
+  ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome');
+const provider = createServer(async (req, res) => {
+  const buffers = [];
+  for await (const chunk of req) buffers.push(chunk);
+  const input = JSON.parse(Buffer.concat(buffers));
+  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  for (const [delta, finish_reason] of [[{ role: 'assistant', content: 'Browser fixture reply.' }, null], [{}, 'stop']]) {
+    res.write('data: ' + JSON.stringify({ id: 'browser', model: input.model,
+      choices: [{ index: 0, delta, finish_reason }] }) + '\n\n');
+  }
+  res.end('data: [DONE]\n\n');
+});
+provider.listen(0, '127.0.0.1');
+await once(provider, 'listening');
+const token = 'isolated-browser-token';
+const child = spawn(process.execPath, [entry], { cwd: directory, stdio: ['ignore', 'pipe', 'pipe'],
+  env: { PATH: process.env.PATH, TAMANITOMO_DATA: join(directory, 'store'), TAMANITOMO_TOKEN: token, TAMANITOMO_PORT: '0',
+    TAMANITOMO_MODEL: 'browser-fixture', TAMANITOMO_BASE_URL: 'http://127.0.0.1:' + provider.address().port + '/v1' } });
+const lines = createInterface({ input: child.stdout });
+const exited = once(child, 'close');
+let stderr = '';
+child.stderr.on('data', data => { stderr += data; });
+let browser;
+try {
+  const origin = await new Promise((ok, reject) => {
+    const timeout = setTimeout(() => reject(new Error('App startup timed out ' + stderr)), 10000);
+    lines.on('line', line => {
+      const match = /running at (http:\/\/127\.0\.0\.1:[0-9]+)/.exec(line);
+      if (match) { clearTimeout(timeout); ok(match[1]); }
+    });
+    void exited.then(() => { clearTimeout(timeout); reject(new Error('App exited ' + stderr)); });
+  });
+  browser = await chromium.launch({ executablePath,
+    headless: true, args: ['--disable-background-networking'] });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.setDefaultTimeout(7500);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(origin);
+  const button = name => page.getByRole('button', { name, exact: true });
+  const label = (form, name) => page.locator(form).getByLabel(name, { exact: true });
+  const text = value => page.getByText(value, { exact: true });
+  const check = (scope, value) => page.locator(scope).getByText(value, { exact: false }).first().waitFor({ state: 'visible' });
+  await page.getByLabel('Access token').fill(token);
+  await button('Connect').click();
+  await label('#profile', 'Companion name').fill('Lark');
+  await label('#profile', 'Your name').fill('Sam');
+  await label('#profile', 'Persona').fill('A curious pottery companion.');
+  await button('Create companion').click();
+  await button('Home').click();
+  await text('Fictional characters').click();
+  await label('#cast-add', 'Name').fill('Iona');
+  await label('#cast-add', 'Role').fill('Pottery tutor');
+  await label('#cast-add', 'About this character').fill('Teaches beginner wheel throwing.');
+  await button('Add fictional character').click();
+  await check('#cast-list', 'Iona');
+  await text('Record current activity').click();
+  await label('#presence-update', 'Activity').fill('Reading after class');
+  await label('#presence-update', 'Location').fill('Home');
+  await label('#presence-update', 'Mood').fill('Calm');
+  await page.locator('#presence-update select[name=people]').selectOption({ label: 'Iona' });
+  await label('#presence-update', 'Expected duration in minutes').fill('45');
+  await button('Record fictional episode').click();
+  await check('#presence-current', 'Reading after class');
+  await check('#cast-list', 'Last seen');
+  await text('Fictional calendar').click();
+  await page.locator('#calendar-add select[name=weekday]').selectOption({ label: 'Thursday' });
+  await label('#calendar-add', 'Starts').fill('14:15');
+  await label('#calendar-add', 'Ends').fill('15:00');
+  await label('#calendar-add', 'Activity').fill('Studio class');
+  await label('#calendar-add', 'Location').fill('Studio');
+  await button('Add weekly commitment').click();
+  await check('#calendar-days', 'Studio class');
+  await button('Journal').click();
+  await text('Companion projects').click();
+  await label('#project-start', 'Project title').fill('Glazing practice');
+  await label('#project-start', 'Premise').fill('Explore three glaze samples.');
+  await button('Start project').click();
+  await check('#project-list', 'Glazing practice');
+  await page.getByRole('textbox', { name: 'Outcome note' }).fill('Samples selected.');
+  await button('End project').click();
+  await check('#project-list', 'resolved');
+  await button('Show progress').click();
+  await check('#project-list', 'Samples selected.');
+  await button('Chat').click();
+  await button('New conversation').click();
+  await page.getByLabel('Your message').fill('Hello from the browser.');
+  await button('Send').click();
+  await check('#messages', 'Browser fixture reply.');
+  assert.deepEqual(errors, []);
+  console.log('Chrome passed fresh login, profile, fictional cast, episode, calendar, project lifecycle, and a streamed Pi chat reply.');
+} finally {
+  await browser?.close();
+  lines.close();
+  child.kill('SIGTERM');
+  await exited;
+  await new Promise(resolve => provider.close(resolve));
+  await rm(directory, { recursive: true, force: true });
+}

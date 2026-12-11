@@ -179,7 +179,9 @@ or omit it to use the current API chat. Send a stable `Idempotency-Key` for retr
 
 ## Verification
 
-Run `npm test` and `npm run verify:runtime`. The strict `npm run verify:parity`
+Run `npm test` and `npm run verify:runtime`. With Chrome installed, run
+`npm run verify:browser` to exercise a fresh profile in the browser against a
+loopback model. Set `TAMANITOMO_CHROME` to use a different Chrome executable. The strict `npm run verify:parity`
 gate reports outstanding release work and currently exits nonzero. The app integration tests start a
 loopback fake model provider and write only to temporary fixture folders. The runtime
 comparison has a separate lockfile under `tools/runtime-comparison`. Its local
