@@ -32,6 +32,16 @@ export class OffRecord {
     return this.store.one('SELECT max(last_owner) AS recent FROM off_record WHERE profile=? AND last_owner<=?',
       profile, now).recent;
   }
+  awareness(profile, now) {
+    const row = this.store.one(`SELECT last_owner,ended FROM off_record
+      WHERE profile=? AND last_owner<=? AND last_owner>? ORDER BY last_owner DESC LIMIT 1`,
+    profile, now, now - 86400000);
+    if (!row) return null;
+    return {
+      status: row.ended !== null || row.last_owner <= now - activeMs ? 'recent' : 'active',
+      lastAt: row.last_owner,
+    };
+  }
   start(profile) {
     this.store.profile(profile);
     if (!this.available(profile)) throw new Rejected(503, 'Private chat requires a loopback-only model plan.');

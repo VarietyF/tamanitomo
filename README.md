@@ -79,7 +79,9 @@ that routine.
 and timestamps and pauses proactive sends during an active private conversation.
 You can explicitly keep one line per exchange in the private panel. The rest of
 the exchange stays out of persistent history and model recall. **Health watch**
-reports job failures, uncertain deliveries, and low disk space in Jobs.
+reports job failures, uncertain deliveries, and low disk space in Jobs. It also
+samples older owner messages once a week to check recall, and you can run that
+check on demand.
 
 In **Photos**, configured generators create images asynchronously. Use
 `TAMANITOMO_IMAGE_ENDPOINT` (the provider API base URL), `TAMANITOMO_IMAGE_MODEL`,
@@ -125,6 +127,9 @@ shows their dated entries. Chapters use closed months and carry sparse material
 forward. **Learn quiet hours** uses a profile’s recent owner activity to adjust
 the quiet window when enabled. **Ambient sensors** record local date, moon,
 season and contact, plus external weather only if opted in with a location.
+Opt-in sleep reports can hold proactive messages and lift quiet hours shortly
+before the usual wake time. Reports expire after 30 minutes. Use the Home form
+or an authenticated client to submit them.
 **Relationship meters** track contact, owner-recorded experiences, and expected
 absences. Choose temperament and pace, or record a repair or correction, under
 Companion life. **Independent work windows** can answer a queued question using

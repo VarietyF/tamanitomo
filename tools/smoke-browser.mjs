@@ -85,6 +85,16 @@ try {
   await label('#calendar-add', 'Location').fill('Studio');
   await button('Add weekly commitment').click();
   await check('#calendar-days', 'Studio class');
+  await text('Ambient observations').click();
+  await page.locator('#sensor-settings input[name=sleep]').check();
+  await button('Save sensor settings').click();
+  const fiveMinutesAgo = await page.evaluate(() => {
+    const now = new Date(Date.now() - 5 * 60000);
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  });
+  await label('#sleep-report', 'Since').fill(fiveMinutesAgo);
+  await button('Record sleep report').click();
+  await text('Sleep report recorded.').waitFor();
   await button('Journal').click();
   await text('Companion projects').click();
   await label('#project-start', 'Project title').fill('Glazing practice');
@@ -110,6 +120,8 @@ try {
   await button('Show investigation history').click();
   await check('#investigation-list', 'It held its temperature.');
   await button('Jobs').click();
+  await button('Check past-message recall').click();
+  await check('#recall-drill', 'No eligible older messages yet');
   await text('Model per routine').click();
   await page.locator('#routine-model select[name=kind]').selectOption('daily');
   await page.locator('#routine-model select[name=plan]').selectOption('default');

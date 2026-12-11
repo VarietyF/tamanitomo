@@ -200,12 +200,13 @@ async function refreshPanel() {
       el('presence-current').append(formatArticle(scene.activity, description + duration + '\n' + scene.location));
     }
     const sensorForm = el('sensor-settings').elements;
-    for (const key of ['daylight', 'weather', 'contact']) sensorForm[key].checked = Boolean(sensors.policy[key]);
+    for (const key of ['daylight', 'weather', 'contact', 'sleep']) sensorForm[key].checked = Boolean(sensors.policy[key]);
+    el('sleep-report').hidden = !sensors.policy.sleep;
     sensorForm.latitude.value = sensors.policy.latitude ?? '';
     sensorForm.location.value = sensors.policy.location ?? '';
     el('sensor-readings').replaceChildren(...sensors.readings.map(row => {
       const summary = Object.entries(row.data ?? {}).filter(([, value]) => value !== null)
-        .map(([key, value]) => key + ': ' + (key === 'lastAt' ? new Date(value).toLocaleString() : value))
+        .map(([key, value]) => key + ': ' + (['lastAt', 'since', 'checked'].includes(key) ? new Date(value).toLocaleString() : value))
         .join(' · ');
       return formatArticle(row.name + (row.state === 'unavailable' ? ' · unavailable' : ''), summary);
     }));
@@ -348,11 +349,14 @@ async function refreshPanel() {
     const descriptions = {
       job: item => item.job + ': ' + item.state,
       delivery: item => item.count + ' unconfirmed or failed deliveries',
+      recall: item => item.count + ' sampled owner messages could not be recalled',
+      recall_unavailable: () => 'Past-message recall could not be checked',
       low_disk: () => 'Disk space is low',
       disk_unavailable: () => 'Disk space could not be checked',
     };
     el('job-health').textContent = health?.checked === null ? ''
       : health.findings.map(item => descriptions[item.kind]?.(item)).filter(Boolean).join(' · ');
+    displayRecallDrill(health.recall);
     list.replaceChildren(...rows.map(entry => {
       const row = formatArticle(entry.kind, entry.expression + ' · ' + entry.zone + ' · ' + (entry.paused ? 'Paused' : 'Enabled'));
       const edit = document.createElement('button');
@@ -797,9 +801,9 @@ handle('outreach-settings', 'submit', async e => {
 
 handle('sensor-settings', 'submit', async e => {
   const selected = profile;
-  const { daylight, contact, weather, location, latitude } = e.target.elements;
+  const { daylight, contact, weather, sleep, location, latitude } = e.target.elements;
   await api('/profiles/' + selected + '/sensors', post({
-    daylight: daylight.checked, contact: contact.checked, weather: weather.checked,
+    daylight: daylight.checked, contact: contact.checked, weather: weather.checked, sleep: sleep.checked,
     location: location.value, latitude: latitude.value === '' ? null : latitude.valueAsNumber,
   }));
   if (selected === profile) await refreshPanel();
@@ -1370,4 +1374,29 @@ handle('investigation-start', 'submit', async e => {
     perspectives: Array.from(perspectives.selectedOptions, row => row.value),
   }));
   if (selected === profile) { e.target.reset(); await refreshPanel(); }
+});
+
+handle('sleep-report', 'submit', async e => {
+  const selected = profile;
+  const { state, since, sleptMinutes } = e.target.elements;
+  await api('/profiles/' + selected + '/sensors/sleep', post({ asleep: state.value === 'asleep',
+    since: new Date(since.value).getTime(), sleptMinutes: sleptMinutes.value === '' ? null : sleptMinutes.valueAsNumber }));
+  if (selected === profile) {
+    await refreshPanel();
+    say('Sleep report recorded.');
+  }
+});
+
+function displayRecallDrill(recall) {
+  const box = el('recall-drill');
+  if (!recall) { box.textContent = ''; return; }
+  const lines = recall.sampled
+    ? (recall.sampled - recall.misses.length) + ' of ' + recall.sampled + ' sampled messages found'
+    : 'No eligible older messages yet';
+  box.textContent = new Date(recall.checked).toLocaleDateString() + ' · ' + lines;
+}
+handle('run-recall-drill', 'click', async () => {
+  const selected = profile;
+  const result = await api('/profiles/' + selected + '/health/recall-drill', post({}));
+  if (selected === profile && panel === 'jobs') displayRecallDrill(result);
 });

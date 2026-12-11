@@ -26,3 +26,33 @@ test('watchdog records failed jobs and uncertain sends without interpreting othe
     assert.deepEqual(health.read(q).findings, []);
   } finally { store.close(); }
 });
+
+test('recall drill detects missing old transcript entries without exposing their content', () => {
+  let now = Date.parse('2026-01-19T13:00:00Z');
+  const store = new Store(':memory:', () => now);
+  try {
+    const profile = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Gardener' }).id;
+    const foreign = store.addProfile({ name: 'Oak', owner: 'Fin', persona: 'Reader' }).id;
+    const first = store.addConversation(profile, {}).id;
+    const second = store.addConversation(foreign, {}).id;
+    const lines = ['Rosemary, lavender, hyacinth and honeysuckle lined the driveway.',
+      'Ceramics workshops taught glazing, carving, kneading, and pottery.'];
+    for (const [index, line] of lines.entries()) {
+      for (const [p, c] of [[profile, first], [foreign, second]]) {
+        const { operation } = store.accept(p, c, { key: 'note-' + index, text: line });
+        store.finish(operation.id, 'completed', { reply: line });
+      }
+      now += 3600000;
+    }
+    now += 31 * 86400000;
+    const watch = new HealthWatch(store);
+    assert.deepEqual(watch.drill(profile), { checked: now, sampled: 2, misses: [], state: 'ok' });
+    const lost = store.all("SELECT seq,content FROM messages WHERE conversation=? AND speaker='owner'", first);
+    for (const row of lost) store.run("INSERT INTO owner_transcript(owner_transcript,rowid,content) VALUES ('delete',?,?)", row.seq, row.content);
+    const misses = watch.drill(profile);
+    assert.equal(misses.state, 'attention');
+    assert.equal(misses.misses.length, 2);
+    assert.ok(!JSON.stringify(misses).includes('Rosemary'));
+    assert.equal(watch.drill(foreign).state, 'ok');
+  } finally { store.close(); }
+});

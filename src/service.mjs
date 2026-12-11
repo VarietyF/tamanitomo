@@ -312,6 +312,9 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
       if (parts.length === 5 && id === 'events' && req.method === 'POST') return json(res, 201, relationship.record(profile, await body(req)));
       if (parts.length === 5 && id === 'absences' && req.method === 'POST') return json(res, 201, relationship.absence(profile, await body(req)));
     }
+    if (sensors && section === 'sensors' && id === 'sleep' && parts.length === 5 && req.method === 'POST') {
+      return json(res, 200, sensors.reportSleep(profile, await body(req)));
+    }
     if (sensors && section === 'sensors' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, { policy: sensors.policy(profile), readings: sensors.current(profile) });
       if (req.method === 'POST') return json(res, 200, sensors.configure(profile, await body(req)));
@@ -326,6 +329,9 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     if (outbox && section === 'outbox' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, outbox.list(profile));
       if (req.method === 'POST') return json(res, 202, outbox.queue(profile, await body(req)));
+    }
+    if (health && section === 'health' && id === 'recall-drill' && parts.length === 5 && req.method === 'POST') {
+      return json(res, 200, health.drill(profile));
     }
     if (health && section === 'health' && parts.length === 4 && req.method === 'GET') {
       return json(res, 200, health.read(profile));

@@ -71,7 +71,7 @@
         "perspective histories retain exact provenance, reject stale revisions, and exclude unsupported positions from bounded chat recall"
       ],
       "remaining": [
-        "broader baseline continuity and private stretch awareness",
+        "broader baseline continuity and consolidation of authored memory",
         "semantic reflection plans and long session acceptance"
       ]
     },
@@ -85,6 +85,7 @@
         "profile-scoped journal, exact source IDs, and one result per date",
         "scheduled check-in, zero-model vault snapshots, and no-model dispatch continues while inference is active",
         "health watch reports failed and interrupted jobs and delivery issues by profile",
+        "weekly and on-demand no-model recall drills detect missing older indexed owner messages without exposing their text",
         "standalone model-backed fictional presence for pulse, wake and wind-down",
         "duration-aware pulse records deterministic confirmations during an existing episode",
         "weekly fictional commitments interrupt an ongoing pulse and atomically record attendance or a reason for deferring",
@@ -93,6 +94,8 @@
         "closed-month story chapters defer sparse months and aggregate later",
         "weekly opt-in adaptive quiet policy using distinct owner nights",
         "no-model contact, daylight and optional weather poll",
+        "opt-in fresh sleep reports govern dispatch holds and near-wake quiet exceptions",
+        "recent private contact adds only time and active status to ambient context",
         "daily relationship meters from deduplicated contact, expected absences, and linked owner events",
         "independent windows claim and recover profile-scoped Markdown missions with returned source versions",
         "mission tool reads selected notes on demand and verifies submitted note versions",

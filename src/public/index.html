@@ -102,7 +102,10 @@
     </section>
     <section id="jobs-panel" aria-label="Scheduled jobs" hidden>
       <h2>Scheduled jobs</h2>
-      <div id="job-health" role="status"></div><div id="jobs-list"></div>
+      <div id="job-health" role="status"></div>
+      <button type="button" id="run-recall-drill">Check past-message recall</button>
+      <div id="recall-drill" role="status"></div>
+      <div id="jobs-list"></div>
       <details>
         <summary>Outreach and quiet hours</summary>
         <form id="outreach-settings">
@@ -267,7 +270,14 @@
           <label class="inline"><input name="contact" type="checkbox"> Recent owner contact</label>
           <label class="inline"><input name="weather" type="checkbox"> Weather via wttr.in</label>
           <label>Weather location<input name="location" maxlength="100"></label>
+          <label class="inline"><input name="sleep" type="checkbox"> Use sleep reports to avoid disturbing me</label>
           <button>Save sensor settings</button>
+        </form>
+        <form id="sleep-report" hidden>
+          <label>Current state<select name="state"><option value="awake">Awake</option><option value="asleep">Asleep</option></select></label>
+          <label>Since<input name="since" type="datetime-local" required></label>
+          <label>Slept minutes (optional)<input name="sleptMinutes" type="number" min="0" max="1440"></label>
+          <button>Record sleep report</button>
         </form>
       </details>
       <details>
