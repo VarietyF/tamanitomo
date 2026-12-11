@@ -133,11 +133,12 @@
         "authenticated profile model listing, OpenAI-compatible Chat Completions and Responses streaming, including inline image turns against a loopback Pi vision route",
         "API idempotency, exact history tails, native persistence, and previous response profile isolation",
         "asynchronous Runs admission, durable status, cursor replay and stop use the same Pi operations as native chat",
-        "local wire probe checks stock and Pi admission, idempotency replay, text and completion events, and stop after completion"
+        "local wire probe checks stock and Pi admission, idempotency replay, text and completion events, and stop after completion",
+        "named API sessions persist across restarts, scope each name to its profile, and continue through all three compatibility endpoints without affecting the unnamed chat"
       ],
       "remaining": [
         "live Telegram credentials and delivery evidence",
-        "Matrix, run steering and approvals, session-key and room dispatch policies, wider gateway parity, and additional channel media"
+        "Matrix, run steering and approvals, advanced session reset and room dispatch policies, wider gateway parity, and additional channel media"
       ]
     },
     "R04": {

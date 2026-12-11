@@ -71,7 +71,7 @@ test('durable Runs API streams Pi tool progress, resumes from a cursor, and stop
     const foreign = store.addProfile({ name: 'Oak', owner: 'Lee', persona: 'Reader' }).id;
     const input = { model: profile, input: 'Record a reminder to water thyme.' };
     assert.equal((await api('', input, { 'Idempotency-Key': 'with space' })).status, 400);
-    const idempotency = { 'Idempotency-Key': 'run-thyme' };
+    const idempotency = { 'Idempotency-Key': 'run-thyme', 'X-Hermes-Session-Key': 'thyme-chat' };
     const accepted = await Promise.all([api('', input, idempotency), api('', { input: input.input, model: profile }, idempotency)]);
     assert.ok(accepted.every(row => row.status === 202));
     const admissions = await Promise.all(accepted.map(row => row.json()));
@@ -103,6 +103,8 @@ test('durable Runs API streams Pi tool progress, resumes from a cursor, and stop
     assert.equal(status.status, 'completed');
     assert.equal(status.session_id, conversation);
 
+    assert.equal(accepted[0].headers.get('x-hermes-session-key'), 'thyme-chat');
+    assert.equal((await api('', input, { ...idempotency, 'X-Hermes-Session-Key': 'renamed-chat' })).status, 409);
     const stopInput = { model: profile, input: 'Pause here.', session_id: conversation };
     const stopRun = await (await api('', stopInput, { 'Idempotency-Key': 'stop-run' })).json();
     await heldProvider.promise;
@@ -125,6 +127,14 @@ test('durable Runs API streams Pi tool progress, resumes from a cursor, and stop
     assert.equal(providerRequests.length, 3);
     assert.deepEqual(store.messages(profile, conversation).map(row => row.content),
       [input.input, 'Saved the thyme reminder.', stopInput.input]);
+
+    const continued = await api('', { model: profile, input: 'Record a reminder for tomorrow.' },
+      { 'Idempotency-Key': 'next-day', 'X-Hermes-Session-Key': 'thyme-chat' });
+    assert.equal(continued.headers.get('x-tamanitomo-conversation'), conversation);
+    const continuedId = '/' + (await continued.json()).run_id;
+    const continuation = readEvents(await (await api(continuedId + '/events')).text());
+    assert.equal(continuation.at(-1).event, 'run.completed');
+    assert.match(JSON.stringify(providerRequests[3].messages), /Record a reminder to water thyme/);
   } finally {
     if (service) await service.stop();
     store?.close();

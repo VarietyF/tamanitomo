@@ -207,7 +207,10 @@ for `POST /v1/chat/completions` or `POST /v1/responses`. Both accept streaming
 requests and use the same Pi runtime and durable conversation history as the
 workspace. Send one new owner turn, or include an exact tail from the selected
 conversation. Use `X-Tamanitomo-Conversation` to select an existing conversation,
-or omit it to use the current API chat. Send a stable `Idempotency-Key` for retries.
+or use `X-Hermes-Session-Key` to name a profile-scoped chat shared by Chat
+Completions, Responses, and Runs. An explicit conversation or previous response
+takes precedence over a name. Omit these choices to use the default API chat
+for Chat Completions and Responses. Send a stable `Idempotency-Key` for retries.
 With a vision-capable plan, include inline data URLs alongside text using
 `image_url` in Chat Completions or `input_image` in Responses. You can also send
 previously uploaded image IDs in `tamanitomo_attachments`. Remote images and
@@ -218,7 +221,7 @@ provider file IDs are unsupported.
 Submit `POST /v1/runs` with the companion ID as `model` and the owner turn as
 `input`. The response returns a `run_id` immediately. Send the `session_id` from
 a previous run's status to continue that conversation. A fresh request without
-a session gets its own conversation. Reuse an `Idempotency-Key` to retrieve a
+an explicit or named session gets its own conversation. Reuse an `Idempotency-Key` to retrieve a
 previous admission without submitting another turn.
 
 Poll `GET /v1/runs/{run_id}` for status and output, or stream

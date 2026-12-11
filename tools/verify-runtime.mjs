@@ -11,7 +11,12 @@ for (const path of await readdir(src, { recursive: true })) {
   if (!path.endsWith('.mjs') && !path.endsWith('.js')) continue;
   const code = await readFile(new URL(path, src), 'utf8');
   // Existing gateway clients use this exact public discriminator.
-  const source = path === 'compatibility-runs.mjs' ? code.replace("object: 'hermes.run'", '') : code;
+  const wireLiterals = {
+    'compatibility-runs.mjs': "object: 'hermes.run'",
+    'openai-ingress.mjs': "'x-hermes-session-key'",
+  };
+  const wireLiteral = wireLiterals[path];
+  const source = wireLiteral ? code.replace(wireLiteral, '') : code;
   assert.doesNotMatch(source, /hermes|deepseek-ai\/dsh/i);
 }
 console.log('Production dependency lock, release file list, and service code use Pi only.');

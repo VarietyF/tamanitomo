@@ -83,5 +83,42 @@ test('OpenAI-compatible chat streams and resumes a companion conversation withou
     assert.equal(parsed.at(-1).response.usage.total_tokens, 16);
     const isolated = await responses({ input: 'other', model: other, previous_response_id: sent.id });
     assert.equal(isolated.status, 404);
+
+    const namedHeaders = { 'X-Hermes-Session-Key': 'kitchen chat' };
+    const named = await create(profile, [user('A new named chat')], 'one', {}, namedHeaders);
+    assert.equal(named.status, 200);
+    assert.equal(named.headers.get('x-hermes-session-key'), 'kitchen chat');
+    const namedId = named.headers.get('x-tamanitomo-conversation');
+    assert.notEqual(namedId, conversation);
+    const namedBody = await named.json();
+    const namedRetry = await create(profile, [user('A new named chat')], 'one', {}, namedHeaders);
+    assert.equal((await namedRetry.json()).id, namedBody.id);
+    const unnamed = await create(profile, [user('Back to the original API chat')], 'two-default');
+    assert.equal(unnamed.headers.get('x-tamanitomo-conversation'), conversation);
+    const differentProfile = await create(other, [user('No shared history')], 'one', {}, namedHeaders);
+    assert.equal(differentProfile.status, 200);
+    assert.notEqual(differentProfile.headers.get('x-tamanitomo-conversation'), namedId);
+    const excessive = await create(profile, [user('Invalid')], 'five', {}, { 'X-Hermes-Session-Key': 'a'.repeat(257) });
+    assert.equal(excessive.status, 400);
+
+    const namedRun = await fetch(origin + '/v1/runs', { method: 'POST', headers: { ...headers, ...namedHeaders },
+      body: JSON.stringify({ model: profile, input: 'Continue the named chat asynchronously' }) });
+    assert.equal(namedRun.status, 202);
+    assert.equal(namedRun.headers.get('x-tamanitomo-conversation'), namedId);
+    const run = await namedRun.json();
+    const timeline = await fetch(origin + '/v1/runs/' + run.run_id + '/events', { headers });
+    assert.match(await timeline.text(), /run.completed/);
+    const namedResponse = await fetch(origin + '/v1/responses', { method: 'POST', headers: { ...headers, ...namedHeaders },
+      body: JSON.stringify({ model: profile, input: 'Continue through Responses' }) });
+    assert.equal(namedResponse.headers.get('x-tamanitomo-conversation'), namedId);
+    assert.equal((await namedResponse.json()).output[0].content[0].text, 'Reply Continue through Responses');
+    assert.equal(store.messages(profile, namedId).length, 6);
+    const unbound = { 'X-Hermes-Session-Key': 'unbound name' };
+    const explicit = await create(profile, [user('Use the explicit chat only')], 'explicit', {},
+      { ...unbound, 'X-Tamanitomo-Conversation': namedId });
+    assert.equal(explicit.headers.get('x-tamanitomo-conversation'), namedId);
+    const reopened = await create(profile, [user('Start the other named chat')], 'unbound', {}, unbound);
+    assert.notEqual(reopened.headers.get('x-tamanitomo-conversation'), namedId);
+
   } finally { await service.stop(); store.close(); }
 });

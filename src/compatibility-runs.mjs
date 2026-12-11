@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { acceptChat, changes, priorResponseConversation, writeEvent } from './openai-ingress.mjs';
+import { acceptChat, changes, conversationHeaders, priorResponseConversation, requestedSessionKey, writeEvent } from './openai-ingress.mjs';
 import { Rejected, text } from './store.mjs';
 
 const active = new Set(['queued', 'running']);
@@ -72,12 +72,12 @@ export async function createRun({ store, input, request, response, start, checkI
   if (session && chain && session !== chain) throw new Rejected(409, 'The previous response belongs to a different conversation.');
   const target = session ?? chain;
   const messages = typeof input.input === 'string' ? [{ role: 'user', content: input.input }] : input.input;
-  const fingerprint = requestFingerprint(input, request.headers['x-tamanitomo-conversation'] ?? null);
-  const { profile, conversation, operation, created } = await acceptChat(store, { ...input, messages }, request,
+  const fingerprint = requestFingerprint(input, [request.headers['x-tamanitomo-conversation'], requestedSessionKey(request)]);
+  const { profile, conversation, sessionKey, operation, created } = await acceptChat(store, { ...input, messages }, request,
     checkImages, target, { key, fingerprint });
   if (created) start(operation.id);
   else response.setHeader('Idempotency-Replayed', 'true');
-  response.setHeader('X-Tamanitomo-Conversation', conversation);
+  conversationHeaders(response, conversation, sessionKey);
   return json(response, 202, { run_id: runId(operation.id), status: created ? 'started' :
     runStatus(store, { operation: operation.id, profile }).status, replayed: !created });
 }

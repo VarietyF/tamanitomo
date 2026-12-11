@@ -4,6 +4,7 @@ import { chatImageLimit } from './attachments.mjs';
 import { Rejected, text } from './store.mjs';
 
 export const compatibleBodyLimit = 12 * 1024 * 1024 + 65536;
+const sessionKeyHeader = 'x-hermes-session-key';
 const active = new Set(['queued', 'running']);
 const headers = { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' };
 
@@ -16,6 +17,23 @@ export function listCompanionModels(store) {
   return { object: 'list', data: store.profiles().map(row => ({
     id: row.id, object: 'model', created: Math.floor(row.created / 1000), owned_by: 'tamanitomo',
   })) };
+}
+
+export function requestedSessionKey(request) {
+  const name = request.headers[sessionKeyHeader]?.trim();
+  if (!name) return null;
+  if (name.length > 256 || /[\x00-\x1f\x7f]/.test(name)) throw new Rejected(400, 'Invalid session key.');
+  return name;
+}
+
+export function conversationHeaders(response, conversation, sessionKey) {
+  response.setHeader('X-Tamanitomo-Conversation', conversation);
+  if (sessionKey) response.setHeader(sessionKeyHeader, sessionKey);
+}
+
+function declaredConversation(store, profile, name) {
+  return store.one(`SELECT c.id FROM compatibility_sessions s JOIN conversations c ON c.id=s.conversation
+    WHERE s.profile=? AND c.profile=s.profile AND s.client_key=? AND c.closed IS NULL`, profile, name)?.id;
 }
 
 function decodeInline(url) {
@@ -31,8 +49,9 @@ function imageDigests(images) {
   return images.map(image => createHash('sha256').update(image.bytes).digest('hex'));
 }
 
-function apiRetry(store, profile, target, key) {
+function apiRetry(store, profile, target, key, affinity) {
   if (target) return store.one('SELECT id,conversation FROM operations WHERE conversation=? AND client_key=?', target, key);
+  if (affinity) return;
   return store.one(`SELECT o.id,o.conversation FROM operations o JOIN conversations c ON c.id=o.conversation
     WHERE c.profile=? AND c.channel='openai' AND c.place='API Chat' AND o.client_key=?
     ORDER BY o.created DESC LIMIT 1`, profile, key);
@@ -65,11 +84,13 @@ export async function acceptChat(store, input, request, checkImages, prior = nul
   const profile = text(input.model, 'Model', 128);
   const target = request.headers['x-tamanitomo-conversation'] ?? prior;
   if (prior && target !== prior) throw new Rejected(409, 'The previous response belongs to a different conversation.');
+  const sessionKey = requestedSessionKey(request);
+  const affinity = target ? null : sessionKey;
   const key = run ? 'run:' + randomUUID() : text(request.headers['idempotency-key'] ?? randomUUID(), 'Request key', 128);
   if (run) {
     store.profile(profile);
     const previous = runRetry(store, profile, run);
-    if (previous) return { profile, conversation: previous.conversation, operation: store.operation(profile, previous.id), created: false };
+    if (previous) return { profile, conversation: previous.conversation, sessionKey, operation: store.operation(profile, previous.id), created: false };
   }
   const messages = input.messages;
   if (!Array.isArray(messages) || messages.length > 101 || messages.at(-1)?.role !== 'user' ||
@@ -92,7 +113,8 @@ export async function acceptChat(store, input, request, checkImages, prior = nul
     if (latest.content) text(latest.content, 'Message', 12000);
     store.profile(profile);
     if (target) store.conversation(profile, target);
-    const previous = apiRetry(store, profile, target, key);
+    const namedTarget = affinity && declaredConversation(store, profile, affinity);
+    const previous = !run && apiRetry(store, profile, target ?? namedTarget, key, affinity);
     if (previous) {
       if (JSON.stringify(store.attachments.digests(previous.id)) !== JSON.stringify(imageDigests(latest.images))) {
         throw new Rejected(409, 'Request key already names a different message.');
@@ -102,7 +124,7 @@ export async function acceptChat(store, input, request, checkImages, prior = nul
       checkImages(profile);
       attachments = [];
       for (const [index, image] of latest.images.entries()) {
-        const uploadKey = createHash('sha256').update(JSON.stringify([target, run ? 'run:' + run.key : key, index]))
+        const uploadKey = createHash('sha256').update(JSON.stringify([target, affinity, run ? 'run:' + run.key : key, index]))
           .update(image.bytes).digest('hex');
         const row = await store.attachments.upload(profile, { key: 'inline:' + uploadKey,
           name: 'Image ' + (index + 1) + '.' + image.extension, bytes: image.bytes });
@@ -112,14 +134,16 @@ export async function acceptChat(store, input, request, checkImages, prior = nul
   }
   return store.transaction(() => {
     store.profile(profile);
-    const previous = run ? runRetry(store, profile, run) : apiRetry(store, profile, target, key);
+    const namedTarget = affinity && declaredConversation(store, profile, affinity);
+    const selected = target ?? namedTarget;
+    const previous = run ? runRetry(store, profile, run) : apiRetry(store, profile, selected, key, affinity);
     if (run && previous) {
-      return { profile, conversation: previous.conversation, operation: store.operation(profile, previous.id), created: false };
+      return { profile, conversation: previous.conversation, sessionKey, operation: store.operation(profile, previous.id), created: false };
     }
-    const existing = target || previous?.conversation || (!run && store.one(`SELECT id FROM conversations WHERE profile=? AND channel='openai'
+    const existing = selected || previous?.conversation || (!run && !affinity && store.one(`SELECT id FROM conversations WHERE profile=? AND channel='openai'
       AND place='API Chat' AND closed IS NULL ORDER BY created DESC,rowid DESC LIMIT 1`, profile)?.id);
-    const conversation = existing ? store.conversation(profile, existing) :
-      store.addConversation(profile, { place: run ? 'API Run' : 'API Chat' }, 'openai');
+    const place = affinity ? 'API Session' : run ? 'API Run' : 'API Chat';
+    const conversation = existing ? store.conversation(profile, existing) : store.addConversation(profile, { place }, 'openai');
     if (!previous && supplied.length) {
       const current = store.all('SELECT speaker,content,operation FROM messages WHERE conversation=? ORDER BY seq DESC LIMIT ?',
         conversation.id, supplied.length).reverse();
@@ -135,8 +159,10 @@ export async function acceptChat(store, input, request, checkImages, prior = nul
       }
     }
     const accepted = store.acceptLocked(profile, conversation.id, { key, text: latest.content, attachments }, checkImages);
+    if (affinity && !namedTarget) store.run(`INSERT INTO compatibility_sessions VALUES (?,?,?)
+      ON CONFLICT(profile,client_key) DO UPDATE SET conversation=excluded.conversation`, profile, affinity, conversation.id);
     if (run) store.run('INSERT INTO compatibility_runs VALUES (?,?,?,?)', accepted.operation.id, profile, run.key, run.fingerprint);
-    return { profile, conversation: conversation.id, ...accepted };
+    return { profile, conversation: conversation.id, sessionKey, ...accepted };
   });
 }
 
@@ -175,9 +201,9 @@ export async function writeEvent(response, value, event = null, id = null) {
 }
 
 export async function chatCompletion({ store, input, request, response, start, waitForTurn, checkImages, json }) {
-  const { profile, conversation, operation, created } = await acceptChat(store, input, request, checkImages);
+  const { profile, conversation, sessionKey, operation, created } = await acceptChat(store, input, request, checkImages);
   if (created) start(operation.id);
-  response.setHeader('X-Tamanitomo-Conversation', conversation);
+  conversationHeaders(response, conversation, sessionKey);
   const base = { id: 'chatcmpl-' + operation.id, created: Math.floor(operation.created / 1000), model: profile };
   const usingStream = input.stream === true;
   let timing;
@@ -236,9 +262,9 @@ export async function createResponse({ store, input, request, response, start, w
   }
   const prior = priorResponseConversation(store, input);
   const messages = typeof input.input === 'string' ? [{ role: 'user', content: input.input }] : input.input;
-  const { profile, conversation, operation, created } = await acceptChat(store, { ...input, messages }, request, checkImages, prior);
+  const { profile, conversation, sessionKey, operation, created } = await acceptChat(store, { ...input, messages }, request, checkImages, prior);
   if (created) start(operation.id);
-  response.setHeader('X-Tamanitomo-Conversation', conversation);
+  conversationHeaders(response, conversation, sessionKey);
   const base = { id: 'resp_' + operation.id, object: 'response', created_at: Math.floor(operation.created / 1000),
     model: profile, status: 'in_progress', output: [], error: null, usage: null, store: true,
     previous_response_id: input.previous_response_id ?? null };

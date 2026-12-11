@@ -61,6 +61,11 @@ export class Store {
         reply_state TEXT NOT NULL CHECK(reply_state IN ('pending','sending','sent','failed','unknown')),
         PRIMARY KEY(profile,channel,external_id)
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS compatibility_sessions (
+        profile TEXT NOT NULL REFERENCES profiles(id), client_key TEXT NOT NULL,
+        conversation TEXT NOT NULL UNIQUE REFERENCES conversations(id),
+        PRIMARY KEY(profile,client_key)
+      ) STRICT;
       CREATE TABLE IF NOT EXISTS compatibility_runs (
         operation TEXT PRIMARY KEY REFERENCES operations(id),
         profile TEXT NOT NULL REFERENCES profiles(id), client_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
