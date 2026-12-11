@@ -210,9 +210,10 @@ async function refreshPanel() {
   if (view === 'memory') {
     el('held-facts').replaceChildren();
     el('accepted-facts').replaceChildren();
+    el('open-loops').replaceChildren();
     if (!selected) return;
     const prefix = '/profiles/' + selected;
-    const [held, facts] = await Promise.all([api(prefix + '/held-facts'), api(prefix + '/facts')]);
+    const [held, facts, loops] = await Promise.all([api(prefix + '/held-facts'), api(prefix + '/facts'), api(prefix + '/loops')]);
     if (selected !== profile || view !== panel) return;
     function action(label, address, data) {
       const btn = document.createElement('button');
@@ -236,6 +237,16 @@ async function refreshPanel() {
     el('accepted-facts').replaceChildren(...facts.map(item => {
       const row = formatArticle(item.statement, item.quote);
       row.append(action('Forget', '/facts/' + item.id + '/forget', {}));
+      return row;
+    }));
+    el('open-loops').replaceChildren(...loops.map(loop => {
+      const row = formatArticle(loop.title + ' · ' + loop.state,
+        [loop.detail, loop.gentleUse, loop.due ? new Date(loop.due).toLocaleString() : ''].filter(Boolean).join(' · '));
+      const choices = { open: ['paused', 'closed'], paused: ['open', 'closed'], closed: ['open'] };
+      const labels = { open: 'Reopen', paused: 'Pause', closed: 'Close' };
+      for (const state of choices[loop.state]) {
+        row.append(action(labels[state], '/loops/' + loop.id, { state, version: loop.version, key: crypto.randomUUID() }));
+      }
       return row;
     }));
     return;
@@ -829,4 +840,14 @@ handle('job-defaults', 'submit', async e => {
     await refreshPanel();
     say(rows.length ? 'Added ' + rows.length + ' scheduled routines.' : 'The default routines are already present.');
   }
+});
+
+handle('open-loop', 'submit', async e => {
+  const selected = profile;
+  const { title, detail, gentleUse, due } = e.target.elements;
+  await api('/profiles/' + selected + '/loops', post({
+    key: crypto.randomUUID(), title: title.value, detail: detail.value, gentleUse: gentleUse.value,
+    due: due.value ? new Date(due.value).toISOString() : null,
+  }));
+  if (selected === profile) { e.target.reset(); await refreshPanel(); }
 });

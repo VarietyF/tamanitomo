@@ -121,6 +121,15 @@
       <h2>Memory</h2>
       <h3>Proposed facts</h3><div id="held-facts"></div>
       <h3>Accepted facts</h3><div id="accepted-facts"></div>
+      <h3>Open loops</h3>
+      <form id="open-loop">
+        <label>Unfinished thread<input name="title" maxlength="160" required></label>
+        <label>Detail<textarea name="detail" maxlength="600"></textarea></label>
+        <label>When to bring it up<input name="gentleUse" maxlength="300" required></label>
+        <label>Follow-up time (optional)<input name="due" type="datetime-local"></label>
+        <button>Record open loop</button>
+      </form>
+      <div id="open-loops"></div>
     </section>
     <section id="private-panel" aria-label="Private chat" hidden>
       <h2>Private chat</h2>

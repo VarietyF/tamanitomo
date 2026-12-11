@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Rejected, text } from './store.mjs';
 
 export class WorkWindow {
-  constructor(store, { vault, presence, sensors, generate }) {
-    Object.assign(this, { store, vault, presence, sensors, generate });
+  constructor(store, { vault, presence, sensors, loops, generate }) {
+    Object.assign(this, { store, vault, presence, sensors, loops, generate });
     store.db.exec(`
       CREATE TABLE IF NOT EXISTS missions (
         id TEXT PRIMARY KEY, profile TEXT NOT NULL REFERENCES profiles(id), request_key TEXT NOT NULL,
@@ -76,6 +76,7 @@ export class WorkWindow {
     return {
       scene: scene ? { at: scene.at, activity: scene.activity, mood: scene.mood, location: scene.location } : null,
       observations: this.sensors?.context(profile, occurrence) ?? [],
+      callbacks: this.loops?.context(profile, '', occurrence) ?? [],
       recent: this.store.all(`SELECT kind,title,detail,basis FROM independent_activity
         WHERE profile=? ORDER BY occurrence DESC LIMIT 4`, profile),
     };
@@ -127,7 +128,7 @@ export class WorkWindow {
   }
   async autonomy({ profile, occurrence }) {
     const context = this.context(profile, occurrence);
-    const snapshot = JSON.stringify({ scene: context.scene, observations: context.observations,
+    const snapshot = JSON.stringify({ scene: context.scene, observations: context.observations, callbacks: context.callbacks,
       pendingMissions: this.store.one("SELECT count(*) AS n FROM missions WHERE profile=? AND state='pending'", profile).n });
     const previous = this.store.one('SELECT snapshot,considered FROM autonomy_input WHERE profile=?', profile);
     if (previous?.snapshot === snapshot && occurrence - previous.considered < 4 * 3600000) {

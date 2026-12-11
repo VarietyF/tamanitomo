@@ -49,7 +49,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, relationship, work, hygiene, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, relationship, work, hygiene, loops, token, log = console }) {
   const operations = new Map();
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
@@ -322,6 +322,12 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (section === 'history' && parts.length === 4 && req.method === 'GET') {
       return json(res, 200, store.searchOwnerMessages(profile, url.searchParams.get('query')));
+    }
+    if (loops && section === 'loops') {
+      if (parts.length === 4 && req.method === 'GET') return json(res, 200, loops.list(profile));
+      if (parts.length === 4 && req.method === 'POST') return json(res, 201, loops.add(profile, await body(req)));
+      if (parts.length === 5 && req.method === 'POST') return json(res, 200, loops.revise(profile, id, await body(req)));
+      if (action === 'history' && req.method === 'GET') return json(res, 200, loops.history(profile, id));
     }
     if (section === 'commitments' && parts.length === 4 && req.method === 'GET') {
       return json(res, 200, store.commitments(profile));

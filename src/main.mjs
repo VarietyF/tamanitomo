@@ -7,6 +7,7 @@ import { createVault } from './vault.mjs';
 import { Store } from './store.mjs';
 import { createPiRuntime } from './pi-runtime.mjs';
 import { Scheduler } from './scheduler.mjs';
+import { OpenLoops } from './open-loops.mjs';
 import { Hygiene } from './hygiene.mjs';
 import { WorkWindow } from './work-window.mjs';
 import { Relationship } from './relationship.mjs';
@@ -50,8 +51,9 @@ const presence = new Presence(store);
 const offRecord = new OffRecord(store, request => runtime.offRecord(request));
 const sensors = new Sensors(store, { offRecord });
 const relationship = new Relationship(store, offRecord);
+const loops = new OpenLoops(store, { zoneOf: profile => outbox.policy(profile).zone });
 const runtime = await createPiRuntime({
-  directory, store, presence, sensors, vault, model, routes, routePlans, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
+  directory, store, presence, sensors, vault, loops, model, routes, routePlans, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
   provider: process.env.TAMANITOMO_PROVIDER || 'openai',
   baseUrl: process.env.TAMANITOMO_BASE_URL,
   apiKey: process.env.TAMANITOMO_API_KEY,
@@ -78,7 +80,7 @@ const outbox = new Outbox(store, { transports, offRecord, onPolicyChange: (profi
 const quietHours = new AdaptiveQuietHours(store, outbox);
 const journal = new Journal(store);
 const reflections = new Reflections(store, request => runtime.reflect(request));
-const work = new WorkWindow(store, { vault, presence, sensors, generate: request => runtime.independent(request) });
+const work = new WorkWindow(store, { vault, presence, sensors, loops, generate: request => runtime.independent(request) });
 const hygiene = new Hygiene(store);
 const checkin = new Checkin(store, request => runtime.checkin(request));
 const health = new HealthWatch(store, { directory });
@@ -121,7 +123,7 @@ handlers.set('checkin', request => checkin.run(request));
 handlers.set('daily', dailyJournal(journal, request => runtime.journal(request)));
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
 const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin', 'timeline', 'window', 'autonomy', ...presenceJobs, ...reflectionJobs] });
-const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, relationship, work, hygiene, token });
+const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, relationship, work, hygiene, loops, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);

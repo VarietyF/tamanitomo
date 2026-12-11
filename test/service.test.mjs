@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { Store } from '../src/store.mjs';
 import { createService } from '../src/service.mjs';
 import { createPiRuntime } from '../src/pi-runtime.mjs';
+import { OpenLoops } from '../src/open-loops.mjs';
 import { createVault } from '../src/vault.mjs';
 import { projectHistory } from '../src/context.mjs';
 
@@ -34,12 +35,16 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
     const first = requests.length === 1;
     const searchNote = input.messages.at(-1).role === 'user' &&
       JSON.stringify(input.messages.at(-1).content).includes('Fetch the kitchen note');
-    const wantsTool = first || searchNote;
+    const ownerLoop = input.messages.at(-1).role === 'user' && JSON.stringify(input.messages.at(-1).content).includes('Remember to ask about my kiln');
+    const wantsTool = first || searchNote || ownerLoop;
     const delta = first
       ? { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-fixture', type: 'function',
         function: { name: 'record_commitment', arguments: JSON.stringify({ summary: 'Water basil' }) } }] }
       : searchNote ? { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-note', type: 'function',
         function: { name: 'read_shared_note', arguments: JSON.stringify({ path: 'kitchen.md' }) } }] }
+      : ownerLoop ? { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-loop', type: 'function',
+        function: { name: 'record_open_loop', arguments: JSON.stringify({ title: 'The kiln', quote: 'ask about my kiln',
+          gentleUse: 'Ask when the owner brings up pottery.' }) } }] }
       : { role: 'assistant', content: 'Fixture reply.' };
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     for (const [part, finish_reason] of [[delta, null], [{}, wantsTool ? 'tool_calls' : 'stop']]) {
@@ -56,11 +61,12 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
   async function boot() {
     store = new Store(db);
     vault = createVault(dir, store);
-    const runtime = await createPiRuntime({ directory: dir, store, vault, routes: [
+    const loops = new OpenLoops(store);
+    const runtime = await createPiRuntime({ directory: dir, store, vault, loops, routes: [
       { baseUrl: providerUrl + '/primary/v1', model: 'fixture', apiKey: 'fixture-primary' },
       { baseUrl: providerUrl + '/backup/v1', model: 'fixture', apiKey: 'fixture-backup' },
     ] });
-    service = createService({ store, runtime, vault, token: 'test-token', log: { error() {} } });
+    service = createService({ store, runtime, vault, loops, token: 'test-token', log: { error() {} } });
     origin = await listen(service.server);
   }
   async function api(path, body, expected = 200) {
@@ -129,6 +135,14 @@ test('a fresh Pi companion streams, commits a typed tool, resumes from history a
     await assert.rejects(vault.readShared(q.id, 'kitchen.md'), /No shared note/);
     await vault.write(p.id, 'kitchen.md', { version: note.version, content: 'Private updated version.' });
     assert.equal(vault.hasShared(p.id), false);
+    const loopTurn = await api(scope + '/turns', { key: 'loop', text: 'Remember to ask about my kiln' }, 202);
+    assert.match(await api('/' + p.id + '/operations/' + loopTurn.id + '/events'), /event: completed/);
+    const [saved] = await api('/' + p.id + '/loops');
+    assert.equal(saved.quote, 'ask about my kiln');
+    assert.deepEqual(await api('/' + q.id + '/loops'), []);
+    const follow = await api(scope + '/turns', { key: 'follow', text: 'The kiln is ready now' }, 202);
+    assert.match(await api('/' + p.id + '/operations/' + follow.id + '/events'), /event: completed/);
+    assert.match(requests.at(-1).messages.find(message => message.role === 'system').content, /Relevant unfinished threads.*Ask when the owner/);
     await assert.rejects(vault.readShared(p.id, 'kitchen.md'), /No shared note/);
   } finally {
     if (service) await service.stop();

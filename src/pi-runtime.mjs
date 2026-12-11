@@ -9,7 +9,7 @@ import { ModelPreferences } from './model-preferences.mjs';
 import { vaultTools } from './vault-tools.mjs';
 import { registerRoutes } from './model-routes.mjs';
 
-export async function createPiRuntime({ directory, provider, model, baseUrl, apiKey, routes, routePlans, allowRemoteFallback, store, presence, sensors, vault }) {
+export async function createPiRuntime({ directory, provider, model, baseUrl, apiKey, routes, routePlans, allowRemoteFallback, store, presence, sensors, vault, loops }) {
   const cwd = join(directory, 'pi-workspace');
   await mkdir(cwd, { recursive: true, mode: 0o700 });
   const models = await ModelRuntime.create({ authPath: join(cwd, 'auth.json'), modelsPath: join(cwd, 'models.json') });
@@ -128,8 +128,25 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
       const selected = models.getModel(plan.selected.provider, plan.selected.model);
       if (!selected) throw new Error('Configured model unavailable');
       const noteTools = vault?.hasShared(turn.profile) ? vaultTools(vault, turn.profile, signal) : [];
+      const loopTools = loops ? [{
+        name: 'record_open_loop', label: 'Record an open loop',
+        description: 'Remember an unfinished thread or follow-up the owner explicitly asked to keep. Quote the owner’s current turn exactly.',
+        parameters: { type: 'object', additionalProperties: false, required: ['title', 'gentleUse', 'quote'],
+          properties: { title: { type: 'string', maxLength: 160 }, detail: { type: 'string', maxLength: 600 },
+            gentleUse: { type: 'string', maxLength: 300 }, quote: { type: 'string', maxLength: 500 },
+            due: { type: 'string', description: 'Optional confirmed date and time in ISO 8601 with timezone.' } } },
+        async execute(call, input, toolSignal) {
+          signal.throwIfAborted();
+          toolSignal?.throwIfAborted();
+          const receipt = loops.fromTurn(id, call, input);
+          return { content: [{ type: 'text', text: JSON.stringify(receipt) }], details: receipt };
+        },
+      }] : [];
+      const activeLoops = loops?.context(turn.profile, turn.input) ?? [];
+      const followThrough = activeLoops.length ? '\n\nRelevant unfinished threads (saved records). Consider each gentleUse note, ' +
+        'and raise an item only when it fits the conversation: ' + JSON.stringify(activeLoops) : '';
       const settings = settingsForTurn(plan);
-      const loader = await loaderFor(settings, persona(profile) + lifeContext + sensed + context + handoffContext);
+      const loader = await loaderFor(settings, persona(profile) + lifeContext + sensed + context + handoffContext + followThrough);
       const sessionManager = SessionManager.inMemory(cwd);
       for (const row of projectHistory(store.history(id))) {
         const content = [{ type: 'text', text: row.content }];
@@ -143,7 +160,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
       const { session } = await createAgentSession({
         cwd, agentDir: cwd, settingsManager: settings, resourceLoader: loader,
         sessionManager, modelRuntime: models, model: selected, thinkingLevel: plan.selected.reasoning,
-        tools: ['record_commitment', 'recall_memory', ...noteTools.map(tool => tool.name)],
+        tools: ['record_commitment', 'recall_memory', ...noteTools.map(tool => tool.name), ...loopTools.map(tool => tool.name)],
         customTools: [{
           name: 'record_commitment', label: 'Record commitment',
           description: 'Record a short commitment explicitly made or requested by the owner in the current turn.',
@@ -165,7 +182,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
             const results = recallFacts(store.facts(turn.profile, 1000), query);
             return { content: [{ type: 'text', text: JSON.stringify(results) }], details: { count: results.length } };
           },
-        }, ...noteTools],
+        }, ...noteTools, ...loopTools],
       });
       let failed = false;
       let active = true;

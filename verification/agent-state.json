@@ -59,7 +59,9 @@
         "deterministic bounded recall tool",
         "bounded confirmed cross-channel handoff",
         "settled owner conversation check-in, atomic cursor, exact-source held facts, browser accept/dismiss/forget",
-        "private chat keeps text outside persisted transcript, recall and reflection"
+        "private chat keeps text outside persisted transcript, recall and reflection",
+        "open loops retain revision history and project only relevant or locally due records",
+        "Pi records an explicitly requested loop through an idempotent tool with exact current-turn evidence"
       ],
       "remaining": [
         "kept private line and broader baseline continuity",

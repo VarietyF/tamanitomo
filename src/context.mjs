@@ -23,7 +23,7 @@ export function persona(profile) {
   ].join('\n\n');
 }
 
-function words(text) {
+export function words(text) {
   return new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
 }
 

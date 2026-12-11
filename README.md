@@ -123,6 +123,11 @@ available to the chat model on request. Saving changed content ends sharing for
 that version. Note tools are absent from profiles without shared notes and read
 bounded excerpts on demand.
 
+Open loops live under **Memory**. Record an unfinished thread and when it is
+appropriate to bring it up. A companion can save a loop from an explicit owner
+request with a verbatim quote. Paused and closed records stay in history. Chat
+receives only a bounded selection of relevant or due open loops.
+
 The conversation view reports time to first streamed text, total reply time,
 provider-reported token counts, and tool errors. The service persists the first
 stream fragment immediately, then batches later fragments in 25 ms windows.
