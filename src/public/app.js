@@ -166,8 +166,8 @@ async function refreshPanel() {
     el('wardrobe').replaceChildren();
     if (!selected) return;
     const prefix = '/profiles/' + selected;
-    const [life, garments, sensors, relationship] = await Promise.all([
-      api(prefix + '/presence'), api(prefix + '/wardrobe'), api(prefix + '/sensors'), api(prefix + '/relationship'),
+    const [life, garments, sensors, relationship, models] = await Promise.all([
+      api(prefix + '/presence'), api(prefix + '/wardrobe'), api(prefix + '/sensors'), api(prefix + '/relationship'), api(prefix + '/model-settings'),
     ]);
     if (selected !== profile || view !== panel) return;
     for (const scene of life.history.slice(0, 10)) {
@@ -185,6 +185,16 @@ async function refreshPanel() {
       return formatArticle(row.name + (row.state === 'unavailable' ? ' · unavailable' : ''), summary);
     }));
     displayRelationship(relationship);
+    const modelSettings = el('model-settings').elements;
+    for (const workload of ['chat', 'background']) {
+      const field = modelSettings[workload];
+      field.replaceChildren(...models.plans.map(plan =>
+        new Option(plan.id + ' · ' + plan.model + (plan.loopbackOnly ? ' · loopback' : ''), plan.id)));
+      if (!models.plans.some(plan => plan.id === models.selected[workload])) {
+        field.prepend(new Option(models.selected[workload] + ' · unavailable', models.selected[workload]));
+      }
+      field.value = models.selected[workload];
+    }
     for (const garment of garments) el('wardrobe').append(formatArticle(garment.name, garment.coverage));
     return;
   }
@@ -801,4 +811,11 @@ handle('archive-month', 'change', async e => {
     ...rows.journal.map(row => formatArticle(row.day, row.content)),
     ...rows.activities.map(row => formatArticle(row.title, row.detail)),
   );
+});
+
+handle('model-settings', 'submit', async e => {
+  const selected = profile;
+  const { chat, background } = e.target.elements;
+  await api('/profiles/' + selected + '/model-settings', post({ chat: chat.value, background: background.value }));
+  if (selected === profile) say('Model choices saved.');
 });

@@ -95,13 +95,15 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
         const cancelled = controller.signal.aborted;
         store.finish(id, cancelled ? 'cancelled' : 'completed', { reply });
         if (!cancelled) await settleTelegram(id);
-      } catch {
+      } catch (error) {
         try { flush(); }
         catch { log.error('Could not write streamed text', { operation: id }); }
         if (controller.signal.aborted) store.finish(id, 'cancelled');
         else {
           log.error('A companion turn failed', { operation: id });
-          store.finish(id, 'failed', { error: 'The model turn failed. Check the configured provider and model.' });
+          const message = error instanceof Rejected && error.status === 503
+            ? error.message : 'The model turn failed. Check the configured provider and model.';
+          store.finish(id, 'failed', { error: message });
         }
       }
     })();
@@ -180,6 +182,10 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     if (parts.length === 2) {
       if (req.method === 'GET') return json(res, 200, store.profiles());
       if (req.method === 'POST') return json(res, 201, store.addProfile(await body(req)));
+    }
+    if (runtime.preferences && section === 'model-settings' && parts.length === 4) {
+      if (req.method === 'GET') return json(res, 200, runtime.preferences.read(profile));
+      if (req.method === 'POST') return json(res, 200, runtime.preferences.configure(profile, await body(req)));
     }
     if (vault && section === 'vault' && parts.length === 4 && req.method === 'GET') {
       const notePath = url.searchParams.get('path');

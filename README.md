@@ -40,6 +40,13 @@ to name each endpoint’s environment variable. The single-endpoint settings abo
 work. Set `TAMANITOMO_ALLOW_REMOTE_FALLBACK=1` to allow a loopback route to fall back
 to a hosted route.
 
+Set `TAMANITOMO_MODEL_PLANS` to an object whose values are ordered route arrays.
+The `default` plan can come from that object or the single-route settings above.
+Under **Companion life → Companion models**, choose a plan for conversation and
+a plan for background routines independently for each profile. If a saved plan
+is removed from configuration, select another plan before the affected workload runs.
+
+
 For a Telegram connection, set `TAMANITOMO_TELEGRAM_BOT_TOKEN`,
 `TAMANITOMO_TELEGRAM_CHAT_ID`, and `TAMANITOMO_TELEGRAM_PROFILE`. To receive private
 messages, also set `TAMANITOMO_TELEGRAM_OWNER_ID` and

@@ -32,11 +32,17 @@ const token = process.env.TAMANITOMO_TOKEN || randomBytes(32).toString('base64ur
 const port = Number(process.env.TAMANITOMO_PORT || 8770);
 const model = process.env.TAMANITOMO_MODEL;
 const routesConfig = process.env.TAMANITOMO_ROUTES;
-if (!model && !routesConfig) throw new Error('Set TAMANITOMO_MODEL or TAMANITOMO_ROUTES before starting.');
-const routes = routesConfig && JSON.parse(routesConfig).map(({ credentialEnv, ...route }) => ({
-  ...route,
-  apiKey: credentialEnv ? process.env[credentialEnv] : undefined,
-}));
+const plansConfig = process.env.TAMANITOMO_MODEL_PLANS;
+if (!model && !routesConfig && !plansConfig) throw new Error('Configure a model or model plans before starting.');
+function resolveCredentials(input) {
+  return input.map(({ credentialEnv, ...route }) => ({
+    ...route,
+    apiKey: credentialEnv ? process.env[credentialEnv] : undefined,
+  }));
+}
+const routes = routesConfig && resolveCredentials(JSON.parse(routesConfig));
+const routePlans = plansConfig && Object.fromEntries(Object.entries(JSON.parse(plansConfig))
+  .map(([name, value]) => [name, resolveCredentials(value)]));
 const unlock = lockInstance(directory);
 const store = new Store(join(directory, 'companion.sqlite'));
 const vault = createVault(directory, store);
@@ -45,7 +51,7 @@ const offRecord = new OffRecord(store, request => runtime.offRecord(request));
 const sensors = new Sensors(store, { offRecord });
 const relationship = new Relationship(store, offRecord);
 const runtime = await createPiRuntime({
-  directory, store, presence, sensors, vault, model, routes, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
+  directory, store, presence, sensors, vault, model, routes, routePlans, allowRemoteFallback: process.env.TAMANITOMO_ALLOW_REMOTE_FALLBACK === '1',
   provider: process.env.TAMANITOMO_PROVIDER || 'openai',
   baseUrl: process.env.TAMANITOMO_BASE_URL,
   apiKey: process.env.TAMANITOMO_API_KEY,

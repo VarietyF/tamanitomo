@@ -112,10 +112,12 @@
       "verified": [
         "ordered model fallback after committed tool without replay",
         "fallback endpoint uses its own credential",
-        "loopback-only route cannot use hosted fallback without explicit opt-in"
+        "loopback-only route cannot use hosted fallback without explicit opt-in",
+        "profile-local conversation and background model plan choices with separately scoped credentials",
+        "stale plan choice fails closed without defaulting to another provider"
       ],
       "remaining": [
-        "per-profile provider UI, OAuth and credential lifecycle, workload and job overrides, free bundle, complete route coverage"
+        "OAuth and credential lifecycle, per-job overrides, free bundle, complete route coverage"
       ]
     },
     "R09": {
