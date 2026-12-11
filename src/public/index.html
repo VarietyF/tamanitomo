@@ -28,6 +28,7 @@
           <button type="button" id="show-journal">Journal</button>
           <button type="button" id="show-jobs">Jobs</button>
           <button type="button" id="show-vault">Vault</button>
+          <button type="button" id="show-memory">Memory</button>
         </nav>
       </section>
     </aside>
@@ -51,7 +52,7 @@
       <h2>Scheduled jobs</h2>
       <div id="jobs-list"></div>
       <form id="job-form">
-        <label>Routine<select name="kind"><option value="daily">Daily reflection</option><option value="rollover">Morning rollover</option><option value="dispatch">Outbox dispatch</option></select></label>
+        <label>Routine<select name="kind"><option value="daily">Daily reflection</option><option value="rollover">Morning rollover</option><option value="dispatch">Outbox dispatch</option><option value="checkin">Conversation check-in</option><option value="vault">Vault snapshot</option></select></label>
         <label>Schedule<input name="expression" value="0 4 * * *" required></label>
         <label>Timezone<input name="zone" value="UTC" required></label>
         <label class="inline"><input name="enabled" type="checkbox"> Run automatically</label>
@@ -68,6 +69,11 @@
         <label>Markdown<textarea name="content"></textarea></label>
         <button>Save note</button>
       </form>
+    </section>
+    <section id="memory-panel" aria-label="Memory review" hidden>
+      <h2>Memory</h2>
+      <h3>Proposed facts</h3><div id="held-facts"></div>
+      <h3>Accepted facts</h3><div id="accepted-facts"></div>
     </section>
   </main>
   <p id="status" role="status"></p>

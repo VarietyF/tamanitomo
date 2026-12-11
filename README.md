@@ -48,6 +48,12 @@ Telegram webhook at `/integrations/telegram` with that secret. A fresh profileâ€
 proactive outreach is disabled. Browser and Telegram conversations carry separate
 threads with bounded handoff context.
 
+Schedule **Conversation check-in** to suggest reviewable facts from settled
+conversations. It waits until a conversation has been quiet for 20 minutes, and
+its proposals only enter recall after acceptance in Memory. **Vault snapshot**
+saves a local Git commit when Markdown notes change. Git must be installed for
+that routine.
+
 ## Verification
 
 Run `npm test` and `npm run verify:runtime`. The strict `npm run verify:parity`

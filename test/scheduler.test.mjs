@@ -54,3 +54,35 @@ test('scheduler interruption has one durable terminal result and no replay', asy
     assert.equal(calls, 1);
   } finally { store.close(); }
 });
+
+test('maintenance dispatch continues while a model run occupies one profile slot', async () => {
+  let now = Date.parse('2026-03-20T05:30:00Z');
+  const store = new Store(':memory:', () => now);
+  let release;
+  const slow = new Promise(resolve => { release = resolve; });
+  try {
+    const profile = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Friendly' }).id;
+    const calls = [];
+    const handlers = new Map([
+      ['daily', async () => { calls.push('daily'); await slow; return { state: 'completed' }; }],
+      ['checkin', () => { calls.push('checkin'); return { state: 'completed' }; }],
+      ['dispatch', () => { calls.push('dispatch'); return { state: 'completed' }; }],
+    ]);
+    const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin'] });
+    for (const [kind, expression] of Object.entries({ daily: '0 6 * * *', checkin: '1 6 * * *', dispatch: '* * * * *' })) {
+      scheduler.upsert(profile, { kind, expression, zone: 'UTC', paused: false });
+    }
+    now = Date.parse('2026-03-20T06:00:00Z');
+    scheduler.pump();
+    now += 60_000;
+    scheduler.pump();
+    assert.deepEqual(calls, ['dispatch', 'daily']);
+    await new Promise(resolve => setImmediate(resolve));
+    scheduler.pump();
+    assert.deepEqual(calls, ['dispatch', 'daily', 'dispatch']);
+    release();
+    await scheduler.drain();
+    await scheduler.tick();
+    assert.deepEqual(calls, ['dispatch', 'daily', 'dispatch', 'checkin']);
+  } finally { release(); store.close(); }
+});

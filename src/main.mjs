@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { lockInstance } from './instance-lock.mjs';
+import { vaultSnapshot } from './vault-history.mjs';
 import { createVault } from './vault.mjs';
 import { Store } from './store.mjs';
 import { createPiRuntime } from './pi-runtime.mjs';
@@ -9,6 +10,7 @@ import { Scheduler } from './scheduler.mjs';
 import { Outbox } from './outbox.mjs';
 import { telegramDelivery, telegramIngress } from './telegram.mjs';
 import { Journal, dailyJournal } from './journal.mjs';
+import { Checkin } from './checkin.mjs';
 import { createMaintenance } from './maintenance.mjs';
 import { createService } from './service.mjs';
 
@@ -52,11 +54,14 @@ if (process.env.TAMANITOMO_TELEGRAM_BOT_TOKEN) {
 const outbox = new Outbox(store, { transports });
 const journal = new Journal(store);
 const vault = createVault(directory, store);
+const checkin = new Checkin(store, request => runtime.checkin(request));
 const handlers = createMaintenance();
+handlers.set('vault', vaultSnapshot(vault));
+handlers.set('checkin', request => checkin.run(request));
 handlers.set('daily', dailyJournal(journal, request => runtime.journal(request)));
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
-const scheduler = new Scheduler(store, { handlers });
-const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, token });
+const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin'] });
+const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);
@@ -64,9 +69,8 @@ await new Promise((done, reject) => {
 scheduler.recover();
 outbox.recover();
 const replyRecovery = service.recoverReplies();
-let ticking;
 const timer = setInterval(() => {
-  if (!ticking) ticking = scheduler.tick().catch(() => console.error('Scheduler tick failed.')).finally(() => { ticking = undefined; });
+  try { scheduler.pump(); } catch { console.error('Scheduler tick failed.'); }
 }, 15_000);
 console.log('Tamanitomo is running at http://127.0.0.1:' + service.server.address().port);
 if (!process.env.TAMANITOMO_TOKEN) console.log('Access token for this run:', token);
@@ -75,7 +79,7 @@ async function stop() {
   if (stopping) return;
   stopping = true;
   clearInterval(timer);
-  try { await Promise.all([service.stop(), ticking, replyRecovery]); }
+  try { await Promise.all([service.stop(), scheduler.drain(), replyRecovery]); }
   finally { store.close(); unlock(); }
 }
 process.on('SIGINT', () => void stop());

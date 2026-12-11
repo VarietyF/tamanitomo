@@ -272,32 +272,33 @@ export class Store {
       AND NOT EXISTS (SELECT 1 FROM forgotten_facts f WHERE f.id=old.id)
       ORDER BY old.seq DESC LIMIT ?`, profile, limit);
   }
-  remember({ profile, evidence, statement, quote, supersedes = null }) {
+  remember(input) {
+    return this.transaction(() => this.rememberLocked(input));
+  }
+  rememberLocked({ profile, evidence, statement, quote, supersedes = null }) {
     const clean = text(statement, 'Fact', 500);
     const exact = text(quote, 'Owner quote', 500);
     if (typeof evidence !== 'string') throw new Rejected(400, 'An owner message ID is required.');
-    return this.transaction(() => {
-      const row = this.one(`SELECT m.content FROM messages m JOIN conversations c ON m.conversation=c.id
-         WHERE m.id=? AND c.profile=? AND m.speaker='owner'`, evidence, profile);
-      if (!row) throw new Rejected(404, 'Owner message not found.');
-      if (!row.content.includes(exact)) throw new Rejected(422, 'The quote must appear verbatim in the owner message.');
-      if (supersedes !== null) {
-        if (typeof supersedes !== 'string') throw new Rejected(400, 'Invalid fact ID.');
-        const prior = this.one(`SELECT id FROM facts WHERE id=? AND profile=?
-          AND NOT EXISTS (SELECT 1 FROM facts newer WHERE newer.supersedes=facts.id)
-          AND NOT EXISTS (SELECT 1 FROM forgotten_facts f WHERE f.id=facts.id)`, supersedes, profile);
-        if (!prior) throw new Rejected(404, 'An active fact to correct was not found.');
-      }
-      const existing = this.one(`SELECT old.id,old.statement,old.quote,old.evidence,old.created FROM facts old
-        WHERE old.profile=? AND old.statement=? AND old.quote=? AND old.evidence=?
-        AND NOT EXISTS (SELECT 1 FROM facts newer WHERE newer.supersedes=old.id)
-        AND NOT EXISTS (SELECT 1 FROM forgotten_facts f WHERE f.id=old.id)`, profile, clean, exact, evidence);
-      if (existing && supersedes === null) return existing;
-      const result = { id: randomUUID(), statement: clean, quote: exact, evidence, created: this.clock() };
-      this.run('INSERT INTO facts(id,profile,statement,quote,evidence,supersedes,created) VALUES (?,?,?,?,?,?,?)',
-        result.id, profile, clean, exact, evidence, supersedes, result.created);
-      return result;
-    });
+    const row = this.one(`SELECT m.content FROM messages m JOIN conversations c ON m.conversation=c.id
+       WHERE m.id=? AND c.profile=? AND m.speaker='owner'`, evidence, profile);
+    if (!row) throw new Rejected(404, 'Owner message not found.');
+    if (!row.content.includes(exact)) throw new Rejected(422, 'The quote must appear verbatim in the owner message.');
+    if (supersedes !== null) {
+      if (typeof supersedes !== 'string') throw new Rejected(400, 'Invalid fact ID.');
+      const prior = this.one(`SELECT id FROM facts WHERE id=? AND profile=?
+        AND NOT EXISTS (SELECT 1 FROM facts newer WHERE newer.supersedes=facts.id)
+        AND NOT EXISTS (SELECT 1 FROM forgotten_facts f WHERE f.id=facts.id)`, supersedes, profile);
+      if (!prior) throw new Rejected(404, 'An active fact to correct was not found.');
+    }
+    const existing = this.one(`SELECT old.id,old.statement,old.quote,old.evidence,old.created FROM facts old
+      WHERE old.profile=? AND old.statement=? AND old.quote=? AND old.evidence=?
+      AND NOT EXISTS (SELECT 1 FROM facts newer WHERE newer.supersedes=old.id)
+      AND NOT EXISTS (SELECT 1 FROM forgotten_facts f WHERE f.id=old.id)`, profile, clean, exact, evidence);
+    if (existing && supersedes === null) return existing;
+    const result = { id: randomUUID(), statement: clean, quote: exact, evidence, created: this.clock() };
+    this.run('INSERT INTO facts(id,profile,statement,quote,evidence,supersedes,created) VALUES (?,?,?,?,?,?,?)',
+      result.id, profile, clean, exact, evidence, supersedes, result.created);
+    return result;
   }
   forget(profile, id) {
     if (!this.one('SELECT 1 FROM facts WHERE id=? AND profile=?', id, profile)) throw new Rejected(404, 'Fact not found.');

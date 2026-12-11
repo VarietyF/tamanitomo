@@ -36,3 +36,21 @@ test('Markdown vault is profile-scoped, path-contained, and uses optimistic writ
     }
   } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
 });
+
+test('vault snapshot stores Markdown changes in a local repository and skips an unchanged vault', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { vaultSnapshot } = await import('../src/vault-history.mjs');
+  const directory = await mkdtemp(join(tmpdir(), 'tamanitomo-vault-history-'));
+  const store = new Store(':memory:');
+  try {
+    const profile = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Friendly' }).id;
+    const vault = createVault(directory, store);
+    const run = vaultSnapshot(vault);
+    await vault.write(profile, 'Day.md', { version: null, content: 'The first day.' });
+    await writeFile(join(await vault.root(profile), '.env'), 'a local secret');
+    assert.equal((await run({ profile })).state, 'completed');
+    assert.equal((await run({ profile })).state, 'skipped');
+    const files = execFileSync('git', ['ls-tree', '--name-only', 'HEAD'], { cwd: await vault.root(profile), encoding: 'utf8' });
+    assert.equal(files.trim(), 'Day.md');
+  } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
+});

@@ -109,7 +109,7 @@ function formatArticle(title, summary) {
 
 function openPanel(name) {
   panel = name;
-  for (const id of ['chat', 'journal', 'jobs', 'vault']) el(id + '-panel').hidden = id !== name;
+  for (const id of ['chat', 'journal', 'jobs', 'vault', 'memory']) el(id + '-panel').hidden = id !== name;
   return refreshPanel();
 }
 
@@ -117,6 +117,39 @@ async function refreshPanel() {
   const view = panel;
   const selected = profile;
   if (view === 'chat') return;
+  if (view === 'memory') {
+    el('held-facts').replaceChildren();
+    el('accepted-facts').replaceChildren();
+    if (!selected) return;
+    const prefix = '/profiles/' + selected;
+    const [held, facts] = await Promise.all([api(prefix + '/held-facts'), api(prefix + '/facts')]);
+    if (selected !== profile || view !== panel) return;
+    function action(label, address, data) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = label;
+      btn.addEventListener('click', async () => {
+        if (profile !== selected) return;
+        btn.disabled = true;
+        try { await api(prefix + address, post(data)); await refreshPanel(); }
+        catch (error) { say(error.message); }
+        finally { btn.disabled = false; }
+      });
+      return btn;
+    }
+    el('held-facts').replaceChildren(...held.map(item => {
+      const row = formatArticle(item.statement, item.quote);
+      row.append(action('Accept', '/held-facts/' + item.id + '/review', { decision: 'accept' }),
+        action('Dismiss', '/held-facts/' + item.id + '/review', { decision: 'dismiss' }));
+      return row;
+    }));
+    el('accepted-facts').replaceChildren(...facts.map(item => {
+      const row = formatArticle(item.statement, item.quote);
+      row.append(action('Forget', '/facts/' + item.id + '/forget', {}));
+      return row;
+    }));
+    return;
+  }
   if (view === 'vault') {
     el('vault-notes').replaceChildren();
     if (!selected) return;
@@ -222,7 +255,7 @@ handle('cancel', 'click', async () => {
   if (current?.operation) await api('/profiles/' + current.profile + '/operations/' + current.operation.id + '/cancel', { method: 'POST' });
 });
 
-for (const name of ['chat', 'journal', 'jobs', 'vault']) handle('show-' + name, 'click', () => openPanel(name));
+for (const name of ['chat', 'journal', 'jobs', 'vault', 'memory']) handle('show-' + name, 'click', () => openPanel(name));
 handle('journal-note', 'submit', async e => {
   if (!profile) return;
   const fields = Object.fromEntries(new FormData(e.target));

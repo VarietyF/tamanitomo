@@ -99,6 +99,7 @@ export function createVault(directory, store) {
   }
 
   return {
+    root: profileRoot,
     async list(id) {
       const home = await profileRoot(id);
       const notes = [];

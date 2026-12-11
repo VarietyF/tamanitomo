@@ -55,10 +55,11 @@
         "profile-scoped literal transcript search",
         "fact supersession and forgetting",
         "deterministic bounded recall tool",
-        "bounded confirmed cross-channel handoff"
+        "bounded confirmed cross-channel handoff",
+        "settled owner conversation check-in, atomic cursor, exact-source held facts, browser accept/dismiss/forget"
       ],
       "remaining": [
-        "reflection plans, off-record, held facts, long session and handoff acceptance"
+        "off-record, semantic reflection plans, long session and handoff acceptance"
       ]
     },
     "R05": {
@@ -68,10 +69,11 @@
         "no-model rollover and outbox dispatch core",
         "quiet hours, daily cap, expiry, fail-closed delivery and no resend",
         "first model-backed scheduled daily journal",
-        "profile-scoped journal, exact source IDs, and one result per date"
+        "profile-scoped journal, exact source IDs, and one result per date",
+        "scheduled check-in, zero-model vault snapshots, and no-model dispatch continues while inference is active"
       ],
       "remaining": [
-        "check-in triggering and remaining routines",
+        "remaining routines and broader reflection actions",
         "settings, fixture-based baseline clock comparison and lifecycle tests"
       ]
     },
@@ -123,7 +125,8 @@
     "R08": {
       "status": "in_progress",
       "verified": [
-        "profile-owned plain Markdown vault with path checks and versioned writes"
+        "profile-owned plain Markdown vault with path checks and versioned writes",
+        "scheduled local Git snapshots for Markdown notes"
       ],
       "remaining": [
         "vault Git maintenance, search and backlinks, share policy, senses, relationship, viewing and devices"

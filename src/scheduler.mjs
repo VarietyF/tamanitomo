@@ -3,9 +3,11 @@ import { CronExpressionParser } from 'cron-parser';
 import { Rejected, text } from './store.mjs';
 
 export class Scheduler {
-  constructor(store, { handlers, clock = store.clock, log = console }) {
+  constructor(store, { handlers, modelJobs = [], maxModelRuns = 2, clock = store.clock, log = console }) {
     this.store = store;
     this.handlers = handlers;
+    this.modelJobs = new Set(modelJobs);
+    this.maxModelRuns = maxModelRuns;
     this.clock = clock;
     this.log = log;
     this.active = new Set();
@@ -60,6 +62,11 @@ export class Scheduler {
       const job = this.store.one('SELECT * FROM jobs WHERE id=? AND paused=0 AND next_at<=?', id, now);
       if (!job || !this.handlers.has(job.kind)) return;
       if (this.store.one("SELECT 1 FROM job_runs WHERE job=? AND state='running'", id)) return;
+      if (this.modelJobs.has(job.kind)) {
+        const running = this.store.all(`SELECT j.profile,j.kind FROM job_runs r
+          JOIN jobs j ON j.id=r.job WHERE r.state='running'`).filter(row => this.modelJobs.has(row.kind));
+        if (running.length >= this.maxModelRuns || running.some(row => row.profile === job.profile)) return;
+      }
       const run = randomUUID();
       // Coalesce missed ticks into the latest occurrence, then advance beyond now.
       const occurrence = latestOccurrence(job, now);
@@ -68,16 +75,22 @@ export class Scheduler {
       return { job, run, occurrence };
     });
   }
-  async tick() {
+  pump() {
     const now = this.clock();
     for (const { id } of this.store.all('SELECT id FROM jobs WHERE paused=0 AND next_at<=? ORDER BY next_at,id', now)) {
       const claim = this.claim(id, now);
       if (!claim) continue;
-      const operation = this.execute(claim);
+      const operation = this.execute(claim).catch(() => this.log.error('Scheduled job stopped unexpectedly', { id }));
       this.active.add(operation);
-      void operation.finally(() => this.active.delete(operation));
+      void operation.then(() => this.active.delete(operation));
     }
+  }
+  async drain() {
     await Promise.allSettled([...this.active]);
+  }
+  async tick() {
+    this.pump();
+    await this.drain();
   }
   async execute({ job, run, occurrence }) {
     let outcome;

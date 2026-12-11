@@ -42,7 +42,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, token, log = console }) {
   const operations = new Map();
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
@@ -168,6 +168,13 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (scheduler && section === 'jobs' && id && action === 'runs' && req.method === 'GET') {
       return json(res, 200, scheduler.runs(profile, id));
+    }
+    if (checkin && section === 'held-facts' && parts.length === 4 && req.method === 'GET') {
+      return json(res, 200, checkin.list(profile));
+    }
+    if (checkin && section === 'held-facts' && id && action === 'review' && req.method === 'POST') {
+      const input = await body(req);
+      return json(res, 200, checkin.review(profile, id, input.decision, input.supersedes));
     }
     if (section === 'facts' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, store.facts(profile));
