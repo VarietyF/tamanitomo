@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Rejected, text } from './store.mjs';
 
 export class WorkWindow {
-  constructor(store, { vault, presence, sensors, loops, projects, cast, outbox, outreachTarget = () => null, generate }) {
-    Object.assign(this, { store, vault, presence, sensors, loops, projects, cast, outbox, outreachTarget, generate });
+  constructor(store, { vault, presence, sensors, loops, projects, cast, notebook, outbox, outreachTarget = () => null, generate }) {
+    Object.assign(this, { store, vault, presence, sensors, loops, projects, cast, notebook, outbox, outreachTarget, generate });
     store.db.exec(`
       CREATE TABLE IF NOT EXISTS missions (
         id TEXT PRIMARY KEY, profile TEXT NOT NULL REFERENCES profiles(id), request_key TEXT NOT NULL,
@@ -101,8 +101,15 @@ export class WorkWindow {
       : { state: 'skipped', detail: 'An activity already exists for this occurrence.' };
   }
   async window({ profile, occurrence, zone = 'UTC' }) {
+    if (this.notebook?.handled(profile, occurrence)) return { state: 'skipped', detail: 'Private window already recorded.' };
     const mission = this.claim(profile);
     if (!mission) {
+      const privateContext = this.notebook?.context(profile, occurrence);
+      if (privateContext) {
+        const context = { ...privateContext, scene: this.context(profile, occurrence).scene };
+        const output = await this.generate({ profile: this.store.profile(profile), kind: 'notebook', context });
+        return this.notebook.save(profile, occurrence, output, privateContext);
+      }
       const session = this.projects?.session(profile, occurrence, zone);
       const output = await this.personal(profile, 'window', this.context(profile, occurrence), session);
       return this.store.transaction(() => this.recordLocked(profile, 'window', occurrence, output, session));

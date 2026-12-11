@@ -9,6 +9,7 @@ import { createPiRuntime } from './pi-runtime.mjs';
 import { Scheduler } from './scheduler.mjs';
 import { OpenLoops } from './open-loops.mjs';
 import { Hygiene } from './hygiene.mjs';
+import { PrivateNotebook } from './private-notebook.mjs';
 import { Projects } from './projects.mjs';
 import { WorkWindow } from './work-window.mjs';
 import { Relationship } from './relationship.mjs';
@@ -88,7 +89,8 @@ const quietHours = new AdaptiveQuietHours(store, outbox);
 const journal = new Journal(store);
 const reflections = new Reflections(store, request => runtime.reflect(request));
 const projects = new Projects(store, vault);
-const work = new WorkWindow(store, { vault, presence, sensors, loops, projects, cast, outbox,
+const notebook = new PrivateNotebook(store, profile => Boolean(runtime.preferences.privatePlan(profile)));
+const work = new WorkWindow(store, { vault, presence, sensors, loops, projects, cast, notebook, outbox,
   outreachTarget: profile => profile === process.env.TAMANITOMO_TELEGRAM_PROFILE && transports.has('telegram') ? 'telegram' : null,
   generate: request => runtime.independent(request),
 });

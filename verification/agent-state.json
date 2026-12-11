@@ -96,6 +96,7 @@
         "mission tool reads selected notes on demand and verifies submitted note versions",
         "active companion projects record one local-day step with versioned project note evidence and a durable outcome",
         "Pi uses the project-only tool to read selected versions before a model-authored step can cite them",
+        "loopback-only independent notebook windows keep companion wishes and closures outside owner-facing activity and outreach",
         "autonomy records at most one private activity and skips unchanged inputs within four hours",
         "autonomy may atomically queue one short-lived text only for the opted-in, configured profile",
         "hygiene partitions aging journal entries and private activity into a retrievable monthly archive",

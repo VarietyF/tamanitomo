@@ -144,6 +144,10 @@ available to the chat model on request. Saving changed content ends sharing for
 that version. Note tools are absent from profiles without shared notes and read
 bounded excerpts on demand.
 
+With a loopback-only plan configured, an independent window can periodically
+use a private notebook for the companion’s fictional wishes and frustrations.
+Notebook entries stay outside chat, outreach, and owner-facing journal activity.
+
 Start ongoing companion projects under **Journal → Companion projects**.
 Scheduled work can add one step per local day with a result, obstacle, and next
 action. Projects can read selected versions of vault notes through a scoped Pi

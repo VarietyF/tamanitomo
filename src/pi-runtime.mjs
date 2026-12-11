@@ -98,6 +98,12 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
       return JSON.parse(output);
     },
     async independent({ profile, kind, readNote, readProject, ...input }) {
+      if (kind === 'notebook') {
+        const instruction = 'Think privately about a wish or friction in your fictional life, in your own words. ' +
+          'Return only JSON: kind "wish" or "friction" with body, kind "close" with an existing id, status "done" or "dropped", and reason, ' +
+          'or kind "rest". Avoid owner accounts and identifying details. This is a private notebook and never a message.';
+        return JSON.parse(await completeBackground(profile, instruction, input.context, { workload: 'private' }));
+      }
       if (kind === 'mission') {
         const tools = [{
           name: 'read_mission_note', label: 'Read a selected mission note',
