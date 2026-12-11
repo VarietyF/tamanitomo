@@ -42,7 +42,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, token, log = console }) {
   const operations = new Map();
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
@@ -162,12 +162,25 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
       if (req.method === 'GET') return json(res, 200, outbox.list(profile));
       if (req.method === 'POST') return json(res, 202, outbox.queue(profile, await body(req)));
     }
+    if (health && section === 'health' && parts.length === 4 && req.method === 'GET') {
+      return json(res, 200, health.read(profile));
+    }
     if (scheduler && section === 'jobs' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, scheduler.list(profile));
       if (req.method === 'POST') return json(res, 200, scheduler.upsert(profile, await body(req)));
     }
     if (scheduler && section === 'jobs' && id && action === 'runs' && req.method === 'GET') {
       return json(res, 200, scheduler.runs(profile, id));
+    }
+    if (offRecord && section === 'private' && parts.length === 4) {
+      if (req.method === 'GET') { store.profile(profile); return json(res, 200, offRecord.active(profile)); }
+      if (req.method === 'POST') return json(res, 201, offRecord.start(profile));
+    }
+    if (offRecord && section === 'private' && id && action === 'turns' && req.method === 'POST') {
+      return json(res, 200, await offRecord.turn(profile, id, await body(req, 256 * 1024)));
+    }
+    if (offRecord && section === 'private' && id && action === 'end' && req.method === 'POST') {
+      return json(res, 200, offRecord.end(profile, id));
     }
     if (checkin && section === 'held-facts' && parts.length === 4 && req.method === 'GET') {
       return json(res, 200, checkin.list(profile));

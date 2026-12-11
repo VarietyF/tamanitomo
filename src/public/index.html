@@ -29,6 +29,7 @@
           <button type="button" id="show-jobs">Jobs</button>
           <button type="button" id="show-vault">Vault</button>
           <button type="button" id="show-memory">Memory</button>
+          <button type="button" id="show-private">Private chat</button>
         </nav>
       </section>
     </aside>
@@ -50,9 +51,9 @@
     </section>
     <section id="jobs-panel" aria-label="Scheduled jobs" hidden>
       <h2>Scheduled jobs</h2>
-      <div id="jobs-list"></div>
+      <div id="job-health" role="status"></div><div id="jobs-list"></div>
       <form id="job-form">
-        <label>Routine<select name="kind"><option value="daily">Daily reflection</option><option value="rollover">Morning rollover</option><option value="dispatch">Outbox dispatch</option><option value="checkin">Conversation check-in</option><option value="vault">Vault snapshot</option></select></label>
+        <label>Routine<select name="kind"><option value="daily">Daily reflection</option><option value="rollover">Morning rollover</option><option value="dispatch">Outbox dispatch</option><option value="checkin">Conversation check-in</option><option value="vault">Vault snapshot</option><option value="watch">Health watch</option></select></label>
         <label>Schedule<input name="expression" value="0 4 * * *" required></label>
         <label>Timezone<input name="zone" value="UTC" required></label>
         <label class="inline"><input name="enabled" type="checkbox"> Run automatically</label>
@@ -74,6 +75,17 @@
       <h2>Memory</h2>
       <h3>Proposed facts</h3><div id="held-facts"></div>
       <h3>Accepted facts</h3><div id="accepted-facts"></div>
+    </section>
+    <section id="private-panel" aria-label="Private chat" hidden>
+      <h2>Private chat</h2>
+      <p>Words stay out of the app’s transcript and memory. The configured model provider receives messages to reply.</p>
+      <button type="button" id="private-start">Start private chat</button>
+      <button type="button" id="private-end" hidden>End private chat</button>
+      <div id="private-messages" role="log" aria-live="polite"></div>
+      <form id="private-chat" hidden>
+        <label>Private message<textarea name="text" maxlength="6000" required></textarea></label>
+        <button id="private-send">Send privately</button>
+      </form>
     </section>
   </main>
   <p id="status" role="status"></p>

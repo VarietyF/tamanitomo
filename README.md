@@ -54,6 +54,12 @@ its proposals only enter recall after acceptance in Memory. **Vault snapshot**
 saves a local Git commit when Markdown notes change. Git must be installed for
 that routine.
 
+**Private chat** keeps message text out of the database, vault, and memory.
+The app retains only activity counts and timestamps, and pauses proactive sends
+during an active private conversation. The selected model provider still receives
+the private prompt. The **Health watch** routine reports job failures, uncertain
+deliveries, and low disk space in Jobs.
+
 ## Verification
 
 Run `npm test` and `npm run verify:runtime`. The strict `npm run verify:parity`

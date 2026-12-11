@@ -38,7 +38,7 @@ export class Checkin {
     const evidence = [];
     let end = through;
     for (const row of rows) {
-      const excerpt = Array.from(row.content).slice(0, 900).join('');
+      const excerpt = Array.from(row.content).slice(0, 750).join('');
       const item = { id: row.id, excerpt };
       const size = Buffer.byteLength(JSON.stringify(item)) + 1;
       if (used + size > evidenceBudget && evidence.length) break;

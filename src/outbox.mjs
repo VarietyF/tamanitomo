@@ -26,9 +26,10 @@ function isQuiet(now, start, end) {
 }
 
 export class Outbox {
-  constructor(store, { transports = new Map(), clock = store.clock } = {}) {
+  constructor(store, { transports = new Map(), offRecord, clock = store.clock } = {}) {
     this.store = store;
     this.transports = transports;
+    this.offRecord = offRecord;
     this.clock = clock;
     store.db.exec(`
       CREATE TABLE IF NOT EXISTS outreach_policy (
@@ -99,12 +100,14 @@ export class Outbox {
     return this.store.transaction(() => {
       this.store.run("UPDATE outbox SET state='expired' WHERE profile=? AND state='queued' AND expires<=?", profile, now);
       const policy = this.policy(profile);
+      if (this.offRecord?.active(profile, now)?.last_owner != null) return;
       if (!policy.enabled || this.store.one("SELECT 1 FROM outbox WHERE profile=? AND state='sending'", profile)) return;
       const { day, minute: current } = localClock(now, policy.zone);
       if (isQuiet(current, policy.quiet_start, policy.quiet_end)) {
         const last = this.store.one(`SELECT max(m.created) AS created FROM messages m
           JOIN conversations c ON m.conversation=c.id WHERE c.profile=? AND m.speaker='owner'`, profile)?.created;
-        if (last == null || last < now - recentWindow || last > now) return;
+        const contact = Math.max(last ?? -Infinity, this.offRecord?.lastOwner(profile, now) ?? -Infinity);
+        if (contact < now - recentWindow || contact > now) return;
       }
       if (policy.cap > 0) {
         const used = this.store.one('SELECT count(*) AS count FROM outbox WHERE profile=? AND local_day=?', profile, day).count;

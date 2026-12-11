@@ -10,6 +10,8 @@ import { Scheduler } from './scheduler.mjs';
 import { Outbox } from './outbox.mjs';
 import { telegramDelivery, telegramIngress } from './telegram.mjs';
 import { Journal, dailyJournal } from './journal.mjs';
+import { HealthWatch } from './health.mjs';
+import { OffRecord } from './off-record.mjs';
 import { Checkin } from './checkin.mjs';
 import { createMaintenance } from './maintenance.mjs';
 import { createService } from './service.mjs';
@@ -51,17 +53,20 @@ if (process.env.TAMANITOMO_TELEGRAM_BOT_TOKEN) {
     }) };
   }
 }
-const outbox = new Outbox(store, { transports });
+const offRecord = new OffRecord(store, request => runtime.offRecord(request));
+const outbox = new Outbox(store, { transports, offRecord });
 const journal = new Journal(store);
 const vault = createVault(directory, store);
 const checkin = new Checkin(store, request => runtime.checkin(request));
+const health = new HealthWatch(store, { directory });
 const handlers = createMaintenance();
+handlers.set('watch', request => health.run(request));
 handlers.set('vault', vaultSnapshot(vault));
 handlers.set('checkin', request => checkin.run(request));
 handlers.set('daily', dailyJournal(journal, request => runtime.journal(request)));
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
 const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin'] });
-const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, token });
+const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);

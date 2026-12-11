@@ -56,10 +56,12 @@
         "fact supersession and forgetting",
         "deterministic bounded recall tool",
         "bounded confirmed cross-channel handoff",
-        "settled owner conversation check-in, atomic cursor, exact-source held facts, browser accept/dismiss/forget"
+        "settled owner conversation check-in, atomic cursor, exact-source held facts, browser accept/dismiss/forget",
+        "private chat keeps text outside persisted transcript, recall and reflection"
       ],
       "remaining": [
-        "off-record, semantic reflection plans, long session and handoff acceptance"
+        "kept private line and broader baseline continuity",
+        "semantic reflection plans and long session acceptance"
       ]
     },
     "R05": {
@@ -70,7 +72,8 @@
         "quiet hours, daily cap, expiry, fail-closed delivery and no resend",
         "first model-backed scheduled daily journal",
         "profile-scoped journal, exact source IDs, and one result per date",
-        "scheduled check-in, zero-model vault snapshots, and no-model dispatch continues while inference is active"
+        "scheduled check-in, zero-model vault snapshots, and no-model dispatch continues while inference is active",
+        "health watch reports failed and interrupted jobs and delivery issues by profile"
       ],
       "remaining": [
         "remaining routines and broader reflection actions",
@@ -116,7 +119,8 @@
       "status": "in_progress",
       "verified": [
         "workspace browser pages for chat, notebook and edit/pause of implemented schedules",
-        "browser vault list, read and save"
+        "browser vault list, read and save",
+        "private chat and profile-scoped job health surfaces"
       ],
       "remaining": [
         "browser automation and full admin, life, memory, media, onboarding and settings coverage"

@@ -38,9 +38,16 @@ export function vaultSnapshot(vault) {
     try {
       if (!gitDir) await git(root, ['init', '-q', '--template=']);
       const paths = new Set((await git(root, ['ls-files', '-z'])).split('\0').filter(Boolean));
+      if ([...paths].some(path => !path.toLowerCase().endsWith('.md'))) {
+        return { state: 'failed', detail: 'The vault already tracks files outside the Markdown vault.' };
+      }
       for (const path of await vault.list(profile)) {
         const info = await lstat(join(root, path));
         if (info.isFile() && info.nlink === 1 && info.size <= 1024 * 1024) paths.add(path);
+      }
+      const stagedBefore = (await git(root, ['diff', '--cached', '--name-only', '-z'])).split('\0').filter(Boolean);
+      if (stagedBefore.some(path => !paths.has(path))) {
+        return { state: 'failed', detail: 'The vault has staged files outside the Markdown vault.' };
       }
       if (!paths.size) return { state: 'skipped', detail: 'The vault has no notes.' };
       await git(root, ['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], [...paths].join('\0') + '\0');

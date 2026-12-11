@@ -5,6 +5,8 @@ let conversation = '';
 let current = null;
 let revision = 0;
 let panel = 'chat';
+let privateSession = null;
+let privateHistory = [];
 let vaultVersion = null;
 const finalStates = new Set(['completed', 'cancelled', 'failed', 'interrupted']);
 
@@ -45,6 +47,10 @@ async function profiles(prefer) {
 
 async function openProfile() {
   profile = el('profiles').value;
+  privateSession = null;
+  privateHistory = [];
+  el('private-chat').reset();
+  el('private-messages').replaceChildren();
   resetVault();
   conversation = '';
   ++revision;
@@ -109,7 +115,7 @@ function formatArticle(title, summary) {
 
 function openPanel(name) {
   panel = name;
-  for (const id of ['chat', 'journal', 'jobs', 'vault', 'memory']) el(id + '-panel').hidden = id !== name;
+  for (const id of ['chat', 'journal', 'jobs', 'vault', 'memory', 'private']) el(id + '-panel').hidden = id !== name;
   return refreshPanel();
 }
 
@@ -117,6 +123,11 @@ async function refreshPanel() {
   const view = panel;
   const selected = profile;
   if (view === 'chat') return;
+  if (view === 'private') {
+    const row = selected ? await api('/profiles/' + selected + '/private') : null;
+    if (selected === profile && view === panel) displayPrivate(row);
+    return;
+  }
   if (view === 'memory') {
     el('held-facts').replaceChildren();
     el('accepted-facts').replaceChildren();
@@ -162,12 +173,23 @@ async function refreshPanel() {
   const list = el(view === 'journal' ? 'journal-entries' : 'jobs-list');
   list.replaceChildren();
   if (!profile) return;
-  const rows = await api('/profiles/' + selected + '/' + view);
+  const [rows, health] = await Promise.all([
+    api('/profiles/' + selected + '/' + view),
+    view === 'jobs' ? api('/profiles/' + selected + '/health') : null,
+  ]);
   if (selected !== profile || view !== panel) return;
   if (view === 'journal') {
     el('journal-note').elements.day.value ||= new Date().toISOString().slice(0, 10);
     list.replaceChildren(...rows.map(entry => formatArticle(entry.day, entry.content)));
   } else {
+    const descriptions = {
+      job: item => item.job + ': ' + item.state,
+      delivery: item => item.count + ' unconfirmed or failed deliveries',
+      low_disk: () => 'Disk space is low',
+      disk_unavailable: () => 'Disk space could not be checked',
+    };
+    el('job-health').textContent = health?.checked === null ? ''
+      : health.findings.map(item => descriptions[item.kind]?.(item)).filter(Boolean).join(' · ');
     list.replaceChildren(...rows.map(entry => {
       const row = formatArticle(entry.kind, entry.expression + ' · ' + entry.zone + ' · ' + (entry.paused ? 'Paused' : 'Enabled'));
       const edit = document.createElement('button');
@@ -255,7 +277,7 @@ handle('cancel', 'click', async () => {
   if (current?.operation) await api('/profiles/' + current.profile + '/operations/' + current.operation.id + '/cancel', { method: 'POST' });
 });
 
-for (const name of ['chat', 'journal', 'jobs', 'vault', 'memory']) handle('show-' + name, 'click', () => openPanel(name));
+for (const name of ['chat', 'journal', 'jobs', 'vault', 'memory', 'private']) handle('show-' + name, 'click', () => openPanel(name));
 handle('journal-note', 'submit', async e => {
   if (!profile) return;
   const fields = Object.fromEntries(new FormData(e.target));
@@ -305,4 +327,50 @@ handle('vault-form', 'submit', async e => {
   notePath.readOnly = true;
   say('Vault note saved.');
   await refreshPanel();
+});
+
+function displayPrivate(row) {
+  if (privateSession?.id !== row?.id) {
+    privateHistory = [];
+    el('private-messages').replaceChildren();
+  }
+  privateSession = row;
+  el('private-start').hidden = Boolean(row) || !profile;
+  el('private-end').hidden = !row;
+  el('private-chat').hidden = !row;
+}
+
+handle('private-start', 'click', async () => {
+  const selected = profile;
+  const row = await api('/profiles/' + selected + '/private', post({}));
+  if (profile === selected) displayPrivate(row);
+});
+handle('private-end', 'click', async () => {
+  if (!privateSession) return;
+  const selected = profile;
+  await api('/profiles/' + selected + '/private/' + privateSession.id + '/end', post({}));
+  if (profile === selected) {
+    displayPrivate(null);
+    el('private-chat').reset();
+  }
+});
+handle('private-chat', 'submit', async e => {
+  if (!privateSession) return;
+  const active = privateSession.id;
+  const selected = profile;
+  const input = e.target.elements.text.value;
+  el('private-send').disabled = true;
+  el('private-end').disabled = true;
+  try {
+    const { reply } = await api('/profiles/' + selected + '/private/' + active + '/turns',
+      post({ text: input, history: privateHistory.slice(-8) }));
+    if (selected !== profile || privateSession?.id !== active) return;
+    privateHistory.push({ speaker: 'owner', content: input }, { speaker: 'companion', content: reply });
+    privateHistory = privateHistory.slice(-10);
+    e.target.reset();
+    el('private-messages').append(formatArticle('You', input), formatArticle('Companion', reply));
+  } finally {
+    el('private-send').disabled = false;
+    el('private-end').disabled = false;
+  }
 });
