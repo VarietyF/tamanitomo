@@ -227,18 +227,26 @@ async function refreshPanel() {
   const list = el(view === 'journal' ? 'journal-entries' : 'jobs-list');
   list.replaceChildren();
   if (!profile) return;
-  const [rows, health, outreach, quiet, reflections] = await Promise.all([
+  const [rows, health, outreach, quiet, reflections, work, notes, months] = await Promise.all([
     api('/profiles/' + selected + '/' + view),
     view === 'jobs' ? api('/profiles/' + selected + '/health') : null,
     view === 'jobs' ? api('/profiles/' + selected + '/outreach') : null,
     view === 'jobs' ? api('/profiles/' + selected + '/outreach/quiet-history') : null,
     view === 'journal' ? api('/profiles/' + selected + '/reflections') : null,
+    view === 'journal' ? api('/profiles/' + selected + '/work') : null,
+    view === 'journal' ? api('/profiles/' + selected + '/vault') : null,
+    view === 'journal' ? api('/profiles/' + selected + '/archive') : null,
   ]);
   if (selected !== profile || view !== panel) return;
   if (view === 'journal') {
     el('journal-note').elements.day.value ||= new Date().toISOString().slice(0, 10);
     list.replaceChildren(...rows.map(entry => formatArticle(entry.day, entry.content)));
     el('reflections').replaceChildren(...reflections.map(entry => formatArticle(entry.kind + ' · ' + entry.start_day, entry.content)));
+    displayWork(selected, work, notes);
+    const archive = el('archive-month');
+    archive.replaceChildren(new Option('Choose a month', ''), ...months.map(row =>
+      new Option(row.month + ' · ' + row.journal + ' journal, ' + row.activities + ' work', row.month)));
+    el('archive-entries').replaceChildren();
   } else {
     const form = el('outreach-settings').elements;
     form.enabled.checked = Boolean(outreach.enabled);
@@ -711,4 +719,47 @@ handle('relationship-absence', 'submit', async e => {
     starts: new Date(starts.value).toISOString(), ends: new Date(ends.value).toISOString(), reason: reason.value,
   }));
   if (selected === profile) { e.target.reset(); await refreshPanel(); }
+});
+
+function displayWork(selected, work, notes) {
+  el('work-request').elements.paths.replaceChildren(...notes.map(path => new Option(path, path)));
+  el('work-missions').replaceChildren(...work.missions.map(mission => {
+    const body = mission.result ? mission.result.answer + '\n' + mission.result.sources.map(source => source.path).join(', ')
+      : mission.detail ?? mission.paths.join(', ');
+    const row = formatArticle(mission.question + ' · ' + mission.state, body);
+    if (mission.state === 'pending') {
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.textContent = 'Cancel mission';
+      cancel.addEventListener('click', () => void (async () => {
+        await api('/profiles/' + selected + '/work/' + mission.id, { method: 'DELETE' });
+        if (selected === profile) await refreshPanel();
+      })().catch(error => say(error.message)));
+      row.append(cancel);
+    }
+    return row;
+  }));
+  el('work-activities').replaceChildren(...work.activities.map(row => formatArticle(row.title + ' · ' + row.basis, row.detail)));
+}
+
+handle('work-request', 'submit', async e => {
+  const selected = profile;
+  const { question, paths } = e.target.elements;
+  await api('/profiles/' + selected + '/work', post({
+    key: crypto.randomUUID(), question: question.value,
+    paths: Array.from(paths.selectedOptions, option => option.value),
+  }));
+  if (selected === profile) { e.target.reset(); await refreshPanel(); }
+});
+handle('archive-month', 'change', async e => {
+  const selected = profile;
+  const month = e.target.value;
+  el('archive-entries').replaceChildren();
+  if (!month) return;
+  const rows = await api('/profiles/' + selected + '/archive?month=' + encodeURIComponent(month));
+  if (selected !== profile || panel !== 'journal' || e.target.value !== month) return;
+  el('archive-entries').replaceChildren(
+    ...rows.journal.map(row => formatArticle(row.day, row.content)),
+    ...rows.activities.map(row => formatArticle(row.title, row.detail)),
+  );
 });

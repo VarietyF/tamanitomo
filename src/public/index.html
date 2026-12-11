@@ -48,6 +48,21 @@
     <section id="journal-panel" aria-label="Journal" hidden>
       <h2>Journal</h2><div id="journal-entries"></div>
       <h3>Reflections and story</h3><div id="reflections"></div>
+      <details>
+        <summary>Monthly archive</summary>
+        <label>Month<select id="archive-month"><option value="">Choose a month</option></select></label>
+        <div id="archive-entries"></div>
+      </details>
+      <details>
+        <summary>Independent work</summary>
+        <form id="work-request">
+          <label>Question<textarea name="question" maxlength="1000" required></textarea></label>
+          <label>Source notes (select up to three)<select name="paths" multiple required size="5"></select></label>
+          <button>Queue for next work window</button>
+        </form>
+        <div id="work-missions"></div>
+        <div id="work-activities"></div>
+      </details>
       <form id="journal-note">
         <label>Date<input type="date" name="day" required></label>
         <label>Note<textarea name="content" maxlength="10000" required></textarea></label>
@@ -71,7 +86,7 @@
         <div id="quiet-history"></div>
       </details>
       <form id="job-form">
-        <label>Routine<select name="kind"><option value="daily">Daily reflection</option><option value="weekly">Weekly reflection</option><option value="monthly">Monthly reflection</option><option value="story">Story chapters</option><option value="rollover">Morning rollover</option><option value="dispatch">Outbox dispatch</option><option value="checkin">Conversation check-in</option><option value="vault">Vault snapshot</option><option value="watch">Health watch</option><option value="quiet">Learn quiet hours</option><option value="sensors">Ambient sensors</option><option value="meters">Relationship meters</option><option value="pulse">Companion pulse</option><option value="wake">Morning wake</option><option value="winddown">Wind-down</option><option value="timeline">Timeline photos</option><option value="timeline_cleanup">Timeline cleanup</option></select></label>
+        <label>Routine<select name="kind"><option value="daily">Daily reflection</option><option value="weekly">Weekly reflection</option><option value="monthly">Monthly reflection</option><option value="story">Story chapters</option><option value="rollover">Morning rollover</option><option value="dispatch">Outbox dispatch</option><option value="checkin">Conversation check-in</option><option value="vault">Vault snapshot</option><option value="watch">Health watch</option><option value="quiet">Learn quiet hours</option><option value="sensors">Ambient sensors</option><option value="meters">Relationship meters</option><option value="window">Independent work window</option><option value="autonomy">Autonomy</option><option value="hygiene">Archive maintenance</option><option value="pulse">Companion pulse</option><option value="wake">Morning wake</option><option value="winddown">Wind-down</option><option value="timeline">Timeline photos</option><option value="timeline_cleanup">Timeline cleanup</option></select></label>
         <label>Schedule<input name="expression" value="0 4 * * *" required></label>
         <label>Timezone<input name="zone" value="UTC" required></label>
         <label class="inline"><input name="enabled" type="checkbox"> Run automatically</label>

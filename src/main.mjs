@@ -7,6 +7,8 @@ import { createVault } from './vault.mjs';
 import { Store } from './store.mjs';
 import { createPiRuntime } from './pi-runtime.mjs';
 import { Scheduler } from './scheduler.mjs';
+import { Hygiene } from './hygiene.mjs';
+import { WorkWindow } from './work-window.mjs';
 import { Relationship } from './relationship.mjs';
 import { Sensors } from './sensors.mjs';
 import { AdaptiveQuietHours } from './quiet-hours.mjs';
@@ -70,6 +72,8 @@ const quietHours = new AdaptiveQuietHours(store, outbox);
 const journal = new Journal(store);
 const reflections = new Reflections(store, request => runtime.reflect(request));
 const vault = createVault(directory, store);
+const work = new WorkWindow(store, { vault, presence, sensors, generate: request => runtime.independent(request) });
+const hygiene = new Hygiene(store);
 const checkin = new Checkin(store, request => runtime.checkin(request));
 const health = new HealthWatch(store, { directory });
 const imageProviders = new Map();
@@ -93,6 +97,9 @@ const speech = process.env.TAMANITOMO_SPEECH_ENDPOINT && createSpeech({
   voice: process.env.TAMANITOMO_SPEECH_VOICE,
 });
 const handlers = createMaintenance();
+handlers.set('window', request => work.window(request));
+handlers.set('autonomy', request => work.autonomy(request));
+handlers.set('hygiene', request => hygiene.run(request));
 handlers.set('meters', request => relationship.run(request));
 handlers.set('sensors', request => sensors.run(request));
 const reflectionJobs = ['weekly', 'monthly', 'story'];
@@ -107,13 +114,14 @@ handlers.set('vault', vaultSnapshot(vault));
 handlers.set('checkin', request => checkin.run(request));
 handlers.set('daily', dailyJournal(journal, request => runtime.journal(request)));
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
-const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin', 'timeline', ...presenceJobs, ...reflectionJobs] });
-const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, relationship, token });
+const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin', 'timeline', 'window', 'autonomy', ...presenceJobs, ...reflectionJobs] });
+const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, relationship, work, hygiene, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);
 });
 scheduler.recover();
+work.recover();
 outbox.recover();
 const replyRecovery = service.recoverReplies();
 const timer = setInterval(() => {

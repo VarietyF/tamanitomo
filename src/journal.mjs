@@ -11,13 +11,18 @@ export class Journal {
         evidence TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE(profile,source_key)
       ) STRICT;
       CREATE INDEX IF NOT EXISTS journal_day ON journal(profile,day,created);
+      CREATE TABLE IF NOT EXISTS journal_archive (
+        entry TEXT PRIMARY KEY REFERENCES journal(id), month TEXT NOT NULL
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS journal_archive_month ON journal_archive(month);
     `);
   }
   list(profile, day) {
     this.store.profile(profile);
     const rows = day
       ? this.store.all('SELECT * FROM journal WHERE profile=? AND day=? ORDER BY created DESC,id LIMIT 100', profile, date(day))
-      : this.store.all('SELECT * FROM journal WHERE profile=? ORDER BY day DESC,created DESC,id LIMIT 100', profile);
+      : this.store.all(`SELECT * FROM journal j WHERE profile=? AND NOT EXISTS
+        (SELECT 1 FROM journal_archive a WHERE a.entry=j.id) ORDER BY day DESC,created DESC,id LIMIT 100`, profile);
     return rows.map(publicEntry);
   }
   entry(profile, id) {

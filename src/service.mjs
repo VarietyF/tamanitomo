@@ -48,7 +48,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, relationship, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, relationship, work, hygiene, token, log = console }) {
   const operations = new Map();
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
@@ -162,6 +162,17 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (journal && section === 'journal' && parts.length === 5 && req.method === 'GET') {
       return json(res, 200, journal.entry(profile, id));
+    }
+    if (work && section === 'work') {
+      if (parts.length === 4 && req.method === 'GET') return json(res, 200, work.list(profile));
+      if (parts.length === 4 && req.method === 'POST') return json(res, 201, await work.request(profile, await body(req)));
+      if (parts.length === 5 && req.method === 'DELETE') {
+        work.cancel(profile, id);
+        return json(res, 200, { ok: true });
+      }
+    }
+    if (hygiene && section === 'archive' && parts.length === 4 && req.method === 'GET') {
+      return json(res, 200, hygiene.list(profile, url.searchParams.get('month')));
     }
     if (relationship && section === 'relationship') {
       if (parts.length === 4 && req.method === 'GET') return json(res, 200, relationship.read(profile));

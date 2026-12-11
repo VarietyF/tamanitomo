@@ -1,0 +1,149 @@
+import { randomUUID } from 'node:crypto';
+import { Rejected, text } from './store.mjs';
+
+export class WorkWindow {
+  constructor(store, { vault, presence, sensors, generate }) {
+    Object.assign(this, { store, vault, presence, sensors, generate });
+    store.db.exec(`
+      CREATE TABLE IF NOT EXISTS missions (
+        id TEXT PRIMARY KEY, profile TEXT NOT NULL REFERENCES profiles(id), request_key TEXT NOT NULL,
+        question TEXT NOT NULL, paths TEXT NOT NULL, state TEXT NOT NULL
+          CHECK(state IN ('pending','claimed','done','canceled')), created INTEGER NOT NULL,
+        updated INTEGER NOT NULL, result TEXT, detail TEXT, UNIQUE(profile,request_key)
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS missions_pending ON missions(profile,state,updated);
+      CREATE TABLE IF NOT EXISTS independent_activity (
+        profile TEXT NOT NULL REFERENCES profiles(id), kind TEXT NOT NULL, occurrence INTEGER NOT NULL,
+        title TEXT NOT NULL, detail TEXT NOT NULL, basis TEXT NOT NULL, PRIMARY KEY(profile,kind,occurrence)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS activity_archive (
+        profile TEXT NOT NULL, kind TEXT NOT NULL, occurrence INTEGER NOT NULL, month TEXT NOT NULL,
+        PRIMARY KEY(profile,kind,occurrence),
+        FOREIGN KEY(profile,kind,occurrence) REFERENCES independent_activity(profile,kind,occurrence)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS autonomy_input (
+        profile TEXT PRIMARY KEY REFERENCES profiles(id), snapshot TEXT NOT NULL, considered INTEGER NOT NULL
+      ) STRICT;
+    `);
+  }
+  async request(profile, input) {
+    this.store.profile(profile);
+    const key = text(input.key, 'Request key', 128);
+    const question = text(input.question, 'Mission question', 1000);
+    if (!Array.isArray(input.paths) || !input.paths.length || input.paths.length > 3) {
+      throw new Rejected(400, 'Choose one to three Markdown notes.');
+    }
+    const paths = [...new Set(input.paths.map(path => text(path, 'Vault note', 200)))];
+    const packed = JSON.stringify(paths);
+    const current = this.store.one('SELECT * FROM missions WHERE profile=? AND request_key=?', profile, key);
+    if (!current) await Promise.all(paths.map(path => this.vault.read(profile, path)));
+    return this.store.transaction(() => {
+      const row = this.store.one('SELECT * FROM missions WHERE profile=? AND request_key=?', profile, key);
+      if (row) {
+        if (row.question !== question || row.paths !== packed) throw new Rejected(409, 'Request key already names a different mission.');
+        return view(row);
+      }
+      const id = randomUUID();
+      const now = this.store.clock();
+      this.store.run("INSERT INTO missions VALUES (?,?,?,?,?,'pending',?,?,NULL,NULL)", id, profile, key, question, packed, now, now);
+      return view(this.store.one('SELECT * FROM missions WHERE id=?', id));
+    });
+  }
+  list(profile) {
+    this.store.profile(profile);
+    return {
+      missions: this.store.all('SELECT * FROM missions WHERE profile=? ORDER BY created DESC,rowid DESC LIMIT 50', profile).map(view),
+      activities: this.store.all(`SELECT kind,occurrence,title,detail,basis FROM independent_activity a WHERE profile=?
+        AND NOT EXISTS (SELECT 1 FROM activity_archive b WHERE b.profile=a.profile AND b.kind=a.kind AND b.occurrence=a.occurrence)
+        ORDER BY occurrence DESC LIMIT 50`, profile),
+    };
+  }
+  cancel(profile, id) {
+    const changed = this.store.run("UPDATE missions SET state='canceled',updated=? WHERE profile=? AND id=? AND state='pending'",
+      this.store.clock(), profile, id);
+    if (!changed.changes) throw new Rejected(409, 'Only a pending mission can be canceled.');
+  }
+  recover() {
+    this.store.run("UPDATE missions SET state='pending',updated=?,detail=? WHERE state='claimed'",
+      this.store.clock(), 'Interrupted before a result was saved.');
+  }
+  claim(profile) {
+    return this.store.one(`UPDATE missions SET state='claimed',updated=? WHERE id=(SELECT id FROM missions
+      WHERE profile=? AND state='pending' ORDER BY updated,rowid LIMIT 1) RETURNING *`, this.store.clock(), profile);
+  }
+  context(profile, occurrence) {
+    const scene = this.presence?.current(profile);
+    return {
+      scene: scene ? { at: scene.at, activity: scene.activity, mood: scene.mood, location: scene.location } : null,
+      observations: this.sensors?.context(profile, occurrence) ?? [],
+      recent: this.store.all(`SELECT kind,title,detail,basis FROM independent_activity
+        WHERE profile=? ORDER BY occurrence DESC LIMIT 4`, profile),
+    };
+  }
+  activity(profile, kind, occurrence, output) {
+    if (output?.kind === 'rest') return { state: 'skipped', detail: 'No independent action was taken.' };
+    if (!['thought', 'fictional'].includes(output?.kind)) throw new Error('Invalid independent activity result.');
+    const title = text(output.title, 'Activity', 100);
+    const detail = text(output.detail, 'Record', 1000);
+    const row = this.store.run('INSERT OR IGNORE INTO independent_activity VALUES (?,?,?,?,?,?)',
+      profile, kind, occurrence, title, detail, output.kind);
+    return row.changes ? { state: 'completed', detail: 'Saved a private ' + output.kind + ' record.' }
+      : { state: 'skipped', detail: 'An activity already exists for this occurrence.' };
+  }
+  async window({ profile, occurrence }) {
+    const mission = this.claim(profile);
+    if (!mission) return this.activity(profile, 'window', occurrence, await this.generate({
+      profile: this.store.profile(profile), kind: 'window', context: this.context(profile, occurrence),
+    }));
+    try {
+      const notes = await Promise.all(JSON.parse(mission.paths).map(async (path, index) => {
+        const { content, version } = await this.vault.read(profile, path);
+        return { id: 'note-' + (index + 1), path, version, excerpt: content.slice(0, 3600) };
+      }));
+      const output = await this.generate({
+        profile: this.store.profile(profile), kind: 'mission', question: mission.question, notes,
+      });
+      if (output?.kind === 'release') {
+        this.release(mission.id, text(output.detail, 'Obstacle', 500));
+        return { state: 'skipped', detail: 'Released mission pending further evidence.' };
+      }
+      const ids = output?.sources;
+      if (output?.kind !== 'answer' || !Array.isArray(ids) || !ids.length ||
+          ids.some(id => !notes.some(note => note.id === id))) throw new Error('Answer did not cite returned sources.');
+      const answer = text(output.answer, 'Result', 3000);
+      const sources = notes.filter(note => ids.includes(note.id)).map(({ path, version }) => ({ path, version }));
+      this.store.run("UPDATE missions SET state='done',updated=?,result=?,detail=NULL WHERE id=? AND state='claimed'",
+        this.store.clock(), JSON.stringify({ answer, sources }), mission.id);
+      return { state: 'completed', detail: 'Saved sourced mission ' + mission.id + '.' };
+    } catch (error) {
+      this.release(mission.id, error instanceof Rejected && error.status === 404
+        ? 'A selected note is missing.' : 'The sources or result could not be verified.');
+      return { state: 'failed', detail: 'The mission remains pending.' };
+    }
+  }
+  release(id, detail) {
+    this.store.run("UPDATE missions SET state='pending',updated=?,detail=? WHERE id=? AND state='claimed'",
+      this.store.clock(), detail, id);
+  }
+  async autonomy({ profile, occurrence }) {
+    const context = this.context(profile, occurrence);
+    const snapshot = JSON.stringify({ scene: context.scene, observations: context.observations,
+      pendingMissions: this.store.one("SELECT count(*) AS n FROM missions WHERE profile=? AND state='pending'", profile).n });
+    const previous = this.store.one('SELECT snapshot,considered FROM autonomy_input WHERE profile=?', profile);
+    if (previous?.snapshot === snapshot && occurrence - previous.considered < 4 * 3600000) {
+      return { state: 'skipped', detail: 'No material background state changed.' };
+    }
+    const output = await this.generate({ profile: this.store.profile(profile), kind: 'autonomy', context });
+    return this.store.transaction(() => {
+      const result = this.activity(profile, 'autonomy', occurrence, output);
+      this.store.run(`INSERT INTO autonomy_input VALUES (?,?,?) ON CONFLICT(profile)
+        DO UPDATE SET snapshot=excluded.snapshot,considered=excluded.considered`, profile, snapshot, occurrence);
+      return result;
+    });
+  }
+}
+
+function view(row) {
+  return { id: row.id, question: row.question, paths: JSON.parse(row.paths), state: row.state,
+    created: row.created, updated: row.updated, result: JSON.parse(row.result), detail: row.detail };
+}
