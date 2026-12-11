@@ -134,11 +134,13 @@
         "API idempotency, exact history tails, native persistence, and previous response profile isolation",
         "asynchronous Runs admission, durable status, cursor replay and stop use the same Pi operations as native chat",
         "local wire probe checks stock and Pi admission, idempotency replay, text and completion events, and stop after completion",
-        "named API sessions persist across restarts, scope each name to its profile, and continue through all three compatibility endpoints without affecting the unnamed chat"
+        "named API sessions persist across restarts, scope each name to its profile, and continue through all three compatibility endpoints without affecting the unnamed chat",
+        "live run guidance enters the next Pi request as owner input while preserving prior tool results and the original owner text",
+        "steering retries are deduplicated and unapplied guidance stays visible after stop without leaking into later model turns"
       ],
       "remaining": [
         "live Telegram credentials and delivery evidence",
-        "Matrix, run steering and approvals, advanced session reset and room dispatch policies, wider gateway parity, and additional channel media"
+        "Matrix, run approvals, advanced session reset and room dispatch policies, wider gateway parity, and additional channel media"
       ]
     },
     "R04": {

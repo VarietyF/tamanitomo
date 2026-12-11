@@ -7,7 +7,8 @@ export function projectHistory(history) {
   for (let i = history.length - 2; i >= 0; i -= 2) {
     const [owner, companion] = history.slice(i, i + 2);
     if (owner.speaker !== 'owner' || companion.speaker !== 'companion') break;
-    const cost = Buffer.byteLength(owner.content) + Buffer.byteLength(companion.content) + 32;
+    const guidance = (owner.guidance ?? []).reduce((total, item) => total + Buffer.byteLength(item) + 16, 0);
+    const cost = Buffer.byteLength(owner.content) + Buffer.byteLength(companion.content) + 32 + guidance;
     if (units + cost > maxHistoryUnits) break;
     units += cost;
     selected.unshift(owner, companion);
@@ -37,8 +38,12 @@ function requestUnits(message) {
   return cost;
 }
 
-export function projectChatRequest(messages) {
-  const turn = messages.findLastIndex(message => message.role === 'user');
+export function projectChatRequest(messages, previousExchanges = null) {
+  const users = [];
+  for (const [index, message] of messages.entries()) {
+    if (message.role === 'user') users.push(index);
+  }
+  const turn = (previousExchanges === null ? users.at(-1) : users[previousExchanges]) ?? messages.length;
   const required = messages.filter((message, index) => message.role === 'system' || index >= turn);
   const history = messages.slice(0, turn).filter(message => message.role !== 'system');
   let units = required.reduce((total, message) => total + requestUnits(message), 256);

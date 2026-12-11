@@ -7,6 +7,7 @@ const terminal = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
 const eventNames = {
   queued: 'run.queued', running: 'run.running', stopping: 'run.stopping',
   completed: 'run.completed', failed: 'run.failed', cancelled: 'run.cancelled', interrupted: 'run.interrupted',
+  steered: 'run.steered', 'steer.applied': 'run.steer.applied',
   delta: 'message.delta', 'tool.started': 'tool.started', 'tool.completed': 'tool.completed',
 };
 const supportedRunFields = new Set(['model', 'input', 'session_id', 'previous_response_id', 'tamanitomo_attachments']);
@@ -48,6 +49,8 @@ function runStatus(store, { operation, profile }) {
   status.partial = false;
   status.interrupted = ['interrupted', 'cancelled'].includes(row.state);
   if (row.error) status.error = row.error;
+  const pending = store.all('SELECT content FROM run_steering WHERE operation=? AND applied IS NULL ORDER BY seq', operation);
+  if (pending.length) status.pending_steer = pending.map(item => item.content).join('\n');
   if (status.completed) {
     status.output = store.one("SELECT content FROM messages WHERE operation=? AND speaker='companion'", operation)?.content ?? '';
   }
@@ -82,7 +85,21 @@ export async function createRun({ store, input, request, response, start, checkI
     runStatus(store, { operation: operation.id, profile }).status, replayed: !created });
 }
 
-export async function runRoute({ request, response, store, id, action, url, waitForTurn, stop, json }) {
+async function steerRun({ request, response, record, id, store, readBody, steer, wake, json }) {
+  const input = await readBody(request);
+  const content = text(input.input || input.message || input.text, 'Steering message', 1000);
+  const key = request.headers['idempotency-key'] ?? randomUUID();
+  if (!/^[!-~]{1,255}$/.test(key)) throw new Rejected(400, 'Idempotency-Key must be 1–255 visible ASCII characters.');
+  const saved = store.one('SELECT id,content FROM run_steering WHERE operation=? AND client_key=?', record.operation, key);
+  if (saved && saved.content !== content) throw new Rejected(409, 'Idempotency-Key already names different guidance.');
+  const accepted = saved ?? steer?.(record.operation, () => store.queueSteering(record.operation, key, content));
+  if (!accepted) throw new Rejected(409, 'This run is not accepting guidance.');
+  if (saved) response.setHeader('Idempotency-Replayed', 'true');
+  else wake(record.operation);
+  return json(response, 200, { object: 'hermes.run.steer', run_id: id, accepted: true, steer_id: accepted.id });
+}
+
+export async function runRoute({ request, response, store, id, action, url, waitForTurn, stop, readBody, steer, wake, json }) {
   const record = runRecord(store, id, url.searchParams.get('model'));
   if (!action && request.method === 'GET') return json(response, 200, runStatus(store, record));
   if (action === 'stop' && request.method === 'POST') {
@@ -90,6 +107,9 @@ export async function runRoute({ request, response, store, id, action, url, wait
     if (terminal.has(current.status)) return json(response, 200, current);
     stop(record.operation);
     return json(response, 200, { run_id: id, status: 'stopping' });
+  }
+  if (action === 'steer' && request.method === 'POST') {
+    return steerRun({ request, response, record, id, store, readBody, steer, wake, json });
   }
   if (action !== 'events' || request.method !== 'GET') throw new Rejected(404, 'Route not found.');
   const cursor = request.headers['last-event-id'] ?? url.searchParams.get('last_seq') ?? '0';
@@ -111,8 +131,8 @@ export async function runRoute({ request, response, store, id, action, url, wait
     let payload = data;
     if (row.kind === 'delta') payload = { delta: data.text };
     else if (terminal.has(row.kind)) {
-      const { completed, partial, interrupted, output, error, usage } = runStatus(store, record);
-      payload = { completed, partial, interrupted, output, error, usage };
+      const { completed, partial, interrupted, output, error, usage, pending_steer } = runStatus(store, record);
+      payload = { completed, partial, interrupted, output, error, usage, pending_steer };
     }
     await writeEvent(response, JSON.stringify({ event, run_id: id, timestamp: row.at / 1000, ...payload, seq: row.seq }),
       null, row.seq);

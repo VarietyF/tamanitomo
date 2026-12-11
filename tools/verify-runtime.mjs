@@ -12,7 +12,7 @@ for (const path of await readdir(src, { recursive: true })) {
   const code = await readFile(new URL(path, src), 'utf8');
   // Existing gateway clients use this exact public discriminator.
   const wireLiterals = {
-    'compatibility-runs.mjs': "object: 'hermes.run'",
+    'compatibility-runs.mjs': /object: 'hermes\.run(?:\.steer)?'/gu,
     'openai-ingress.mjs': "'x-hermes-session-key'",
   };
   const wireLiteral = wireLiterals[path];

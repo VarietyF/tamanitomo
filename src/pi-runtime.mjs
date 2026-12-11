@@ -40,6 +40,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
   for (const [namespace, config] of supplied) {
     plans.set(namespace, await registerRoutes(models, config, { namespace, credentials, allowRemoteFallback }));
   }
+  const liveSteering = new Map();
   const preferences = new ModelPreferences(store, plans);
   function settingsForTurn(plan) {
     return SettingsManager.inMemory({
@@ -79,6 +80,9 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
   }
   return {
     preferences,
+    steer(operation, record) {
+      return liveSteering.get(operation)?.(record);
+    },
     acceptsImages(profile) {
       try { return preferences.plan(profile, 'chat').images; }
       catch (error) {
@@ -196,7 +200,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
         'The supplied history belongs to this private exchange. Do not claim to save or recall it elsewhere.',
       { history, current }, { workload: 'private' });
     },
-    async run({ id, signal, emit }) {
+    async run({ id, signal, emit, notify }) {
       signal.throwIfAborted();
       const started = performance.now();
       const turn = store.turnInput(id);
@@ -257,8 +261,9 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
       const settings = settingsForTurn(plan);
       const loader = await loaderFor(settings, persona(profile) + lifeContext + sensed + context + handoffContext + followThrough + authoredContext + questionContext);
       const sessionManager = SessionManager.inMemory(cwd);
-      for (const row of projectHistory(store.history(id))) {
-        const content = [{ type: 'text', text: row.content }];
+      const history = projectHistory(store.history(id));
+      for (const row of history) {
+        const content = [row.content, ...(row.guidance ?? [])].map(text => ({ type: 'text', text }));
         sessionManager.appendMessage(row.speaker === 'owner'
           ? { role: 'user', content, timestamp: row.created }
           : { role: 'assistant', content, timestamp: row.created, api: selected.api,
@@ -305,17 +310,26 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
         }, ...noteTools, ...loopTools, ...investigationTools],
       });
       const transform = session.agent.transformContext;
+      const queuedSteers = new Map();
       let largestTextRequestUnits = 0;
       let checkedTextRequests = 0;
       let budgetFailure;
       session.agent.transformContext = async (messages, abortSignal) => {
-        const projected = projectChatRequest(transform ? await transform(messages, abortSignal) : messages);
+        abortSignal?.throwIfAborted();
+        const projected = projectChatRequest(transform ? await transform(messages, abortSignal) : messages, history.length / 2);
         if (!projected.messages) {
           budgetFailure = new Rejected(503, 'This turn exceeds the conversation text budget. Shorten the message or ask for a smaller tool result.');
           throw budgetFailure;
         }
         largestTextRequestUnits = Math.max(largestTextRequestUnits, projected.units);
         checkedTextRequests++;
+        abortSignal?.throwIfAborted();
+        for (const message of messages) {
+          const steer = queuedSteers.get(message);
+          if (!steer) continue;
+          queuedSteers.delete(message);
+          if (store.applySteering(id, steer)) notify?.();
+        }
         return projected.messages;
       };
       let failed = false;
@@ -355,6 +369,14 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
           toolsUsed.set(event.toolName, totals);
         }
       });
+      liveSteering.set(id, record => {
+        if (signal.aborted || !session.isStreaming || !active) return;
+        const row = record();
+        const message = { role: 'user', content: [{ type: 'text', text: row.content }], timestamp: row.created };
+        queuedSteers.set(message, row.id);
+        session.agent.steer(message);
+        return row;
+      });
       signal.addEventListener('abort', abort, { once: true });
       try {
         signal.throwIfAborted();
@@ -367,6 +389,7 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
         throw budgetFailure ?? error;
       } finally {
         active = false;
+        liveSteering.delete(id);
         signal.removeEventListener('abort', abort);
         unsubscribe();
         session.dispose();

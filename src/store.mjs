@@ -71,6 +71,12 @@ export class Store {
         profile TEXT NOT NULL REFERENCES profiles(id), client_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
         UNIQUE(profile,client_key)
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS run_steering (
+        seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
+        operation TEXT NOT NULL REFERENCES compatibility_runs(operation),
+        client_key TEXT NOT NULL, content TEXT NOT NULL, created INTEGER NOT NULL, applied INTEGER,
+        UNIQUE(operation,client_key)
+      ) STRICT;
       CREATE TABLE IF NOT EXISTS facts (
         seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, profile TEXT NOT NULL REFERENCES profiles(id),
         statement TEXT NOT NULL, quote TEXT NOT NULL, evidence TEXT NOT NULL REFERENCES messages(id),
@@ -239,16 +245,21 @@ export class Store {
   }
   messages(profile, conversation, limit = 100) {
     this.conversation(profile, conversation);
-    const rows = this.all('SELECT id,speaker,content,created,operation FROM messages WHERE conversation=? ORDER BY seq DESC LIMIT ?',
-      conversation, limit);
+    const rows = this.all(`SELECT m.id,m.speaker,m.content,m.created,m.operation,
+      CASE WHEN m.speaker='owner' THEN (
+        SELECT json_group_array(json_object('content',content,'applied',applied) ORDER BY seq)
+        FROM run_steering WHERE operation=m.operation
+      ) END AS steering
+      FROM messages m WHERE m.conversation=? ORDER BY m.seq DESC LIMIT ?`, conversation, limit);
     const attached = this.all(`SELECT o.operation,a.id,a.name,a.type FROM operation_attachments o
       JOIN chat_attachments a ON a.id=o.attachment WHERE o.operation IN (
         SELECT operation FROM messages WHERE conversation=? ORDER BY seq DESC LIMIT ?)
       ORDER BY o.position`, conversation, limit);
-    return rows.reverse().map(({ operation, ...row }) => {
+    return rows.reverse().map(({ operation, steering, ...row }) => {
       if (row.speaker !== 'owner') return row;
       const attachments = attached.filter(item => item.operation === operation).map(({ operation: _, ...item }) => item);
-      return attachments.length ? { ...row, attachments } : row;
+      const guidance = steering ? JSON.parse(steering) : [];
+      return { ...row, ...(attachments.length ? { attachments } : {}), ...(guidance.length ? { guidance } : {}) };
     });
   }
   turnInput(id) {
@@ -258,10 +269,16 @@ export class Store {
   }
   history(id, limit = 24) {
     const current = this.turnInput(id);
-    return this.all(`SELECT m.speaker,m.content,m.created FROM messages m
-          JOIN operations o ON o.id=m.operation
-          WHERE m.conversation=? AND m.operation<>? AND o.state='completed' ORDER BY m.seq DESC LIMIT ?`,
-      current.conversation, id, limit).reverse();
+    return this.all(`SELECT m.speaker,m.content,m.created,
+        CASE WHEN m.speaker='owner' THEN (
+          SELECT json_group_array(content ORDER BY seq) FROM run_steering WHERE operation=m.operation AND applied IS NOT NULL
+        ) END AS steering
+      FROM messages m JOIN operations o ON o.id=m.operation
+      WHERE m.conversation=? AND m.operation<>? AND o.state='completed' ORDER BY m.seq DESC LIMIT ?`,
+      current.conversation, id, limit).reverse().map(({ steering, ...row }) => {
+        const guidance = steering ? JSON.parse(steering) : [];
+        return guidance.length ? { ...row, guidance } : row;
+      });
   }
   addMessage(conversation, operation, speaker, content, created) {
     this.run('INSERT INTO messages (id,conversation,operation,speaker,content,created) VALUES (?,?,?,?,?,?)',
@@ -279,6 +296,27 @@ export class Store {
   events(profile, id, after) {
     this.operation(profile, id);
     return this.all('SELECT seq,kind,data,at FROM events WHERE operation=? AND seq>? ORDER BY seq LIMIT 200', id, after);
+  }
+  queueSteering(operation, key, content) {
+    return this.transaction(() => {
+      const current = this.one('SELECT state FROM operations WHERE id=?', operation);
+      if (current?.state !== 'running') throw new Rejected(409, 'This run is not accepting guidance.');
+      const count = this.one('SELECT count(*) AS total FROM run_steering WHERE operation=?', operation).total;
+      if (count >= 8) throw new Rejected(409, 'This run already has eight steering messages.');
+      const row = { id: randomUUID(), content, created: this.clock() };
+      this.run('INSERT INTO run_steering(id,operation,client_key,content,created) VALUES (?,?,?,?,?)',
+        row.id, operation, key, row.content, row.created);
+      this.appendEvent(operation, 'steered', { accepted: true, steer_id: row.id });
+      return row;
+    });
+  }
+  applySteering(operation, id) {
+    return this.transaction(() => {
+      const updated = this.run('UPDATE run_steering SET applied=? WHERE operation=? AND id=? AND applied IS NULL',
+        this.clock(), operation, id);
+      if (updated.changes) this.appendEvent(operation, 'steer.applied', { steer_id: id });
+      return Boolean(updated.changes);
+    });
   }
   claim(id) {
     return this.transaction(() => {

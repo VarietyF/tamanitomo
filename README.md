@@ -229,6 +229,11 @@ Poll `GET /v1/runs/{run_id}` for status and output, or stream
 `Last-Event-ID` or `last_seq`. Tool events report names and outcomes. Use
 `POST /v1/runs/{run_id}/stop` to cancel an active run. A service restart
 preserves the history and records any unfinished run as interrupted.
+Use `POST /v1/runs/{run_id}/steer` with `input` to queue guidance for the
+next model request in an active run. Reuse an `Idempotency-Key` on retries.
+The event stream records when Pi applies the guidance. If the run ends first,
+its final status reports the pending text. Applied guidance is shown next to
+the original message in the transcript.
 
 ## Verification
 

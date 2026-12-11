@@ -27,6 +27,8 @@ test('durable Runs API streams Pi tool progress, resumes from a cursor, and stop
   const directory = await mkdtemp(join(tmpdir(), 'tamanitomo-runs-'));
   const database = join(directory, 'companion.sqlite');
   const heldProvider = Promise.withResolvers();
+  const steeringReady = Promise.withResolvers();
+  const releaseSteering = Promise.withResolvers();
   const providerRequests = [];
   const provider = createServer(async (req, res) => {
     const pieces = [];
@@ -41,10 +43,20 @@ test('durable Runs API streams Pi tool progress, resumes from a cursor, and stop
       heldProvider.resolve();
       return;
     }
-    const delta = continuation ? { role: 'assistant', content: 'Saved the thyme reminder.' } :
-      { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-thyme', type: 'function',
-        function: { name: 'record_commitment', arguments: JSON.stringify({ summary: 'Water thyme' }) } }] };
-    for (const [part, finish_reason] of [[delta, null], [{}, continuation ? 'stop' : 'tool_calls']]) {
+    const awaitingGuidance = owner?.includes('Adjust this turn');
+    const appliedGuidance = owner?.includes('Use rosemary instead');
+    if (awaitingGuidance) {
+      res.flushHeaders();
+      steeringReady.resolve();
+      await releaseSteering.promise;
+    }
+    const replying = continuation || appliedGuidance;
+    const delta = replying
+      ? { role: 'assistant', content: appliedGuidance ? 'Using rosemary.' : 'Saved the thyme reminder.' }
+      : { role: 'assistant', tool_calls: [{ index: 0, id: 'tool-thyme', type: 'function', function: awaitingGuidance
+        ? { name: 'recall_transcript', arguments: JSON.stringify({ query: 'water thyme' }) }
+        : { name: 'record_commitment', arguments: JSON.stringify({ summary: 'Water thyme' }) } }] };
+    for (const [part, finish_reason] of [[delta, null], [{}, replying ? 'stop' : 'tool_calls']]) {
       res.write('data: ' + JSON.stringify({ id: 'loopback-run', model: input.model,
         choices: [{ index: 0, delta: part, finish_reason }],
         ...(finish_reason ? { usage: { prompt_tokens: 40, completion_tokens: 4, total_tokens: 44 } } : {}),
@@ -108,12 +120,16 @@ test('durable Runs API streams Pi tool progress, resumes from a cursor, and stop
     const stopInput = { model: profile, input: 'Pause here.', session_id: conversation };
     const stopRun = await (await api('', stopInput, { 'Idempotency-Key': 'stop-run' })).json();
     await heldProvider.promise;
+    const pending = 'Use marjoram instead.';
+    assert.equal((await api('/' + stopRun.run_id + '/steer', { input: pending })).status, 200);
     const awaitingStop = api('/' + stopRun.run_id + '/events');
     const stop = await (await api('/' + stopRun.run_id + '/stop', {})).json();
     assert.equal(stop.status, 'stopping');
     const stopped = readEvents(await (await awaitingStop).text());
     assert.ok(stopped.some(event => event.event === 'run.stopping'));
     assert.equal(stopped.at(-1).event, 'run.cancelled');
+    assert.equal(stopped.at(-1).pending_steer, pending);
+    assert.ok(!stopped.some(event => event.event === 'run.steer.applied'));
     assert.equal(providerRequests.length, 3);
 
     await service.stop();
@@ -135,7 +151,53 @@ test('durable Runs API streams Pi tool progress, resumes from a cursor, and stop
     const continuation = readEvents(await (await api(continuedId + '/events')).text());
     assert.equal(continuation.at(-1).event, 'run.completed');
     assert.match(JSON.stringify(providerRequests[3].messages), /Record a reminder to water thyme/);
+
+    const steered = await api('', { model: profile, input: 'Adjust this turn.', session_id: conversation });
+    const steerTarget = '/' + (await steered.json()).run_id;
+    await steeringReady.promise;
+    const steerHeaders = { 'Idempotency-Key': 'rosemary' };
+    const acceptedSteer = await api(steerTarget + '/steer', { input: 'Use rosemary instead.' }, steerHeaders);
+    assert.equal(acceptedSteer.status, 200);
+    const steer = await acceptedSteer.json();
+    assert.equal(steer.object, 'hermes.run.steer');
+    assert.equal(steer.accepted, true);
+    const steeredAgain = await api(steerTarget + '/steer', { text: 'Use rosemary instead.' }, steerHeaders);
+    assert.equal(steeredAgain.headers.get('idempotency-replayed'), 'true');
+    assert.deepEqual(await steeredAgain.json(), steer);
+    assert.equal((await api(steerTarget + '/steer', { message: 'A different request.' }, steerHeaders)).status, 409);
+    assert.equal((await api(steerTarget + '/steer?model=' + foreign, { input: 'No access.' })).status, 404);
+    releaseSteering.resolve();
+
+    const steerEvents = readEvents(await (await api(steerTarget + '/events')).text());
+    assert.equal(steerEvents.filter(event => event.event === 'run.steered').length, 1);
+    const applied = steerEvents.filter(event => event.event === 'run.steer.applied');
+    assert.equal(applied.length, 1);
+    assert.equal(applied[0].steer_id, steer.steer_id);
+    assert.equal(steerEvents.at(-1).output, 'Using rosemary.');
+    assert.equal(steerEvents.at(-1).pending_steer, undefined);
+    const nextRequest = providerRequests[6].messages;
+    assert.equal(nextRequest.filter(item => JSON.stringify(item.content).includes('Use rosemary instead.')).length, 1);
+    assert.equal(nextRequest.at(-1).role, 'user');
+    assert.ok(nextRequest.some(item => item.role === 'user' && JSON.stringify(item.content).includes('Adjust this turn.')));
+    assert.ok(nextRequest.some(item => item.role === 'tool'));
+    assert.equal((await api(steerTarget + '/steer', { input: 'Too late.' })).status, 409);
+
+    const afterSteer = await api('', { model: profile, input: 'What follows?', session_id: conversation });
+    await (await api('/' + (await afterSteer.json()).run_id + '/events')).text();
+    const restored = providerRequests[7].messages;
+    assert.match(JSON.stringify(restored), /Use rosemary instead/);
+    assert.doesNotMatch(JSON.stringify(restored), /Use marjoram instead/);
+    const workspace = await fetch(origin + '/api/profiles/' + profile + '/conversations/' + conversation + '/messages',
+      { headers: { Authorization: 'Bearer test-token' } });
+    const transcript = await workspace.json();
+    assert.equal(transcript.find(row => row.content === 'Pause here.').guidance[0].applied, null);
+    const ownerTurn = transcript.find(row => row.content === 'Adjust this turn.');
+    assert.equal(ownerTurn.guidance[0].content, 'Use rosemary instead.');
+    assert.ok(ownerTurn.guidance[0].applied > 0);
+    assert.deepEqual(store.searchOwnerMessages(profile, 'Use rosemary'), []);
+    assert.deepEqual(store.searchOwnerMessages(profile, 'Use marjoram'), []);
   } finally {
+    releaseSteering.resolve();
     if (service) await service.stop();
     store?.close();
     provider.closeAllConnections();

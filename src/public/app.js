@@ -30,7 +30,7 @@ async function api(path, init = {}) {
 }
 
 function say(text) { el('status').textContent = text; }
-function render(speaker, content, attachments = []) {
+function render(speaker, content, attachments = [], guidance = []) {
   const article = document.createElement('article');
   article.dataset.speaker = speaker;
   const name = document.createElement('strong');
@@ -38,6 +38,13 @@ function render(speaker, content, attachments = []) {
   const body = document.createElement('p');
   body.textContent = content;
   article.append(name, body);
+  for (const item of guidance) {
+    const label = document.createElement('small');
+    label.textContent = item.applied ? 'Run guidance' : 'Guidance not applied';
+    const note = document.createElement('p');
+    note.textContent = item.content;
+    article.append(label, note);
+  }
   for (const attachment of attachments) {
     const view = document.createElement('button');
     view.type = 'button';
@@ -147,7 +154,7 @@ async function openConversation() {
   const target = path() + '/conversations/' + conversation;
   const [messages, timing] = await Promise.all([api(target + '/messages'), api(target + '/timing')]);
   if (view !== revision) return;
-  messages.forEach(row => render(row.speaker, row.content, row.attachments));
+  messages.forEach(row => render(row.speaker, row.content, row.attachments, row.guidance));
   el('turn-timing').hidden = !timing.length;
   for (const row of timing) {
     const tools = Object.entries(row.tools).map(([name, count]) =>

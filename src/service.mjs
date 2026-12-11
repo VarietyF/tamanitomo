@@ -123,7 +123,7 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
         }
       }
       try {
-        const reply = await runtime.run({ id, signal: controller.signal, emit });
+        const reply = await runtime.run({ id, signal: controller.signal, emit, notify: () => wake(id) });
         flush();
         const cancelled = controller.signal.aborted;
         store.finish(id, cancelled ? 'cancelled' : 'completed', { reply });
@@ -218,7 +218,8 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
         return createRun({ store, input: await body(req, compatibleBodyLimit), request: req, response: res, start, checkImages, json });
       }
       if (parts.length === 3 || parts.length === 4) {
-        return runRoute({ store, request: req, response: res, id: parts[2], action: parts[3], url, waitForTurn, stop: stopRun, json });
+        return runRoute({ store, request: req, response: res, id: parts[2], action: parts[3], url,
+          waitForTurn, stop: stopRun, readBody: body, steer: runtime.steer, wake, json });
       }
     }
     if (url.pathname === '/v1/models' && req.method === 'GET') return json(res, 200, listCompanionModels(store));
