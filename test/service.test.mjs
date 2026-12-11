@@ -239,3 +239,44 @@ test('the first stream fragment is saved immediately and following fragments are
     assert.equal(store.messages(profile, conversation).at(-1).content, full);
   } finally { await service.stop(); store.close(); }
 });
+
+test('a stream reconnect sees new events after its cursor through service notifications', async () => {
+  const store = new Store(':memory:');
+  const profile = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Gardener' }).id;
+  const conversation = store.addConversation(profile, {}).id;
+  const { promise: paused, resolve: release } = Promise.withResolvers();
+  const runtime = {
+    async run({ emit }) {
+      emit('delta', { text: 'First ' });
+      await paused;
+      emit('delta', { text: 'second' });
+      return 'First second';
+    },
+  };
+  const service = createService({ store, runtime, token: 'test-token', log: { error() {} } });
+  try {
+    const origin = await listen(service.server);
+    const headers = { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' };
+    const accepted = await fetch(origin + '/api/profiles/' + profile + '/conversations/' + conversation + '/turns', {
+      method: 'POST', headers, body: JSON.stringify({ key: 'reconnect', text: 'Hello' }),
+    });
+    const { id } = await accepted.json();
+    const url = origin + '/api/profiles/' + profile + '/operations/' + id + '/events';
+    const initial = await fetch(url, { headers });
+    const first = initial.body.pipeThrough(new TextDecoderStream()).getReader();
+    let seen = '';
+    while (!seen.includes('First ')) {
+      const row = await first.read();
+      assert.equal(row.done, false);
+      seen += row.value;
+    }
+    const cursor = [...seen.matchAll(/id: (\d+)/g)].at(-1)[1];
+    await first.cancel();
+    const resumed = await fetch(url, { headers: { ...headers, 'Last-Event-ID': cursor } });
+    release();
+    const rest = await resumed.text();
+    assert.doesNotMatch(rest, /First /);
+    assert.match(rest, /second/);
+    assert.match(rest, /event: completed/);
+  } finally { release(); await service.stop(); store.close(); }
+});

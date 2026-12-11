@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { setTimeout as delay } from 'node:timers/promises';
 import { Rejected, text } from './store.mjs';
 
 const active = new Set(['queued', 'running']);
@@ -71,7 +70,7 @@ function usageOf(timing) {
     prompt_tokens_details: { cached_tokens: timing.cacheRead } };
 }
 
-async function *changes(store, profile, id, response) {
+async function *changes(store, profile, id, response, waitForTurn) {
   let after = 0;
   while (!response.destroyed) {
     const rows = store.events(profile, id, after);
@@ -79,9 +78,9 @@ async function *changes(store, profile, id, response) {
       after = row.seq;
       yield row;
     }
-    if (rows.length === 200) continue;
+    if (rows.length) continue;
     if (!active.has(store.operation(profile, id).state)) return;
-    await delay(30);
+    await waitForTurn(id, response);
   }
 }
 
@@ -98,7 +97,7 @@ async function write(response, value, event = null) {
   }
 }
 
-export async function chatCompletion({ store, input, request, response, start, json }) {
+export async function chatCompletion({ store, input, request, response, start, waitForTurn, json }) {
   const { profile, conversation, operation, created } = acceptChat(store, input, request);
   if (created) start(operation.id);
   response.setHeader('X-Tamanitomo-Conversation', conversation);
@@ -113,7 +112,7 @@ export async function chatCompletion({ store, input, request, response, start, j
     response.writeHead(200, headers);
     await write(response, JSON.stringify(chunk({ role: 'assistant', content: '' })));
   }
-  for await (const event of changes(store, profile, operation.id, response)) {
+  for await (const event of changes(store, profile, operation.id, response, waitForTurn)) {
     if (event.kind === 'timing') timing = JSON.parse(event.data);
     if (usingStream && event.kind === 'delta') {
       sentText = true;
@@ -141,7 +140,7 @@ export async function chatCompletion({ store, input, request, response, start, j
   response.end('data: [DONE]\n\n');
 }
 
-export async function createResponse({ store, input, request, response, start, json }) {
+export async function createResponse({ store, input, request, response, start, waitForTurn, json }) {
   if (input.instructions || input.tools?.length || input.background || input.store === false ||
       (input.text?.format && input.text.format.type !== 'text')) {
     throw new Rejected(400, 'This endpoint accepts durable companion text responses with the configured persona and tools.');
@@ -180,7 +179,7 @@ export async function createResponse({ store, input, request, response, start, j
     await event('response.output_item.added', { output_index: 0, item });
     await event('response.content_part.added', { ...position, part: empty });
   }
-  for await (const row of changes(store, profile, operation.id, response)) {
+  for await (const row of changes(store, profile, operation.id, response, waitForTurn)) {
     if (row.kind === 'timing') timing = JSON.parse(row.data);
     if (streaming && row.kind === 'delta') {
       sentText = true;

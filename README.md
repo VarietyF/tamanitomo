@@ -130,7 +130,8 @@ receives only a bounded selection of relevant or due open loops.
 
 The conversation view reports time to first streamed text, total reply time,
 provider-reported token counts, and tool errors. The service persists the first
-stream fragment immediately, then batches later fragments in 25 ms windows.
+stream fragment immediately, then batches later fragments in 25 ms windows. The
+service wakes connected streams when new events are saved.
 
 ### OpenAI-compatible text clients
 
@@ -148,7 +149,9 @@ Run `npm test` and `npm run verify:runtime`. The strict `npm run verify:parity`
 gate reports outstanding release work and currently exits nonzero. The app integration tests start a
 loopback fake model provider and write only to temporary fixture folders. The runtime
 comparison has a separate lockfile under `tools/runtime-comparison`. Its local
-results and limitations are recorded under `verification/evidence/R00`.
+results and limitations are recorded under `verification/evidence/R00`. Run
+`node tools/probe-companion.mjs` to measure the native HTTP and SQLite path over
+50 scripted turns.
 
 The fork's behavioral reference and release gates are in `spec/`. The current
 status and remaining checks are in `verification/agent-state.json`.

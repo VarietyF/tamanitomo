@@ -40,6 +40,8 @@
       "verified": [
         "conversation-level request timing, provider token usage and typed tool result counts",
         "stream batching preserves the first fragment and commits the ordered tail before terminal state",
+        "event-driven native and compatibility SSE with ordered cursor reconnect",
+        "50-turn native loopback probe reached bounded steady request size and executed three tools once",
         "streamed browser API with durable event IDs",
         "reopen history on service restart",
         "idempotent submission and typed action receipt",

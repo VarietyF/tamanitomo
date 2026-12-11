@@ -1,7 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
 import { audioInputType, audioLimit } from './speech.mjs';
 import { Rejected } from './store.mjs';
 import { chatCompletion, createResponse, listCompanionModels, openAIError } from './openai-ingress.mjs';
@@ -51,10 +50,34 @@ function sameToken(expected, candidate) {
 
 export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, presence, quietHours, reflections, sensors, relationship, work, hygiene, loops, token, log = console }) {
   const operations = new Map();
+  const listeners = new Map();
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
   store.recover();
   store.recoverExternalReplies();
+
+  function wake(id) {
+    for (const ready of listeners.get(id) ?? []) ready();
+  }
+
+  function waitForTurn(id, response) {
+    if (response.destroyed) return Promise.resolve();
+    return new Promise(resolve => {
+      const current = listeners.get(id) ?? new Set();
+      function ready() {
+        clearTimeout(timeout);
+        response.off('close', ready);
+        current.delete(ready);
+        if (!current.size) listeners.delete(id);
+        resolve();
+      }
+      const timeout = setTimeout(ready, 1000);
+      timeout.unref();
+      current.add(ready);
+      listeners.set(id, current);
+      response.once('close', ready);
+    });
+  }
 
   function start(id) {
     const controller = new AbortController();
@@ -70,12 +93,14 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
         const text = pending;
         pending = '';
         store.appendEvent(id, 'delta', { text });
+        wake(id);
       }
       function emit(kind, data) {
         if (controller.signal.aborted) return;
         if (kind !== 'delta') {
           flush();
           store.appendEvent(id, kind, data);
+          wake(id);
           return;
         }
         pending += data.text;
@@ -94,6 +119,7 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
         flush();
         const cancelled = controller.signal.aborted;
         store.finish(id, cancelled ? 'cancelled' : 'completed', { reply });
+        wake(id);
         if (!cancelled) await settleTelegram(id);
       } catch (error) {
         try { flush(); }
@@ -105,6 +131,7 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
             ? error.message : 'The model turn failed. Check the configured provider and model.';
           store.finish(id, 'failed', { error: message });
         }
+        wake(id);
       }
     })();
     operations.set(id, { controller, done });
@@ -134,7 +161,7 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
       }
       if (events.length === 200) continue;
       if (terminal.has(store.operation(profile, id).state)) break;
-      await delay(35);
+      await waitForTurn(id, res);
     }
     res.end();
   }
@@ -172,10 +199,10 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (url.pathname === '/v1/models' && req.method === 'GET') return json(res, 200, listCompanionModels(store));
     if (url.pathname === '/v1/chat/completions' && req.method === 'POST') {
-      return chatCompletion({ store, input: await body(req), request: req, response: res, start, json });
+      return chatCompletion({ store, input: await body(req), request: req, response: res, start, waitForTurn, json });
     }
     if (url.pathname === '/v1/responses' && req.method === 'POST') {
-      return createResponse({ store, input: await body(req), request: req, response: res, start, json });
+      return createResponse({ store, input: await body(req), request: req, response: res, start, waitForTurn, json });
     }
     const [api, resource, profile, section, id, action] = parts;
     if (api !== 'api' || resource !== 'profiles' || parts.length > 6) throw new Rejected(404, 'Route not found.');

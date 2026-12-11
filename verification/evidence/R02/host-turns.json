@@ -1,0 +1,42 @@
+{
+  "command": "node tools/probe-companion.mjs",
+  "before": {
+    "revision": "6718397",
+    "node": "v26.7.0",
+    "os": "darwin",
+    "architecture": "arm64",
+    "turns": 50,
+    "providerRequests": 53,
+    "toolReceipts": 3,
+    "firstRequestBytes": 2435,
+    "lastRequestBytes": 4431,
+    "largestRequestBytes": 4786,
+    "warmP95MsToProvider": 8.016417000000047,
+    "warmP95MsToFirstText": 6,
+    "warmP95MsToRuntimeCompletion": 7,
+    "warmP95MsToSseEnd": 46.131791999999905,
+    "caveat": "Scripted loopback model, no network or production inference, native HTTP ingress and SQLite persisted turns."
+  },
+  "after": {
+    "change": "wake waiting streams when persisted turn events arrive",
+    "node": "v26.7.0",
+    "os": "darwin",
+    "architecture": "arm64",
+    "turns": 50,
+    "providerRequests": 53,
+    "toolReceipts": 3,
+    "firstRequestBytes": 2435,
+    "lastRequestBytes": 4431,
+    "largestRequestBytes": 4786,
+    "warmP95MsToProvider": 4.576041000000032,
+    "warmP95MsToFirstText": 4,
+    "warmP95MsToRuntimeCompletion": 5,
+    "warmP95MsToSseEnd": 7.768042000000037,
+    "caveat": "Scripted loopback model, no network or production inference, native HTTP ingress and SQLite persisted turns."
+  },
+  "notes": [
+    "Both measurements used the same fixture and machine.",
+    "SSE end is measured from the client POST start until it reads the full event stream.",
+    "Byte counts are serialized local-provider request bodies. They are not model token counts."
+  ]
+}
