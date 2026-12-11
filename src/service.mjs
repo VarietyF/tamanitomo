@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { audioInputType, audioLimit } from './speech.mjs';
 import { Rejected } from './store.mjs';
 
 const assets = new Map([
@@ -16,6 +17,17 @@ async function body(req, limit = 65536) {
   if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
     throw new Rejected(415, 'Use an application/json request.');
   }
+  const content = await requestBytes(req, limit);
+  try {
+    const data = JSON.parse(content);
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data;
+  } catch {
+    // All invalid JSON bodies produce the same public error.
+  }
+  throw new Rejected(400, 'Expected a JSON object.');
+}
+
+async function requestBytes(req, limit) {
   let bytes = 0;
   const parts = [];
   for await (const part of req) {
@@ -23,13 +35,7 @@ async function body(req, limit = 65536) {
     if (bytes > limit) throw new Rejected(413, 'Request is too large.');
     parts.push(part);
   }
-  try {
-    const data = JSON.parse(Buffer.concat(parts));
-    if (data && typeof data === 'object' && !Array.isArray(data)) return data;
-  } catch {
-    // All invalid JSON bodies produce the same public error.
-  }
-  throw new Rejected(400, 'Expected a JSON object.');
+  return Buffer.concat(parts, bytes);
 }
 
 function json(res, status, content) {
@@ -42,7 +48,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, token, log = console }) {
   const operations = new Map();
   const expected = Buffer.from(token);
   if (!expected.length) throw new Error('An access token is required.');
@@ -108,7 +114,7 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     const parts = url.pathname.split('/').filter(Boolean);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'");
     if (req.method === 'GET' && assets.has(url.pathname)) {
       const [filename, mime] = assets.get(url.pathname);
       const content = await readFile(new URL('./public/' + filename, import.meta.url));
@@ -171,6 +177,23 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (scheduler && section === 'jobs' && id && action === 'runs' && req.method === 'GET') {
       return json(res, 200, scheduler.runs(profile, id));
+    }
+    if (section === 'speech' && parts.length === 4 && req.method === 'GET') {
+      store.profile(profile);
+      return json(res, 200, { transcribe: Boolean(speech?.transcribe), speak: Boolean(speech?.speak) });
+    }
+    if (speech?.transcribe && section === 'speech' && id === 'transcribe' && parts.length === 5 && req.method === 'POST') {
+      store.profile(profile);
+      const type = req.headers['content-type'];
+      audioInputType(type);
+      return json(res, 200, await speech.transcribe(await requestBytes(req, audioLimit), type));
+    }
+    if (speech?.speak && section === 'speech' && id === 'speak' && parts.length === 5 && req.method === 'POST') {
+      store.profile(profile);
+      const bytes = await speech.speak((await body(req)).text);
+      res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' });
+      res.end(bytes);
+      return;
     }
     if (photos && section === 'photos' && parts.length === 4) {
       if (req.method === 'GET') return json(res, 200, { providers: [...photos.providers.keys()], photos: photos.list(profile) });

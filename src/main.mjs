@@ -10,6 +10,7 @@ import { Scheduler } from './scheduler.mjs';
 import { Outbox } from './outbox.mjs';
 import { telegramDelivery, telegramIngress } from './telegram.mjs';
 import { Journal, dailyJournal } from './journal.mjs';
+import { createSpeech } from './speech.mjs';
 import { Photos } from './photos.mjs';
 import { comfyImages, openAIImages } from './image-providers.mjs';
 import { HealthWatch } from './health.mjs';
@@ -76,6 +77,11 @@ if (process.env.TAMANITOMO_COMFY_WORKFLOW) {
   }));
 }
 const photos = new Photos(store, { providers: imageProviders });
+const speech = process.env.TAMANITOMO_SPEECH_ENDPOINT && createSpeech({
+  base: process.env.TAMANITOMO_SPEECH_ENDPOINT, key: process.env.TAMANITOMO_SPEECH_API_KEY,
+  transcriptionModel: process.env.TAMANITOMO_TRANSCRIPTION_MODEL, speechModel: process.env.TAMANITOMO_SPEECH_MODEL,
+  voice: process.env.TAMANITOMO_SPEECH_VOICE,
+});
 const handlers = createMaintenance();
 handlers.set('watch', request => health.run(request));
 handlers.set('vault', vaultSnapshot(vault));
@@ -83,7 +89,7 @@ handlers.set('checkin', request => checkin.run(request));
 handlers.set('daily', dailyJournal(journal, request => runtime.journal(request)));
 handlers.set('dispatch', ({ profile }) => outbox.dispatch(profile));
 const scheduler = new Scheduler(store, { handlers, modelJobs: ['daily', 'checkin'] });
-const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, token });
+const service = createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, speech, token });
 await new Promise((done, reject) => {
   service.server.once('error', reject);
   service.server.listen(port, '127.0.0.1', done);

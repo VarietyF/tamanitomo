@@ -68,6 +68,12 @@ API-format workflow, set `TAMANITOMO_COMFY_PROMPT_NODE` and
 `TAMANITOMO_COMFY_OUTPUT_NODE`, and optionally override the loopback address
 via `TAMANITOMO_COMFY_URL`. Images stay unreviewed until approved in the gallery.
 
+For voice transcription and playback, configure `TAMANITOMO_SPEECH_ENDPOINT`,
+and, if required, `TAMANITOMO_SPEECH_API_KEY`. Enable each capability separately
+with `TAMANITOMO_TRANSCRIPTION_MODEL` or `TAMANITOMO_SPEECH_MODEL` and
+`TAMANITOMO_SPEECH_VOICE`. The chat microphone records on localhost or HTTPS.
+Review the transcription before sending it as a chat message.
+
 ## Verification
 
 Run `npm test` and `npm run verify:runtime`. The strict `npm run verify:parity`

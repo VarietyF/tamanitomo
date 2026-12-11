@@ -39,7 +39,9 @@
       <div id="messages" role="log" aria-live="polite"></div>
       <form id="chat" hidden>
         <label>Your message<textarea name="text" maxlength="12000" required></textarea></label>
-        <button id="send">Send</button><button type="button" id="cancel" disabled>Interrupt</button>
+        <button id="send">Send</button><button type="button" id="cancel" disabled>Interrupt</button><button type="button" id="record-voice" hidden>Record voice</button>
+        <button type="button" id="stop-voice" hidden>Transcribe recording</button>
+        <audio id="speech-playback" controls hidden></audio>
       </form>
     </section>
     <section id="journal-panel" aria-label="Journal" hidden>

@@ -141,11 +141,12 @@
       "verified": [
         "profile-owned asynchronous generation with idempotent submissions and durable interrupted state",
         "OpenAI image bytes and ComfyUI submission/history/view protocol fixtures",
-        "authenticated gallery preview, manual approval and hold gate"
+        "authenticated gallery preview, manual approval and hold gate",
+        "configured speech transcription and playback HTTP fixtures, with transcribed words held for review in the browser"
       ],
       "remaining": [
-        "live image provider evidence",
-        "timeline source and retention, category and identity workflows, vision review, photo attachment delivery, voice, custom providers"
+        "live image and speech provider evidence",
+        "timeline source and retention, category and identity workflows, vision review, photo attachment delivery, voice device qualification and other providers"
       ]
     }
   }

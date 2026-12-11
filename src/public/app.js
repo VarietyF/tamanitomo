@@ -8,12 +8,17 @@ let panel = 'chat';
 let privateSession = null;
 let privateHistory = [];
 const photoUrls = new Set();
+let speech = {};
+let recording;
+let playbackUrl;
+let listening = 0;
 let vaultVersion = null;
 const finalStates = new Set(['completed', 'cancelled', 'failed', 'interrupted']);
 
 async function api(path, init = {}) {
   const headers = { Authorization: 'Bearer ' + token };
   if (init.body) headers['Content-Type'] = 'application/json';
+  Object.assign(headers, init.headers);
   const response = await fetch('/api' + path, { ...init, headers });
   if (!response.ok) throw new Error((await response.json()).error);
   if (init.raw || path.includes('/events')) return response;
@@ -29,6 +34,15 @@ function render(speaker, content) {
   const body = document.createElement('p');
   body.textContent = content;
   article.append(name, body);
+  if (speaker === 'companion' && speech.speak && content) {
+    const play = document.createElement('button');
+    play.type = 'button';
+    play.textContent = 'Play reply';
+    const owner = profile;
+    const target = conversation;
+    play.addEventListener('click', () => void playReply(owner, target, content).catch(error => say(error.message)));
+    article.append(play);
+  }
   el('messages').append(article);
   return body;
 }
@@ -48,6 +62,8 @@ async function profiles(prefer) {
 
 async function openProfile() {
   clearPhotoUrls();
+  clearAudio();
+  speech = {};
   profile = el('profiles').value;
   privateSession = null;
   privateHistory = [];
@@ -61,20 +77,23 @@ async function openProfile() {
   el('new').disabled = !profile;
   if (!profile) { options('conversations', [], 'place'); return; }
   const id = profile;
-  const rows = await api(path() + '/conversations');
+  const [rows, features] = await Promise.all([api(path() + '/conversations'), api(path() + '/speech')]);
   if (profile !== id) return;
+  speech = features;
   options('conversations', rows, 'place');
   await openConversation();
   await refreshPanel();
 }
 
 async function openConversation() {
+  clearAudio();
   const view = ++revision;
   conversation = el('conversations').value;
   el('chat').hidden = !conversation;
   el('send').disabled = Boolean(current && current.conversation === conversation);
   el('cancel').disabled = !el('send').disabled;
   el('messages').replaceChildren();
+  el('record-voice').hidden = !speech.transcribe || !conversation || !globalThis.MediaRecorder || !navigator.mediaDevices;
   if (!conversation) return;
   const messages = await api(path() + '/conversations/' + conversation + '/messages');
   if (view === revision) messages.forEach(row => render(row.speaker, row.content));
@@ -117,6 +136,7 @@ function formatArticle(title, summary) {
 
 function openPanel(name) {
   clearPhotoUrls();
+  if (name !== 'chat') clearAudio();
   panel = name;
   for (const id of ['chat', 'journal', 'jobs', 'vault', 'memory', 'private', 'photos']) el(id + '-panel').hidden = id !== name;
   return refreshPanel();
@@ -457,4 +477,88 @@ handle('photo-generate', 'submit', async e => {
     prompt.value = '';
     await refreshPanel();
   } finally { el('generate-photo').disabled = false; }
+});
+
+function clearPlayback() {
+  const audio = el('speech-playback');
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.hidden = true;
+  if (playbackUrl) URL.revokeObjectURL(playbackUrl);
+  playbackUrl = null;
+}
+
+function clearAudio() {
+  ++listening;
+  if (recording) {
+    const old = recording;
+    recording = undefined;
+    clearTimeout(old.timeout);
+    if (old.recorder.state !== 'inactive') old.recorder.stop();
+    old.stream.getTracks().forEach(track => track.stop());
+  }
+  el('stop-voice').hidden = true;
+  el('record-voice').disabled = false;
+  clearPlayback();
+}
+
+async function playReply(owner, target, text) {
+  if (owner !== profile || target !== conversation) return;
+  const revision = ++listening;
+  clearPlayback();
+  const response = await api('/profiles/' + owner + '/speech/speak', { ...post({ text: Array.from(text).slice(0, 1000).join('') }), raw: true });
+  const blob = await response.blob();
+  if (owner !== profile || target !== conversation || listening !== revision) return;
+  playbackUrl = URL.createObjectURL(blob);
+  const audio = el('speech-playback');
+  audio.src = playbackUrl;
+  audio.hidden = false;
+  await audio.play().catch(() => say('Use the audio player to start playback.'));
+}
+
+handle('record-voice', 'click', async () => {
+  if (recording || !speech.transcribe || !conversation) return;
+  const owner = profile;
+  const target = conversation;
+  const view = revision;
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  if (owner !== profile || target !== conversation || view !== revision || panel !== 'chat') {
+    stream.getTracks().forEach(track => track.stop());
+    return;
+  }
+  let recorder;
+  try { recorder = new MediaRecorder(stream); }
+  catch (error) { stream.getTracks().forEach(track => track.stop()); throw error; }
+  const capture = { recorder, stream, chunks: [] };
+  recording = capture;
+  el('record-voice').disabled = true;
+  el('stop-voice').hidden = false;
+  recorder.ondataavailable = ({ data }) => { if (data.size) capture.chunks.push(data); };
+  recorder.onstop = async () => {
+    clearTimeout(capture.timeout);
+    stream.getTracks().forEach(track => track.stop());
+    if (recording !== capture) return;
+    recording = undefined;
+    el('stop-voice').hidden = true;
+    el('record-voice').disabled = false;
+    const audio = new Blob(capture.chunks, { type: recorder.mimeType });
+    try {
+      say('Transcribing…');
+      const { text } = await api('/profiles/' + owner + '/speech/transcribe', {
+        method: 'POST', headers: { 'Content-Type': audio.type }, body: audio,
+      });
+      if (owner !== profile || target !== conversation || view !== revision || panel !== 'chat') return;
+      const input = el('chat').elements.text;
+      input.value = input.value ? input.value + '\n' + text : text;
+      input.focus();
+      say('Review the transcript before sending.');
+    } catch (error) { if (owner === profile && view === revision) say(error.message); }
+  };
+  recorder.onerror = () => { clearAudio(); say('Audio recording failed.'); };
+  try { recorder.start(); }
+  catch (error) { clearAudio(); throw error; }
+  capture.timeout = setTimeout(() => { if (recorder.state === 'recording') recorder.stop(); }, 60000);
+});
+handle('stop-voice', 'click', async () => {
+  if (recording?.recorder.state === 'recording') recording.recorder.stop();
 });
