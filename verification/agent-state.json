@@ -203,10 +203,12 @@
         "a persisted move plan resumes after interruption and revokes model shares on changed paths and versions",
         "Chrome covers folder creation, versioned duplication, trash, original-path restore, and ZIP export through the authenticated vault",
         "file-action retries preserve note bytes and scope, and profile ZIP archives exclude settings, trash and other profiles",
-        "workspace recovery preserves empty folders in addition to SQLite state and exact note versions"
+        "workspace recovery preserves empty folders in addition to SQLite state and exact note versions",
+        "folder relocation preserves nested Markdown, empty folders and existing regular files while rewriting confirmed links across the subtree",
+        "folder relocation recovers after the physical directory has moved, and unfinished moves can be inspected and retried through the workspace"
       ],
       "remaining": [
-        "vault Git maintenance, folder moves, asset archives beyond Markdown, broader share policy, remaining senses and relationship behavior, viewing and devices"
+        "vault Git maintenance, case-only moves, asset archives beyond Markdown, broader share policy, remaining senses and relationship behavior, viewing and devices"
       ]
     },
     "R07": {

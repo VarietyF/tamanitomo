@@ -96,16 +96,84 @@ export function createVault(directory, store, { restoring = false } = {}) {
     return home;
   }
 
-  async function locate(id, path, create = false) {
-    const parts = parse(path);
+  async function locateParent(id, relative, create = false) {
+    const parts = parse(relative);
     const name = parts.pop();
-    if (!isNote(name)) throw new Rejected(400, 'Choose a Markdown note.');
     let home = await profileRoot(id);
     for (const part of parts) {
       home = join(home, part);
       await folder(home, create);
     }
     return join(home, name);
+  }
+
+  async function locate(id, path, create = false) {
+    if (!isNote(parse(path).at(-1))) throw new Rejected(400, 'Choose a Markdown note.');
+    return locateParent(id, path, create);
+  }
+
+  async function inspectPath(file) {
+    try { return await lstat(file); }
+    catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
+  async function folderNotes(home, relative, destination = relative) {
+    const notes = [];
+    let visited = 0;
+    async function visit(directory, prefix) {
+      for (const entry of await readdir(directory, { withFileTypes: true })) {
+        if (++visited > 4000) throw new Rejected(413, 'This folder contains too many items to move.');
+        if (entry.isSymbolicLink() || (!entry.isDirectory() && !entry.isFile())) {
+          throw new Rejected(400, 'Remove symbolic links or special files from the folder before moving it.');
+        }
+        const file = join(directory, entry.name);
+        const path = prefix + '/' + entry.name;
+        if (entry.isDirectory()) {
+          if (parse(destination + path.slice(relative.length)).length >= 8) {
+            throw new Rejected(400, 'The move would exceed seven folder levels.');
+          }
+          await visit(file, path);
+        }
+        if (entry.isFile() && isNote(entry.name)) {
+          parse(path);
+          notes.push({ path, version: (await note(file)).version });
+        }
+      }
+    }
+    await visit(home, relative);
+    return notes.toSorted((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  }
+
+  async function placeFolder(id, row, notes) {
+    const old = await locateParent(id, row.source).catch(error => {
+      if (error instanceof Rejected && error.status === 404) return null;
+      throw error;
+    });
+    const target = await locateParent(id, row.destination, true);
+    const markerName = '.move-tree-' + row.id;
+    const sourceInfo = old && await inspectPath(old);
+    const destInfo = await inspectPath(target);
+    if (!sourceInfo && destInfo?.isDirectory() && !destInfo.isSymbolicLink()) {
+      if ((await currentNote(join(target, markerName)))?.content === row.id) return join(target, markerName);
+    }
+    if (!sourceInfo?.isDirectory() || sourceInfo.isSymbolicLink() || destInfo) {
+      throw new Rejected(409, 'The source or destination folder changed. Check both paths before retrying.');
+    }
+    if (JSON.stringify(await folderNotes(old, row.source)) !== JSON.stringify(notes)) {
+      throw new Rejected(409, 'A note in the source folder changed. Check it before retrying.');
+    }
+    const marker = join(old, markerName);
+    const temporary = marker + '.pending';
+    await rm(temporary, { force: true });
+    const existing = await currentNote(marker);
+    if (existing && existing.content !== row.id) throw new Rejected(409, 'Invalid folder move marker.');
+    if (!existing) await saveBytes(marker, row.id, temporary, false);
+    if (await inspectPath(target)) throw new Rejected(409, 'The destination folder already exists.');
+    await rename(old, target);
+    return join(target, markerName);
   }
 
   function serialized(key, work) {
@@ -232,10 +300,12 @@ export function createVault(directory, store, { restoring = false } = {}) {
   }
 
   async function finishMove(id, row) {
-    const { updates, rewritten, ambiguous } = JSON.parse(row.plan);
+    const { updates, rewritten, ambiguous, notes } = JSON.parse(row.plan);
     if (row.finished === null) {
-      const source = await locate(id, row.source);
-      const old = await currentNote(source);
+      const folderMove = row.version === 'folder';
+      const marker = folderMove ? await placeFolder(id, row, notes) : null;
+      const source = folderMove ? null : await locate(id, row.source);
+      const old = source && await currentNote(source);
       if (old && old.version !== row.version) {
         throw new Rejected(409, 'The source note changed during the move. Check it before retrying.');
       }
@@ -245,19 +315,20 @@ export function createVault(directory, store, { restoring = false } = {}) {
         await rm(tmp, { force: true });
         const saved = await currentNote(file);
         if (saved?.version === digest(edit.content)) continue;
-        const expected = edit.source === edit.dest ? edit.version : null;
+        const expected = folderMove || edit.source === edit.dest ? edit.version : null;
         if ((saved?.version ?? null) !== expected) {
           throw new Rejected(409, 'A vault note changed during the move. Check ' + edit.dest + ' before retrying.');
         }
         await saveBytes(file, edit.content, tmp, expected !== null);
       }
-      const remaining = await currentNote(source);
+      const remaining = source && await currentNote(source);
       if (remaining) {
         if (remaining.version !== row.version) throw new Rejected(409, 'The source note changed during the move. Check it before retrying.');
         await rm(source);
       }
       store.run("UPDATE vault_moves SET finished=?, plan=? WHERE id=?", store.clock(),
         JSON.stringify({ rewritten, ambiguous }), row.id);
+      if (marker) await rm(marker, { force: true });
     }
     return { path: row.destination, rewritten, ambiguous };
   }
@@ -390,13 +461,23 @@ export function createVault(directory, store, { restoring = false } = {}) {
       return current;
     },
     move(id, input, planMove) {
-      const { path, dest, version, key } = input;
-      if (!isNote(parse(path).at(-1)) || !isNote(parse(dest).at(-1))) throw new Rejected(400, 'Choose Markdown note paths.');
-      if (path.normalize('NFKC').toLowerCase() === dest.normalize('NFKC').toLowerCase()) {
-        throw new Rejected(400, 'Choose a different destination path.');
+      const { path, dest, key } = input;
+      const folderMove = input.kind === 'folder';
+      const version = folderMove ? 'folder' : input.version;
+      const sourceParts = parse(path), destinationParts = parse(dest);
+      if (!folderMove && (!isNote(sourceParts.at(-1)) || !isNote(destinationParts.at(-1)))) {
+        throw new Rejected(400, 'Choose Markdown note paths.');
       }
-      if (typeof key !== 'string' || !/^[!-~]{1,128}$/.test(key) || !/^[a-f0-9]{64}$/.test(version ?? '')) {
-        throw new Rejected(400, 'Supply a request key and the saved note version.');
+      if (folderMove && (sourceParts.length >= 8 || destinationParts.length >= 8)) {
+        throw new Rejected(400, 'Use up to seven folder levels.');
+      }
+      const foldedPath = path.normalize('NFKC').toLowerCase();
+      const foldedDest = dest.normalize('NFKC').toLowerCase();
+      if (foldedPath === foldedDest || (folderMove && foldedDest.startsWith(foldedPath + '/'))) {
+        throw new Rejected(400, 'Choose a destination outside the source path.');
+      }
+      if (typeof key !== 'string' || !/^[!-~]{1,128}$/.test(key) || (!folderMove && !/^[a-f0-9]{64}$/.test(version ?? ''))) {
+        throw new Rejected(400, 'Supply a request key and the saved version for note moves.');
       }
       return serialized(id, async () => {
         store.profile(id);
@@ -408,12 +489,24 @@ export function createVault(directory, store, { restoring = false } = {}) {
           return finishMove(id, prior);
         }
         assertIdle(id);
-        const current = await note(await locate(id, path));
-        if (current.version !== version) throw new Rejected(409, 'Vault note changed. Reload before moving.');
-        if (await currentNote(await locate(id, dest, true))) throw new Rejected(409, 'A vault note already exists at the destination.');
-        const plan = await planMove(path, dest);
-        const source = plan.updates.find(edit => edit.source === path);
-        if (source?.version !== version) throw new Rejected(409, 'Vault note changed during the link scan.');
+        let notes;
+        if (folderMove) {
+          const source = await locateParent(id, path);
+          await folder(source);
+          notes = await folderNotes(source, path, dest);
+          const target = await locateParent(id, dest, true);
+          if (await inspectPath(target)) throw new Rejected(409, 'A vault item already exists at the destination.');
+          for (const child of notes) parse(dest + child.path.slice(path.length));
+        } else {
+          const current = await note(await locate(id, path));
+          if (current.version !== version) throw new Rejected(409, 'Vault note changed. Reload before moving.');
+          if (await currentNote(await locate(id, dest, true))) throw new Rejected(409, 'A vault note already exists at the destination.');
+        }
+        const plan = await planMove(path, dest, notes);
+        if (!folderMove && plan.updates.find(edit => edit.source === path)?.version !== version) {
+          throw new Rejected(409, 'Vault note changed during the link scan.');
+        }
+        if (folderMove) plan.notes = notes;
         const serializedPlan = JSON.stringify(plan);
         if (plan.updates.some(edit => Buffer.byteLength(edit.content) > noteLimit) ||
             Buffer.byteLength(serializedPlan) > 16 * 1024 * 1024) {
@@ -422,11 +515,31 @@ export function createVault(directory, store, { restoring = false } = {}) {
         const row = { id: randomUUID(), source: path, destination: dest, version, plan: serializedPlan, finished: null };
         store.transaction(() => {
           store.run('INSERT INTO vault_moves VALUES (?,?,?,?,?,?,?,NULL)', id, key, row.id, path, dest, version, row.plan);
+          for (const child of notes ?? []) {
+            discardShare(id, child.path);
+            discardShare(id, dest + child.path.slice(path.length));
+          }
           for (const edit of plan.updates) store.run('DELETE FROM vault_shares WHERE profile=? AND (path=? COLLATE NOCASE OR path=? COLLATE NOCASE)',
             id, edit.source, edit.dest);
         });
         return finishMove(id, row);
       });
+    },
+    pendingMoves(id) {
+      store.profile(id);
+      return store.all(`SELECT id,source,destination,version='folder' AS folder
+        FROM vault_moves WHERE profile=? AND finished IS NULL`, id);
+    },
+    resumeMove(id, move) {
+      return serialized(id, async () => {
+        store.profile(id);
+        const row = store.one('SELECT * FROM vault_moves WHERE profile=? AND id=?', id, move);
+        if (!row) throw new Rejected(404, 'Vault move not found.');
+        return finishMove(id, row);
+      });
+    },
+    verifyBackupReady() {
+      for (const profile of store.profiles()) assertIdle(profile.id);
     },
     async recoverChanges() {
       const pending = store.all('SELECT * FROM vault_moves WHERE finished IS NULL');

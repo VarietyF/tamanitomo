@@ -156,6 +156,7 @@
     </section>
     <section id="vault-panel" aria-label="Vault" hidden>
       <h2>Vault</h2>
+      <div id="vault-pending-moves"></div>
       <form id="vault-search">
         <label>Search vault<input name="query" type="search" minlength="2" maxlength="200" required></label>
         <button>Search</button>
@@ -166,6 +167,10 @@
         <button>Create folder</button>
       </form>
       <label>Folder<select id="vault-folders"><option value="">All folders</option></select></label>
+      <form id="vault-folder-move" hidden>
+        <label>Move folder to<input name="destination" maxlength="420" required></label>
+        <button>Move selected folder</button>
+      </form>
       <label>Notes<select id="vault-notes"></select></label>
       <button type="button" id="vault-open">Open note</button>
       <button type="button" id="vault-new">New note</button>

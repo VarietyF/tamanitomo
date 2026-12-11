@@ -195,6 +195,11 @@ try {
   await button('Restore Plans/Herbs copy.md').click();
   await text('Vault note restored.').waitFor();
   await page.waitForFunction(() => document.querySelector('#vault-form textarea').value === 'Water thyme.');
+  await page.locator('#vault-folders').selectOption({ label: 'Plans' });
+  await page.getByLabel('Move folder to').fill('Seasonal');
+  await button('Move selected folder').click();
+  await text('Folder moved. Updated links: 1. Ambiguous links: 0.').waitFor();
+  await page.locator('#vault-notes option[value="Seasonal/Herbs.md"]').waitFor({ state: 'attached' });
   const exported = page.waitForEvent('download');
   await button('Export vault ZIP').click();
   const archive = await exported;

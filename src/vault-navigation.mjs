@@ -94,14 +94,14 @@ function resolveLink(kind, target, source, paths) {
   return [...(candidates ?? [])];
 }
 
-function relocateLinks(content, links, source, destination, before, after, from, to) {
+function relocateLinks(content, links, source, destination, before, after, moved) {
   const edits = [];
   let ambiguous = 0;
   for (const link of links) {
     const candidates = resolveLink(link.kind, link.target, source, before);
-    if (candidates.length > 1 && candidates.includes(from)) ambiguous++;
+    if (candidates.length > 1 && candidates.some(path => moved.has(path))) ambiguous++;
     if (candidates.length !== 1) continue;
-    const target = candidates[0] === from ? to : candidates[0];
+    const target = moved.get(candidates[0]) ?? candidates[0];
     const current = resolveLink(link.kind, link.target, destination, after);
     if (current.length === 1 && current[0] === target) continue;
     const replacement = link.kind === 'wiki'
@@ -147,15 +147,21 @@ export function createVaultNavigation(vault) {
   }
   return {
     move(profile, input) {
-      return vault.move(profile, input, async (from, to) => {
+      return vault.move(profile, input, async (from, to, notes) => {
         const { index, paths, scanned, incomplete } = await snapshot(profile);
-        if (!index.has(from) || incomplete || scanned >= scanLimit || [...index.values()].some(note => note.linkLimit)) {
+        const affected = notes ?? [{ path: from, version: index.get(from)?.version }];
+        if (incomplete || scanned >= scanLimit || [...index.values()].some(note => note.linkLimit) ||
+            affected.some(item => !index.has(item.path) || index.get(item.path).version !== item.version)) {
           throw new Rejected(409, 'The vault link scan could not cover this move.');
         }
-        if (paths.byPath.has(folded(to))) throw new Rejected(409, 'A vault note already uses this destination name.');
+        const moved = new Map(affected.map(item => [item.path, to + item.path.slice(from.length)]));
         const updated = new Map(index);
-        updated.delete(from);
-        updated.set(to, index.get(from));
+        for (const [source, dest] of moved) {
+          const target = paths.byPath.get(folded(dest));
+          if (target?.size) throw new Rejected(409, 'A vault note already uses this destination name.');
+          updated.delete(source);
+          updated.set(dest, index.get(source));
+        }
         const after = lookup(updated);
         const plan = { updates: [], rewritten: 0, ambiguous: 0 };
         for (const [source, entry] of index) {
@@ -164,11 +170,11 @@ export function createVaultNavigation(vault) {
           if (loaded.version !== entry.version) {
             throw new Rejected(409, 'A vault note changed during the link scan. Retry the move.');
           }
-          const dest = source === from ? to : source;
-          const changed = relocateLinks(loaded.content, fresh.links, source, dest, paths, after, from, to);
+          const dest = moved.get(source) ?? source;
+          const changed = relocateLinks(loaded.content, fresh.links, source, dest, paths, after, moved);
           plan.rewritten += changed.rewritten;
           plan.ambiguous += changed.ambiguous;
-          if (changed.rewritten || source === from) {
+          if (changed.rewritten || (!notes && source === from)) {
             plan.updates.push({ source, dest, version: loaded.version, content: changed.content });
           }
         }

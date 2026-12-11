@@ -110,6 +110,8 @@ export async function exportWorkspace(source, destination) {
       snapshotDatabase(join(home, 'companion.sqlite'), database);
       const store = new Store(database);
       const vault = createVault(home, store);
+      try { vault.verifyBackupReady(); }
+      catch (error) { store.close(); throw error; }
       const digest = createHash('sha256');
       let notes = 0;
       let sha256;

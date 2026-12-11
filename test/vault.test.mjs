@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32, inflateRawSync } from 'node:zlib';
@@ -233,4 +233,66 @@ test('vault download and ZIP export require authorization and contain only live 
     store.close();
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('folder relocation carries nested files and updates only resolvable links across the subtree', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'tamanitomo-vault-folder-'));
+  const store = new Store(':memory:');
+  try {
+    const profile = store.addProfile({ name: 'Lark', owner: 'Sam', persona: 'Gardener' }).id;
+    const foreign = store.addProfile({ name: 'Oak', owner: 'Lee', persona: 'Gardener' }).id;
+    const vault = createVault(directory, store);
+    const nav = createVaultNavigation(vault);
+    const create = (path, content) => vault.write(profile, path, { version: null, content });
+    await vault.mkdir(profile, 'Plots/Empty');
+    const before = await create('Plots/Garden.md', '[Soil](Deep/Soil.md#earth) and [Rules](../Rules.md)');
+    await create('Plots/Deep/Soil.md', '# Earth');
+    await create('Other/Garden.md', '# Other garden');
+    await create('Rules.md', '# Rules');
+    const outside = await create('Journal.md', '[[Plots/Garden#evening|garden]] [[Garden]] [soil](Plots/Deep/Soil.md)');
+    await vault.share(profile, 'Plots/Garden.md', { enabled: true, version: before.version });
+    await vault.share(profile, 'Journal.md', { enabled: true, version: outside.version });
+    await writeFile(join(await vault.root(profile), 'Plots', 'layout.bin'), Buffer.from([1, 3, 5]));
+
+    const input = { kind: 'folder', path: 'Plots', dest: 'Archive/Season One', key: 'folders' };
+    assert.throws(() => nav.move(profile, { ...input, dest: 'Plots/Loop' }), /outside/);
+    await assert.rejects(() => nav.move(profile, { ...input, dest: 'Other' }), /already exists/);
+    await assert.rejects(() => nav.move(foreign, input), /not found/);
+    const moved = await nav.move(profile, input);
+    assert.deepEqual(moved, { path: input.dest, rewritten: 3, ambiguous: 1 });
+    assert.deepEqual(await nav.move(profile, input), moved);
+    assert.ok((await vault.folders(profile)).includes('Archive/Season One/Empty'));
+    assert.equal((await vault.read(profile, input.dest + '/Garden.md')).content,
+      '[Soil](Deep/Soil.md#earth) and [Rules](../../Rules.md)');
+    assert.equal((await vault.read(profile, 'Journal.md')).content,
+      '[[Archive/Season One/Garden#evening|garden]] [[Garden]] [soil](Archive/Season%20One/Deep/Soil.md)');
+    assert.deepEqual(await readFile(join(await vault.root(profile), input.dest, 'layout.bin')),
+      Buffer.from([1, 3, 5]));
+    await assert.rejects(() => vault.read(profile, 'Plots/Garden.md'), /not found/);
+    await assert.rejects(() => vault.readShared(profile, input.dest + '/Garden.md'), /No shared note/);
+    await assert.rejects(() => vault.readShared(profile, 'Journal.md'), /No shared note/);
+    const empty = await nav.move(profile, { kind: 'folder', path: input.dest + '/Empty', dest: 'Unused', key: 'empty' });
+    assert.equal(empty.path, 'Unused');
+
+    const home = await vault.root(profile);
+    const paper = await create('Starting/Paper.md', 'original');
+    const interrupted = { notes: [{ path: 'Starting/Paper.md', version: paper.version }],
+      updates: [{ source: 'Starting/Paper.md', dest: 'Ending/Paper.md', version: paper.version, content: 'updated' }],
+      rewritten: 1, ambiguous: 0 };
+    store.run('INSERT INTO vault_moves VALUES (?,?,?,?,?,?,?,NULL)',
+      profile, 'resume-folder', 'fixture-tree', 'Starting', 'Ending', 'folder', JSON.stringify(interrupted));
+    await writeFile(join(home, 'Starting', '.move-tree-fixture-tree'), 'fixture-tree');
+    await rename(join(home, 'Starting'), join(home, 'Ending'));
+    const reopened = createVault(directory, store);
+    assert.throws(() => reopened.verifyBackupReady(), /unfinished vault move/);
+    assert.deepEqual(reopened.pendingMoves(foreign), []);
+    await assert.rejects(() => reopened.resumeMove(foreign, 'fixture-tree'), /not found/);
+    assert.equal(reopened.pendingMoves(profile)[0].destination, 'Ending');
+    await reopened.recoverChanges();
+    assert.equal((await reopened.read(profile, 'Ending/Paper.md')).content, 'updated');
+    await assert.rejects(() => readFile(join(home, 'Ending', '.move-tree-fixture-tree')), { code: 'ENOENT' });
+    assert.deepEqual(await reopened.resumeMove(profile, 'fixture-tree'), { path: 'Ending', rewritten: 1, ambiguous: 0 });
+    assert.deepEqual(reopened.pendingMoves(profile), []);
+    reopened.verifyBackupReady();
+  } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
 });

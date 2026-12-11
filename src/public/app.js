@@ -120,7 +120,10 @@ async function openProfile() {
   resetVault();
   vaultNotes = [];
   options('vault-folders', [{ id: '', path: 'All folders' }], 'path');
+  el('vault-folder-move').hidden = true;
+  el('vault-folder-move').reset();
   el('vault-trash-list').replaceChildren();
+  el('vault-pending-moves').replaceChildren();
   currentEpisode = null;
   el('calendar-range').reset();
   conversation = '';
@@ -384,7 +387,9 @@ async function refreshPanel() {
   if (view === 'vault') {
     if (!selected) return;
     const prefix = '/profiles/' + selected + '/vault';
-    const [notes, folders, trash] = await Promise.all([api(prefix), api(prefix + '/folders'), api(prefix + '/trash')]);
+    const [notes, folders, trash, moves] = await Promise.all([
+      api(prefix), api(prefix + '/folders'), api(prefix + '/trash'), api(prefix + '/moves'),
+    ]);
     if (selected !== profile || view !== panel) return;
     const folder = el('vault-folders').value;
     const note = el('vault-notes').value;
@@ -392,6 +397,21 @@ async function refreshPanel() {
     options('vault-folders', [{ id: '', path: 'All folders' }, ...folders.map(path => ({ id: path, path }))], 'path');
     if (folders.includes(folder)) el('vault-folders').value = folder;
     filterVaultNotes(note);
+    el('vault-pending-moves').replaceChildren(...moves.map(move => {
+      const row = formatArticle('Unfinished move', move.source + ' → ' + move.destination);
+      const resume = document.createElement('button');
+      resume.type = 'button';
+      resume.textContent = 'Resume move';
+      resume.addEventListener('click', () => void (async () => {
+        await api(prefix + '/resume-move', post({ id: move.id }));
+        if (selected !== profile || panel !== 'vault') return;
+        resetVault();
+        await refreshPanel();
+        say('Vault move completed.');
+      })().catch(error => say(error.message)));
+      row.append(resume);
+      return row;
+    }));
     el('vault-trash-list').replaceChildren(...trash.map(item => {
       const row = formatArticle(item.path, new Date(item.created).toLocaleString());
       const restore = document.createElement('button');
@@ -601,6 +621,7 @@ let vaultNotes = [];
 let vaultFileAttempt;
 function filterVaultNotes(preferred) {
   const folder = el('vault-folders').value;
+  el('vault-folder-move').hidden = !folder;
   const notes = vaultNotes.filter(path => !folder || path.startsWith(folder + '/'));
   options('vault-notes', notes.map(path => ({ id: path, path })), 'path');
   if (notes.includes(preferred)) el('vault-notes').value = preferred;
@@ -643,7 +664,28 @@ handle('vault-folder-create', 'submit', async e => {
   filterVaultNotes();
   say('Vault folder created.');
 });
-handle('vault-folders', 'change', () => filterVaultNotes());
+handle('vault-folders', 'change', () => {
+  el('vault-folder-move').reset();
+  filterVaultNotes();
+});
+handle('vault-folder-move', 'submit', async e => {
+  const selected = profile;
+  const source = el('vault-folders').value;
+  const dest = e.target.elements.destination.value.trim();
+  if (!selected || !source) return;
+  const fingerprint = JSON.stringify([selected, 'folder', source, dest]);
+  if (vaultMoveAttempt?.fingerprint !== fingerprint) vaultMoveAttempt = { fingerprint, key: crypto.randomUUID() };
+  const moved = await api('/profiles/' + selected + '/vault/move',
+    post({ kind: 'folder', path: source, dest, key: vaultMoveAttempt.key }));
+  if (profile !== selected || panel !== 'vault') return;
+  resetVault();
+  e.target.reset();
+  await refreshPanel();
+  el('vault-folders').value = moved.path;
+  filterVaultNotes();
+  say('Folder moved. Updated links: ' + moved.rewritten + '. Ambiguous links: ' + moved.ambiguous + '.');
+});
+
 
 async function savedNoteAction(action) {
   const selected = profile;

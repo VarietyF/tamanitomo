@@ -279,6 +279,10 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
         } finally { res.off('close', abort); }
         return;
       }
+      if (id === 'moves' && req.method === 'GET') return json(res, 200, vault.pendingMoves(profile));
+      if (id === 'resume-move' && req.method === 'POST') {
+        return json(res, 200, await vault.resumeMove(profile, (await body(req)).id));
+      }
       if (id === 'folders' && req.method === 'GET') return json(res, 200, await vault.folders(profile));
       if (id === 'trash' && req.method === 'GET') return json(res, 200, vault.trashList(profile));
       if (req.method === 'POST') {

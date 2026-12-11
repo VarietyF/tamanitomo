@@ -144,9 +144,11 @@ entries and activities by month while keeping the original records retrievable.
 Vault can search note titles, paths, and content. Backlinks show confirmed links,
 ambiguous names, and plain-text mentions. Wiki aliases and relative Markdown
 links both resolve within the selected profile. Move a saved Markdown note
-from Vault to update confirmed inbound links and relative links in that note.
-Review the reported ambiguous links separately. Interrupted moves resume on
-service startup when the affected versions still match.
+or select a folder and move it with its contents. Confirmed inbound and relative
+note links are updated, and ambiguous links are reported for review. Interrupted
+moves resume on startup when the affected versions still match. If a move needs
+attention, Vault lists it with a **Resume move** action. Complete unfinished
+moves before exporting a workspace backup.
 
 Create folders, duplicate saved notes, and move notes to **Trash** from Vault.
 Restore a trashed note to its original path after freeing that path if another
