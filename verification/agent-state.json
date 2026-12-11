@@ -10,13 +10,15 @@
       "verified": [
         "fork parent",
         "pinned source inventory",
-        "50 paired loopback turns",
+        "50 paired Pi SDK and DeepSeek Harness loopback turns",
+        "50 paired stock Tamanitomo and production Pi text turns against one loopback provider",
         "Pi post-tool fallback",
         "DSH typed plugin and restart"
       ],
       "proof": [
         "verification/evidence/R00/runtime-comparison.json",
-        "verification/evidence/R00/runtime-probes.txt"
+        "verification/evidence/R00/runtime-probes.txt",
+        "verification/evidence/R02/stock-versus-pi-loopback.json"
       ],
       "remaining": [
         "resolve reachable parity rows and capture behavioral baseline",
@@ -42,6 +44,7 @@
         "stream batching preserves the first fragment and commits the ordered tail before terminal state",
         "event-driven native and compatibility SSE with ordered cursor reconnect",
         "50-turn native loopback probe reached bounded steady request size and executed three tools once",
+        "paired stock Tamanitomo and production Pi loopback comparison records request bytes, tools, TTFT and stream completion for 100 turns",
         "8,192-unit estimated text ceiling includes tool declarations and results and applies to initial, continuation, and fallback requests",
         "oversized current input remains intact in the transcript and never reaches the provider",
         "a provider retry with a regenerated tool call ID reuses the saved commitment receipt without another write",
