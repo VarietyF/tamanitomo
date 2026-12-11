@@ -35,6 +35,19 @@ The backup contains the current database, including private conversation data. I
 not include provider credentials or a vault. Restore writes to a new file and starts
 with schedules and outreach paused.
 
+For a backup of the database and Markdown vault notes, stop the companion
+service and run:
+
+```sh
+npm run cli -- backup-workspace companion-workspace.tgz
+npm run cli -- restore-workspace companion-workspace.tgz /existing/parent
+```
+
+The restore command creates a new data directory under the parent. It preserves
+the vault note versions and starts with automation paused. Provider credentials
+and the vault’s local Git history stay outside this archive.
+
+
 `TAMANITOMO_ROUTES` accepts an ordered JSON array of model routes. Use `credentialEnv`
 to name each endpoint’s environment variable. The single-endpoint settings above still
 work. Set `TAMANITOMO_ALLOW_REMOTE_FALLBACK=1` to allow a loopback route to fall back

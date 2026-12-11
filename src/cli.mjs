@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { exportBackup, restoreBackup } from './recovery.mjs';
+import { exportBackup, restoreBackup, exportWorkspace, restoreWorkspace } from './recovery.mjs';
 
 const [command, ...args] = process.argv.slice(2);
 const data = process.env.TAMANITOMO_DATA || 'data';
@@ -46,7 +46,9 @@ try {
   else if (command === 'chat') await chat(args[0], args[1], args.slice(2).join(' '));
   else if (command === 'backup' && args.length === 1) console.log(await exportBackup(join(data, 'companion.sqlite'), args[0]));
   else if (command === 'restore' && args.length === 2) console.log(await restoreBackup(args[0], args[1]));
-  else throw new Error('Commands: profiles | chat <profile> <conversation> <message> | backup <archive> | restore <archive> <new-sqlite-path>');
+  else if (command === 'backup-workspace' && args.length === 1) console.log(await exportWorkspace(data, args[0]));
+  else if (command === 'restore-workspace' && args.length === 2) console.log(await restoreWorkspace(args[0], args[1]));
+  else throw new Error('Commands: profiles | chat <profile> <conversation> <message> | backup <archive> | restore <archive> <new-sqlite-path> | backup-workspace <archive> | restore-workspace <archive> <parent-directory>');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

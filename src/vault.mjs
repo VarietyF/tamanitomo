@@ -74,12 +74,12 @@ export function createVault(directory, store) {
     PRIMARY KEY(profile,path)
   ) STRICT`);
 
-  async function profileRoot(id) {
+  async function profileRoot(id, create = true) {
     if (!rootId.test(id)) throw new Rejected(404, 'Profile not found.');
     store.profile(id);
-    await folder(root, true);
+    await folder(root, create);
     const home = join(root, id);
-    await folder(home, true);
+    await folder(home, create);
     return home;
   }
 
@@ -102,24 +102,33 @@ export function createVault(directory, store) {
     return task.finally(() => { if (locks.get(key) === task) locks.delete(key); });
   }
 
+  async function *entries(home, parts = []) {
+    const children = await readdir(join(home, ...parts), { withFileTypes: true });
+    for (const entry of children.sort((a, b) => a.name.localeCompare(b.name))) {
+      const current = [...parts, entry.name];
+      const usable = segment.test(entry.name) && !reserved.test(entry.name) && !/[. ]$/.test(entry.name);
+      yield usable && entry.isFile() && isNote(entry.name) ? current.join('/') : null;
+      if (usable && entry.isDirectory() && current.length < 8) yield* entries(home, current);
+    }
+  }
+
   return {
     root: profileRoot,
     async list(id) {
-      const home = await profileRoot(id);
       const notes = [];
       let visited = 0;
-      async function walk(parts, depth) {
-        if (depth > 8 || notes.length >= 1000 || visited >= 2000) return;
-        const entries = await readdir(join(home, ...parts), { withFileTypes: true });
-        for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-          if (++visited > 2000 || notes.length >= 1000) break;
-          if (!segment.test(entry.name) || reserved.test(entry.name) || entry.name.endsWith('.')) continue;
-          if (entry.isDirectory()) await walk([...parts, entry.name], depth + 1);
-          else if (entry.isFile() && isNote(entry.name)) notes.push([...parts, entry.name].join('/'));
-        }
+      for await (const path of entries(await profileRoot(id))) {
+        if (path) notes.push(path);
+        if (++visited >= 2000 || notes.length >= 1000) break;
       }
-      await walk([], 1);
       return notes;
+    },
+    async *files(id) {
+      const home = await profileRoot(id, false).catch(error => {
+        if (error instanceof Rejected && error.status === 404) return null;
+        throw error;
+      });
+      if (home) for await (const path of entries(home)) if (path) yield path;
     },
     async read(id, path) {
       return note(await locate(id, path));

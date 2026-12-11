@@ -128,10 +128,13 @@
         "SQLite online snapshots, checksum verification, exclusive restore with scheduling and outreach paused",
         "fork CI workflow runs service checks",
         "exclusive process lock protects recovery of active data directory",
-        "explicit production package file list excludes reference and comparison fixtures"
+        "explicit production package file list excludes reference and comparison fixtures",
+        "installed production tarball boots with empty PATH, serves native and compatibility APIs, and provisions twenty routines",
+        "streamed workspace backup and atomic directory restore preserve SQLite and exact Markdown note versions",
+        "restore pauses scheduled jobs, outreach, photo automation and old pending external replies"
       ],
       "remaining": [
-        "platform installers and service supervision, profile-and-vault export, package updates and live release validation"
+        "platform installers and service supervision, vault Git history export, package updates and live release validation"
       ]
     },
     "R10": {
