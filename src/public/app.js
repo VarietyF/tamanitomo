@@ -78,6 +78,7 @@ async function openProfile() {
   el('transcript-results').replaceChildren();
   resetVault();
   currentEpisode = null;
+  el('calendar-range').reset();
   conversation = '';
   ++revision;
   el('messages').replaceChildren();
@@ -174,11 +175,14 @@ async function refreshPanel() {
     el('wardrobe').replaceChildren();
     if (!selected) return;
     const prefix = '/profiles/' + selected;
-    const [life, garments, sensors, relationship, models] = await Promise.all([
+    const day = el('calendar-range').elements.day.value;
+    const [life, garments, sensors, relationship, models, calendar] = await Promise.all([
       api(prefix + '/presence'), api(prefix + '/wardrobe'), api(prefix + '/sensors'), api(prefix + '/relationship'), api(prefix + '/model-settings'),
+      api(prefix + '/calendar' + (day ? '?day=' + encodeURIComponent(day) : '')),
     ]);
     if (selected !== profile || view !== panel) return;
     currentEpisode = life.current;
+    displayCalendar(selected, calendar);
     const episodeForm = el('presence-update').elements;
     for (const name of ['phase', 'scope', 'activity', 'location', 'mood', 'durationMinutes']) {
       episodeForm[name].value = currentEpisode?.[name] ?? '';
@@ -1128,6 +1132,40 @@ handle('project-start', 'submit', async e => {
     key: crypto.randomUUID(), title: title.value, category: category.value, premise: premise.value,
     weeks: weeks.valueAsNumber, nextAction: nextAction.value,
     paths: Array.from(paths.selectedOptions, row => row.value),
+  }));
+  if (selected === profile) { e.target.reset(); await refreshPanel(); }
+});
+
+function displayCalendar(selected, calendar) {
+  el('calendar-range').elements.day.value = calendar.days[0].day;
+  const days = el('calendar-days');
+  days.replaceChildren(...calendar.days.map(({ day, commitments }) =>
+    formatArticle(day + ' · ' + calendar.zone,
+      commitments.length ? commitments.map(item =>
+        [clockTime(item.start_minute) + '–' + clockTime(item.end_minute), item.activity, item.location,
+          item.decision === 'follow' ? 'Attended' : item.decision === 'defer' ? 'Deferred: ' + item.reason : 'Planned']
+          .join(' · ')).join('\n') : 'No commitments')));
+  const labels = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  el('calendar-anchors').replaceChildren(...calendar.anchors.map(item => {
+    const row = formatArticle(item.activity, labels[item.weekday] + ' · ' + clockTime(item.start_minute));
+    const end = document.createElement('button');
+    end.type = 'button';
+    end.textContent = 'End recurrence';
+    end.addEventListener('click', () => void (async () => {
+      await api('/profiles/' + selected + '/calendar/' + item.id, { method: 'DELETE' });
+      if (profile === selected) await refreshPanel();
+    })().catch(error => say(error.message)));
+    row.append(end);
+    return row;
+  }));
+}
+handle('calendar-range', 'submit', refreshPanel);
+handle('calendar-add', 'submit', async e => {
+  const selected = profile;
+  const { weekday, start, end, activity, location } = e.target.elements;
+  await api('/profiles/' + selected + '/calendar', post({
+    key: crypto.randomUUID(), weekday: Number(weekday.value), start: start.value, end: end.value,
+    activity: activity.value, location: location.value,
   }));
   if (selected === profile) { e.target.reset(); await refreshPanel(); }
 });

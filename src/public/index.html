@@ -202,6 +202,23 @@
           <button>Record fictional episode</button>
         </form>
       </details>
+      <details>
+        <summary>Fictional calendar</summary>
+        <form id="calendar-range">
+          <label>First day of week<input name="day" type="date" required></label>
+          <button>View seven days</button>
+        </form>
+        <div id="calendar-days"></div>
+        <form id="calendar-add">
+          <label>Weekday<select name="weekday"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option></select></label>
+          <label>Starts<input name="start" type="time" required></label>
+          <label>Ends<input name="end" type="time" required></label>
+          <label>Activity<input name="activity" maxlength="120" required></label>
+          <label>Location<input name="location" maxlength="160" required></label>
+          <button>Add weekly commitment</button>
+        </form>
+        <div id="calendar-anchors"></div>
+      </details>
       <h3>Wardrobe</h3><div id="wardrobe"></div>
       <details>
         <summary>Ambient observations</summary>

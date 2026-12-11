@@ -85,6 +85,7 @@
         "health watch reports failed and interrupted jobs and delivery issues by profile",
         "standalone model-backed fictional presence for pulse, wake and wind-down",
         "duration-aware pulse records deterministic confirmations during an existing episode",
+        "weekly fictional commitments interrupt an ongoing pulse and atomically record attendance or a reason for deferring",
         "opt-in episode-triggered photo timeline and zero-model retention",
         "weekly and monthly reflection records with bounded cited inputs",
         "closed-month story chapters defer sparse months and aggregate later",
@@ -167,6 +168,7 @@
         "profile-owned wardrobe, fictional presence history, protected state transitions, and recency in chat",
         "profile-owned ambient settings and recent observations in chat",
         "relationship settings, owner-entered experiences, and expected absences",
+        "profile-local seven-day fictional calendar with overlap checks and retained commitment decisions",
         "owner grants and revokes model access to exact vault note versions",
         "Pi typed note tool returns bounded excerpts only in the granting profile",
         "profile-local vault search, wiki and relative link resolution, backlinks, and ambiguous references"

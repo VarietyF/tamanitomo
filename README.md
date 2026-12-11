@@ -106,6 +106,10 @@ In **Jobs → Add companion routines**, install the default schedules in one ste
 Choose whether to enable model-based routines. Image schedules are added paused.
 Previously configured schedules keep their settings. The default wake, wind-down,
 and rollover clocks follow the profile’s quiet hours until manually rescheduled.
+The fictional calendar under **Companion life** shows seven local days. Weekly
+commitments cannot overlap. When one becomes due, a pulse can create a matching
+episode or record why the companion deferred.
+
 When an episode has an expected duration, the pulse confirms it locally until
 that time arrives. Use **Companion life → Record current activity** to set an
 episode and its timing.

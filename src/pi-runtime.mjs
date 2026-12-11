@@ -84,14 +84,16 @@ export async function createPiRuntime({ directory, provider, model, baseUrl, api
         'Use [] if there are no suitable facts. Avoid guesses and sensitive information.', { ownerExcerpts: evidence });
       return JSON.parse(result);
     },
-    async presence({ profile, current, wardrobe, kind, occurrence, zone }) {
+    async presence({ profile, current, wardrobe, kind, occurrence, zone, anchor }) {
       const output = await completeBackground(profile, 'Write the next fictional companion-state episode. ' +
         'Do not claim a real-world action, device change, or message to the owner. ' +
         'Output only one JSON object with phase (awake/asleep), scope (private/public), activity, location, mood, ' +
         'outfit (array of known wardrobe IDs), and durationMinutes (integer, 5 to 1440, a plausible estimate). ' +
         'Use private scope if there is no suitable outfit. A wake is awake. A winddown is asleep and private. ' +
-        'Continue the existing state where plausible. Use a short estimate for brief activities and a realistic sleep duration.',
-      { current, wardrobe, kind, occurrence, zone });
+        'Continue the existing state where plausible. Use a short estimate for brief activities and a realistic sleep duration. ' +
+        (anchor ? 'Address the due fictional commitment in an anchor object with id, decision (follow or defer), and reason for defer. ' +
+          'When following, copy its exact activity and location into the episode and set phase to awake. No real-world contact occurs.' : ''),
+      { current, wardrobe, kind, occurrence, zone, anchor });
       return JSON.parse(output);
     },
     async independent({ profile, kind, readNote, readProject, ...input }) {

@@ -50,7 +50,7 @@ function sameToken(expected, candidate) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, projects, hygiene, loops, token, log = console }) {
+export function createService({ store, runtime, scheduler, outbox, telegram, journal, vault, checkin, offRecord, health, photos, albums, speech, presence, quietHours, reflections, sensors, relationship, work, projects, calendar, hygiene, loops, token, log = console }) {
   const operations = new Map();
   const navigation = vault && createVaultNavigation(vault);
   const listeners = new Map();
@@ -243,6 +243,14 @@ export function createService({ store, runtime, scheduler, outbox, telegram, jou
     }
     if (journal && section === 'journal' && parts.length === 5 && req.method === 'GET') {
       return json(res, 200, journal.entry(profile, id));
+    }
+    if (calendar && section === 'calendar') {
+      if (parts.length === 4 && req.method === 'GET') return json(res, 200, calendar.week(profile, url.searchParams.get('day')));
+      if (parts.length === 4 && req.method === 'POST') return json(res, 201, calendar.add(profile, await body(req)));
+      if (parts.length === 5 && req.method === 'DELETE') {
+        calendar.retire(profile, id);
+        return json(res, 200, { ok: true });
+      }
     }
     if (projects && section === 'projects') {
       if (parts.length === 4 && req.method === 'GET') return json(res, 200, projects.list(profile));

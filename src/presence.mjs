@@ -55,7 +55,7 @@ export class Presence {
   confirm(profile, occurrence, current) {
     this.store.run('INSERT OR IGNORE INTO presence_confirmations VALUES (?,?,?)', profile, occurrence, current.id);
   }
-  record(profile, input, { source = 'owner', expected = input.previous, key = input.key } = {}) {
+  record(profile, input, { source = 'owner', expected = input.previous, key = input.key, confirm } = {}) {
     if (!provenance.has(source)) throw new Error('Invalid presence source.');
     const identity = text(key, 'Presence request key', 128);
     if (expected !== null && typeof expected !== 'string') throw new Rejected(400, 'Supply the previous presence ID or null.');
@@ -82,7 +82,9 @@ export class Presence {
       this.store.run(`INSERT INTO presence(id,profile,previous,source,source_key,at,phase,scope,activity,location,mood,outfit,duration_minutes)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, profile, expected, source, identity, this.store.clock(),
       normalized.phase, normalized.scope, normalized.activity, normalized.location, normalized.mood, JSON.stringify(normalized.outfit), normalized.durationMinutes);
-      return this.current(profile);
+      const saved = this.current(profile);
+      confirm?.(saved);
+      return saved;
     });
   }
 }
@@ -107,10 +109,11 @@ function publicState(row) {
   return { id, previous, source, at, phase, scope, activity, location, mood, durationMinutes, outfit: JSON.parse(outfit), fictional: true };
 }
 
-export function presenceRoutine(ledger, kind, generate) {
+export function presenceRoutine(ledger, kind, generate, calendar) {
   return async ({ store, profile, occurrence, zone }) => {
     const current = ledger.current(profile);
-    if (kind === 'pulse' && current) {
+    const anchor = kind === 'pulse' || kind === 'wake' ? calendar?.due(profile, occurrence) ?? null : null;
+    if (kind === 'pulse' && current && !anchor) {
       if (current.at > occurrence) return { state: 'skipped', detail: 'A newer episode is already recorded.' };
       const underway = current.durationMinutes !== null && occurrence < current.at + current.durationMinutes * 60000;
       const asleep = current.phase === 'asleep' && current.durationMinutes === null;
@@ -120,12 +123,15 @@ export function presenceRoutine(ledger, kind, generate) {
       }
     }
     const proposed = await generate({ profile: store.profile(profile), current, wardrobe: ledger.clothes(profile),
-      kind, occurrence, zone });
+      kind, occurrence, zone, anchor });
     if (kind === 'wake' && proposed?.phase !== 'awake') throw new Error('Wake did not propose an awake state.');
     if (kind === 'winddown' && proposed?.phase !== 'asleep') throw new Error('Wind-down did not propose a sleep state.');
     try {
       const durationMinutes = proposed.durationMinutes ?? (proposed.phase === 'asleep' ? 480 : 45);
-      const result = ledger.record(profile, { ...proposed, durationMinutes }, { source: kind, expected: current?.id ?? null, key: String(occurrence) });
+      const result = ledger.record(profile, { ...proposed, durationMinutes }, {
+        source: kind, expected: current?.id ?? null, key: String(occurrence),
+        confirm: anchor ? episode => calendar.decide(profile, anchor, proposed.anchor, episode) : undefined,
+      });
       return { state: 'completed', detail: 'Recorded fictional presence ' + result.id };
     } catch (error) {
       if (error instanceof Rejected && error.status === 409) return { state: 'skipped', detail: error.message };
